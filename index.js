@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomBytes, createHash } from 'node:crypto'
 import { loadConfig, saveConfig, pathsFor, profileName, readHistory, appendHistory, clearHistory, removeHistory, appendLog, ensureDir, slugify, DEFAULT_CONFIG } from './lib/store.mjs'
-import { listInstalled, dshVersion, readProfilePackage, readBundles } from './lib/profile.mjs'
+import { listInstalled, dshVersion, readProfilePackage, readBundles, runDshPlugin } from './lib/profile.mjs'
 import { downloadPackage, npmMetadata, pickVersion, fetchLimited, relativeTime, probeRegistry } from './lib/registry.mjs'
 import { buildPack, PackRefused } from './lib/pack.mjs'
 import { inspectPackBuffer, installPack, readPackFromUrl, InstallRefused } from './lib/install.mjs'
@@ -818,6 +818,50 @@ export default {
         const selection = Array.isArray(body.selection) ? body.selection : []
         if (selection.length === 0) return json(res, 400, { ok: false, error: '还没选插件' })
         return json(res, 200, { ok: true, ...computePlan(selection) })
+      }
+    })
+
+    // 社区资源 → 插件 这一层的「装 / 更新」：跟插件市场同一个来源（npm 上的 name@version），
+    // 优先交给宿主的插件管理器；管理器不在时退回官方命令行。装完插件市场认的就是市场版。
+    route('/dsh-modpack-kit/api/plugin/install', async (req, res) => {
+      if (!needPost(req, res)) return
+      const body = await readJsonBody(req)
+      const name = typeof body.name === 'string' ? body.name.trim() : ''
+      if (!/^(?:@[A-Za-z0-9][A-Za-z0-9._-]*\/)?[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(name)) {
+        json(res, 400, { ok: false, error: '插件名不合法' })
+        return
+      }
+      const version = typeof body.version === 'string' ? body.version.trim() : ''
+      const wanted = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/u.test(version) ? name + '@' + version : name
+      const manager = ctx.get('pluginManager')
+      try {
+        if (manager && typeof manager.installBundle === 'function') {
+          const change = await manager.installBundle(wanted, { enabled: true })
+          const application = String((change && change.application) || '')
+          appendLog('plugin ' + wanted + ' via=manager application=' + application)
+          json(res, 200, {
+            ok: application !== 'failed' && application !== 'cancelled',
+            spec: wanted,
+            application,
+            restartRequired: application === 'restart-required',
+            error: change && change.error ? String((change.error && change.error.code) || change.error) : '',
+            output: change && change.packageResult ? String(change.packageResult.output || '').slice(-800) : '',
+          })
+          return
+        }
+        const profile = profileName(config)
+        const result = await runDshPlugin(profile, ['add', wanted], { timeoutMs: 300000 })
+        const code = result && typeof result.code === 'number' ? result.code : 1
+        appendLog('plugin ' + wanted + ' via=cli exit=' + code)
+        json(res, 200, {
+          ok: code === 0,
+          spec: wanted,
+          application: code === 0 ? 'restart-required' : 'failed',
+          restartRequired: code === 0,
+          error: code === 0 ? '' : String((result && result.output) || '').slice(-800),
+        })
+      } catch (error) {
+        json(res, 500, { ok: false, spec: wanted, error: String((error && error.message) || error), hint: '命令行这条路失败时，也可以在插件市场里装；两边来源一样。' })
       }
     })
 

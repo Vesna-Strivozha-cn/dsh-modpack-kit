@@ -2312,6 +2312,8 @@ window.__ModuleLoader__.load({
       const [chips, setChips] = useState(Array.isArray(pluginSnap.chips) && pluginSnap.chips.length ? pluginSnap.chips : [{ id: "all", label: "全部", count: 0 }])
       const [loading, setLoading] = useState(false)
       const [error, setError] = useState("")
+      const [installing, setInstalling] = useState("")
+      const [installMsg, setInstallMsg] = useState("")
       // 第一屏如果有上次留下的列表，就别再打一次请求（会闪一下、还把页码冲回 1）
       const restoredPlugins = useRef(Array.isArray(pluginSnap.items) && pluginSnap.items.length > 0)
       const applyItems = (data, append) => {
@@ -2359,6 +2361,33 @@ window.__ModuleLoader__.load({
           setLoading(false)
         }
       }
+      // 装 / 更新：同一来源（npm 上的 name@version），服务端优先走宿主插件管理器，失败退回命令行
+      const installOne = async (item) => {
+        if (!item || !item.name || installing) return
+        setInstalling(item.name)
+        setInstallMsg("")
+        try {
+          const data = await api("/plugin/install", { name: item.name, version: item.version || "" })
+          if (data && data.ok) {
+            const wasUpdate = item.installed && item.updateAvailable
+            setInstallMsg((wasUpdate ? "已更新：" : "已装好：") + item.name + (data.restartRequired ? "（重启 DSH 后生效）" : "（已生效）"))
+            const fresh = await api("/catalog/search", { query, category, sort, page: 1, pageSize: 20 })
+            if (fresh) { applyItems(fresh, false); setPage(1) }
+          } else {
+            setInstallMsg("没装成：" + ((data && (data.error || data.application)) || "未知原因"))
+          }
+        } catch (e) {
+          setInstallMsg("没装成：" + ((e && e.message) || String(e)))
+        } finally {
+          setInstalling("")
+        }
+      }
+      const installLabel = (item) => {
+        if (installing === item.name) return "安装中…"
+        if (!item.installed) return "安装"
+        if (item.updateAvailable) return "更新到 " + item.version
+        return "重新安装"
+      }
       if (!installed) {
         return h("div", { style: { border: "1px dashed var(--dsw-alias-border-l2)", borderRadius: "10px", padding: "16px", display: "flex", flexDirection: "column", gap: "8px" } },
           h("span", { style: strong }, "请先安装插件市场"),
@@ -2401,12 +2430,20 @@ window.__ModuleLoader__.load({
               h("span", { style: { fontSize: "13px", fontWeight: 600 } }, item.title || item.name),
               h(Tag, null, item.categoryLabel || item.category || "其它"),
               item.installed ? h("span", { style: { ...hint, color: "#2bb673" } }, "本机已装" + (item.updateAvailable ? "（市场版 " + item.version + " 更新）" : "")) : null,
-              h("span", { style: { ...hint, marginLeft: "auto" } }, item.version ? "v" + item.version : "")),
+              h("span", { style: { ...hint, marginLeft: "auto" } }, item.version ? "v" + item.version : ""),
+              h("button", {
+                type: "button",
+                style: { ...chipBtn, flexShrink: 0, ...(item.updateAvailable ? { borderColor: "#4C7DF0", color: "#4C7DF0" } : {}) },
+                title: item.installed ? (item.updateAvailable ? "按市场版 " + item.version + " 覆盖安装" : "再装一遍（来源与插件市场一致）") : "从插件市场装这一版（" + item.name + (item.version ? "@" + item.version : "") + "）",
+                disabled: Boolean(installing),
+                onClick: () => installOne(item),
+              }, installLabel(item))),
             h("span", { style: hint }, item.description || "作者没写说明。"),
             h("span", { style: { ...hint, fontSize: "11.5px" } }, item.name)))),
         hasMore ? h("div", { style: row },
           h("button", { type: "button", style: btn, disabled: loading, onClick: loadMore }, loading ? "读取中…" : "加载更多")) : null,
-        h("div", { style: hint }, "装 / 更新 / 卸载插件仍在插件市场里做：这一层只按它的目录浏览与检索，不重复实现一套安装。"))
+        installMsg ? h("div", { style: { ...hint, color: /没装成/u.test(installMsg) ? "#ff6b6b" : "#2bb673" } }, installMsg) : null,
+        h("div", { style: hint }, "装与更新就在这里做：来源跟插件市场一致（npm 上的 名字@版本），装完市场认成市场版；卸载仍去插件市场里做。"))
     }
 
     // ===== [区块] 页签三：社区资源：整合包浏览（列表 / 详情 / 上传规则） =====

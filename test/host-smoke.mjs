@@ -729,6 +729,31 @@ await step('社区资源：附属开关能在状态里如实反映，关掉再�
   if (!before) await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { showModpackMarket: false } } })
 })
 
+await step('社区资源的「插件」这一层：装/更新走同一来源，管理器在场时不碰命令行', async () => {
+  // 换一个带假插件管理器的宿主实例，验证「优先管理器」这条路径，不真的跑 pnpm
+  const seen = []
+  const { call: call2 } = mountFakeHost(plugin, {
+    get: (name) => (name === 'pluginManager'
+      ? {
+        installBundle: async (spec, opts) => {
+          seen.push({ spec, opts })
+          return { changed: true, stage: 'install', target: spec, application: 'restart-required', packageResult: { output: 'fake pnpm ok' } }
+        },
+      }
+      : undefined),
+  })
+  const bad = await call2('/dsh-modpack-kit/api/plugin/install', { method: 'POST', body: { name: '../etc/passwd' } })
+  assert.equal(bad.code, 400, '非法插件名要挡住')
+  const ok = await call2('/dsh-modpack-kit/api/plugin/install', { method: 'POST', body: { name: 'dsh-ops', version: '0.5.5' } })
+  assert.equal(ok.code, 200)
+  assert.equal(ok.data.ok, true, '管理器说装好了就算 ok：' + JSON.stringify(ok.data))
+  assert.equal(ok.data.spec, 'dsh-ops@0.5.5', '带版本时按 name@version，跟插件市场同一来源')
+  assert.equal(seen.length, 1, '应由管理器处理，而不是退回命令行')
+  assert.equal(seen[0].spec, 'dsh-ops@0.5.5')
+  assert.equal(seen[0].opts.enabled, true, '装完默认启用')
+  assert.equal(ok.data.restartRequired, true, 'restart-required 要传给界面')
+})
+
 console.log(report.join('\n'))
 if (process.exitCode) console.log('host smoke: 有失败项')
 else console.log('host smoke: 全部通过（' + report.length + ' 项）')

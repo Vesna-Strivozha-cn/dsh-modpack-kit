@@ -2174,6 +2174,23 @@ test('社区资源：切到别的页再回来，大类、搜索框文字与列�
   assert(cli.includes('exports.__marketUi = marketUi'), '给自测留个入口')
 })
 
+test('社区资源的「插件」这一层能直接装：同一来源 name@version，优先宿主管理器', () => {
+  const server = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  assert(server.includes("route('/dsh-modpack-kit/api/plugin/install'"), '要有装插件的路由')
+  assert(server.includes("const wanted = /^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/u.test(version) ? name + '@' + version : name"), '带版本就按 name@version，跟插件市场同一来源')
+  assert(server.includes('manager.installBundle(wanted, { enabled: true })'), '优先宿主插件管理器')
+  assert(server.includes("runDshPlugin(profile, ['add', wanted]"), '管理器不在时退回官方命令行')
+  assert(server.includes("json(res, 400, { ok: false, error: '插件名不合法' })"), '插件名要校验')
+  assert(cli.includes('const installOne = async (item) =>'), '列表每行要能装')
+  assert(cli.includes('api("/plugin/install", { name: item.name, version: item.version || "" })'), '走新路由')
+  assert(cli.includes('if (!item.installed) return "安装"'), '没装的按钮叫安装')
+  assert(cli.includes('if (item.updateAvailable) return "更新到 " + item.version'), '有新版就叫更新')
+  assert(cli.includes('（重启 DSH 后生效）'), '重启提示')
+  assert(cli.includes('装完市场认成市场版'), '说明来源与市场一致')
+  assert(!cli.includes('不重复实现一套安装'), '旧的「不在这里装」的说法要撤掉')
+})
+
 test('社区资源详情：插件介绍取自插件市场目录，且能整块收起；底下两句是干脆话', () => {
   const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   assert(cli.includes('const pluginDescCache = new Map()'), '插件介绍要按名字缓存')
