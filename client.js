@@ -2312,6 +2312,8 @@ window.__ModuleLoader__.load({
       const [chips, setChips] = useState(Array.isArray(pluginSnap.chips) && pluginSnap.chips.length ? pluginSnap.chips : [{ id: "all", label: "全部", count: 0 }])
       const [loading, setLoading] = useState(false)
       const [error, setError] = useState("")
+      const [view, setView] = useState(pluginSnap.view === "detail" && pluginSnap.detail ? "detail" : "list")
+      const [detail, setDetail] = useState(pluginSnap.detail || null)
       const [installing, setInstalling] = useState("")
       const [installMsg, setInstallMsg] = useState("")
       // 第一屏如果有上次留下的列表，就别再打一次请求（会闪一下、还把页码冲回 1）
@@ -2329,8 +2331,8 @@ window.__ModuleLoader__.load({
       // 分类直接沿用插件市场目录的口径：服务端按 label 过滤，前端只拿一页
       // 退出程序前一直留着：搜索框文字、分类、排序、页码与已读到的列表
       useEffect(() => {
-        saveMarketUi("plugin", { query, category, sort, items, total, page, hasMore, chips })
-      }, [query, category, sort, items, total, page, hasMore, chips])
+        saveMarketUi("plugin", { query, category, sort, items, total, page, hasMore, chips, view, detail })
+      }, [query, category, sort, items, total, page, hasMore, chips, view, detail])
       useEffect(() => {
         if (!installed) return undefined
         if (restoredPlugins.current) { restoredPlugins.current = false; return undefined }
@@ -2372,7 +2374,12 @@ window.__ModuleLoader__.load({
             const wasUpdate = item.installed && item.updateAvailable
             setInstallMsg((wasUpdate ? "已更新：" : "已装好：") + item.name + (data.restartRequired ? "（重启 DSH 后生效）" : "（已生效）"))
             const fresh = await api("/catalog/search", { query, category, sort, page: 1, pageSize: 20 })
-            if (fresh) { applyItems(fresh, false); setPage(1) }
+            if (fresh) {
+              applyItems(fresh, false)
+              setPage(1)
+              const after = (Array.isArray(fresh.items) ? fresh.items : []).find((row) => row.name === item.name)
+              if (after) setDetail((prev) => (prev && prev.name === item.name ? after : prev))
+            }
           } else {
             setInstallMsg("没装成：" + ((data && (data.error || data.application)) || "未知原因"))
           }
@@ -2382,11 +2389,51 @@ window.__ModuleLoader__.load({
           setInstalling("")
         }
       }
+      const isLatest = (item) => Boolean(item.installed && item.version && item.localVersion && item.version === item.localVersion)
       const installLabel = (item) => {
         if (installing === item.name) return "安装中…"
-        if (!item.installed) return "安装"
+        if (!item.installed) return "下载并安装"
         if (item.updateAvailable) return "更新到 " + item.version
+        if (isLatest(item)) return "重新安装"
         return "重新安装"
+      }
+      const versionLine = (item) => {
+        if (!item.installed) return "本机还没装；市场版 v" + (item.version || "未知")
+        if (isLatest(item)) return "已是当前最新版（v" + item.version + "）"
+        if (item.updateAvailable) return "本机 v" + (item.localVersion || "?") + "，市场有新版 v" + item.version
+        return "本机已装 v" + (item.localVersion || item.version || "?")
+      }
+      const openDetail = (item) => { setDetail(item); setView("detail"); setInstallMsg("") }
+      if (view === "detail" && detail) {
+        const item = detail
+        const latest = isLatest(item)
+        return h("div", { style: { display: "flex", flexDirection: "column", gap: "10px" } },
+          h("div", { style: row },
+            h("button", { type: "button", style: chipBtn, onClick: () => setView("list") }, "← 返回列表"),
+            h("span", { style: { ...strong, fontSize: "15px" } }, item.title || item.name),
+            h(Tag, null, item.categoryLabel || item.category || "其它"),
+            h("span", { style: { ...hint, marginLeft: "auto" } }, item.name)),
+          h("div", { style: { border: "1px solid var(--dsw-alias-border-l2)", borderRadius: "10px", padding: "14px", display: "flex", flexDirection: "column", gap: "10px" } },
+            h("div", { style: row },
+              h("span", { style: { ...hint, color: latest ? "#2bb673" : (item.updateAvailable ? "#4C7DF0" : "inherit") } }, versionLine(item)),
+              item.owner ? h("span", { style: hint }, "作者 " + item.owner) : null,
+              item.publishedAt ? h("span", { style: hint }, "发布 " + item.publishedAt) : null,
+              h("span", { style: { ...hint, marginLeft: "auto" } }, item.version ? "市场版 v" + item.version : "")),
+            h("div", { style: { fontSize: "12.5px", lineHeight: "20px" } }, item.description || "插件市场里没写说明。"),
+            item.homepage || item.repository ? h("span", { style: { ...hint, wordBreak: "break-all" } }, item.homepage || item.repository) : null,
+            h("div", { style: row },
+              h("button", {
+                type: "button",
+                style: { ...(latest ? btn : btnPrimary), padding: "7px 20px", fontSize: "13px", fontWeight: 600 },
+                disabled: Boolean(installing),
+                title: item.name + (item.version ? "@" + item.version : "") + "（来源与插件市场一致）",
+                onClick: () => installOne(item),
+              }, installLabel(item)),
+              latest ? h("span", { style: hint }, "已是当前最新版；想再装一遍也可以。") : null,
+              item.updateAvailable ? h("span", { style: { ...hint, color: "#4C7DF0" } }, "本机 v" + (item.localVersion || "?") + " → v" + item.version) : null),
+            installMsg ? h("div", { style: { ...hint, color: /没装成/u.test(installMsg) ? "#ff6b6b" : "#2bb673" } }, installMsg) : null,
+            h("div", { style: hint }, "装完插件市场认成市场版（依赖写成 名字@版本）；卸载仍去插件市场里做。")),
+          h("div", { style: hint }, "点「返回列表」回到刚才那页，搜索与分类都还在。"))
       }
       if (!installed) {
         return h("div", { style: { border: "1px dashed var(--dsw-alias-border-l2)", borderRadius: "10px", padding: "16px", display: "flex", flexDirection: "column", gap: "8px" } },
@@ -2424,20 +2471,17 @@ window.__ModuleLoader__.load({
         h("div", { style: { border: "1px solid var(--dsw-alias-border-l2)", borderRadius: "10px", overflow: "hidden" } },
           items.map((item) => h("div", {
             key: "plug-" + item.name,
-            style: { display: "flex", flexDirection: "column", gap: "3px", padding: "9px 12px", borderBottom: "0.5px solid var(--dsw-alias-border-l2)" },
+            onClick: () => openDetail(item),
+            title: "点开看详情与下载",
+            style: { display: "flex", flexDirection: "column", gap: "3px", padding: "9px 12px", borderBottom: "0.5px solid var(--dsw-alias-border-l2)", cursor: "pointer" },
           },
             h("div", { style: row },
               h("span", { style: { fontSize: "13px", fontWeight: 600 } }, item.title || item.name),
               h(Tag, null, item.categoryLabel || item.category || "其它"),
               item.installed ? h("span", { style: { ...hint, color: "#2bb673" } }, "本机已装" + (item.updateAvailable ? "（市场版 " + item.version + " 更新）" : "")) : null,
               h("span", { style: { ...hint, marginLeft: "auto" } }, item.version ? "v" + item.version : ""),
-              h("button", {
-                type: "button",
-                style: { ...chipBtn, flexShrink: 0, ...(item.updateAvailable ? { borderColor: "#4C7DF0", color: "#4C7DF0" } : {}) },
-                title: item.installed ? (item.updateAvailable ? "按市场版 " + item.version + " 覆盖安装" : "再装一遍（来源与插件市场一致）") : "从插件市场装这一版（" + item.name + (item.version ? "@" + item.version : "") + "）",
-                disabled: Boolean(installing),
-                onClick: () => installOne(item),
-              }, installLabel(item))),
+              h("span", { style: { ...hint, flexShrink: 0, color: item.updateAvailable ? "#4C7DF0" : undefined } }, isLatest(item) ? "已是最新版本" : (item.installed ? "可更新" : "")),
+              h("span", { style: { ...chipBtn, flexShrink: 0 } }, "查看 ›")),
             h("span", { style: hint }, item.description || "作者没写说明。"),
             h("span", { style: { ...hint, fontSize: "11.5px" } }, item.name)))),
         hasMore ? h("div", { style: row },
