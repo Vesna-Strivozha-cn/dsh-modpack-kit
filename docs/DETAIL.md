@@ -170,6 +170,15 @@ AI 搜索花的 token 记在插件市场那边（它用你在「设置 → 模�
 * 装包含独立安装器 `assets/install-stub.mjs`：完整版先把插件复制到 `~/.dsh/dsh-modpack/vendor/<名字>-<hash>` 再 `file:` 安装（解压目录删了也不会断），已装默认跳过。
 * 改完源码要 `node dev/tools/sync.cjs`（profile 里是硬链接拷贝，不是软链）再 `node dev/tools/verify.cjs`。
 
+### 上传规则（两条路）
+
+规则页的 MARKET_RULES 与目录仓库 README 同源，覆盖：
+
+1. **插件内一键上传**：内存态 token（离开页面或上传结束即清）→ 选包（base64 或本机路径）→ 可选改名称/作者/简介/主页（写回包内清单并重算 sha256）→ 可选封面（canvas 裁 256/512，只传框内，300 KB 上限）→ 选目录仓库（插件算 sha256、写条目、fork、开 PR，带包 + 条目 + 可选封面）或自己的 Release（条目写 host/repo/tag，目录读资产 download_count）。
+2. **手动 PR**：打包 → 算 sha256 与字节数 → fork + 分支 → `packs/`、`data/packs/<id>.json`、`covers/` → `node scripts/build.mjs` → PR → 每天 03:17 UTC 自动重建，或 Actions 手动 Run workflow。
+
+条目只写定位字段；介绍、名称、作者、插件清单以包内 `dsh-modpack.json` 为准；轻量包 customization 为 none、混合包为 custom。
+
 ## 已知限制
 
 * 只记安装码的包必须联网，且市场里得有那个版本；市场没收录的插件只能打懒人包或混合包。

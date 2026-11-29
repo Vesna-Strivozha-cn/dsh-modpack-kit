@@ -272,3 +272,11 @@ ELECTRON\\\_RUN\\\_AS\\\_NODE=1 "<DeepSeek Harness.exe>" dev/tools/e2e-suite.mjs
 
 npm 包页：[https://www.npmjs.com/package/dsh-modpack-kit](https://www.npmjs.com/package/dsh-modpack-kit)
 
+### 上传别人也能用的整合包
+
+规则页（社区资源 → 整合包 → 右上「上传方式与规则」）跟目录仓库的 README 是同一套，分两条路：
+
+- **插件里一键上传**：填一次 GitHub token（只在内存里，离开页面或传完即清）→ 选包（选择文件 / 浏览文件夹）→ 可改名称作者简介 → 可裁封面（256/512，只传框内）→ 选「放进目录仓库」或「放进我的 Release」→ 提交后是后台任务，进度在悬浮窗，完成给「打开 PR」。
+- **自己手动提 PR**：打包 → 算 sha256 → fork → 放 `packs/`、写 `data/packs/<id>.json`、封面放 `covers/` → `node scripts/build.mjs` → 提 PR。
+
+两条路产出的东西完全一样；介绍、名称、作者、插件清单一律以包内 `dsh-modpack.json` 为准，不写进条目。

@@ -2326,24 +2326,29 @@ window.__ModuleLoader__.load({
 
     const MARKET_SORTS = [["new", "最新"], ["downloads", "下载量"], ["size", "体积"], ["name", "名称"]]
     const MARKET_RULES = [
+      "两条提交方式，内容一样：插件里一键上传（不用命令行），或者自己 fork 提 PR。",
       "只收两种包：轻量包（lite，只记版本、十几 KB，装的人联网按版本取）与混合包（hybrid，部分插件连本体一起带走，常见几十 MB）。完整包（full）不收，请自己放发布页。",
       "清单里的 customization 是必填项：轻量包写 none（词条「无修改」），混合包写 custom（词条「有自定义」）。填的和包里的 format 对不上，构建会挡下。",
-      "第 1 步：在本插件「打包」页选策略——轻量包什么都不带；混合包会把勾了「插件预设」的插件本体一起带上，适合分享带本地改动的组合。打包后下载 .dshpack。",
-      "第 2 步：算 sha256（Windows：certutil -hashfile 名字.dshpack SHA256；macOS/Linux：shasum -a 256 名字.dshpack），再记下字节数（≤ 64 MB）。",
-      "第 3 步：fork github.com/Vesna-Strivozha-cn/dsh-modpack-catalog，切一个分支，把包放进 packs/，再写一份 data/packs/<id>.json（只写 id、类型、customization、文件名、sha256、日期）。",
-      "第 4 步：本地跑 node scripts/build.mjs，看到「packs.json: N 个整合包」才算过；报「构建失败」按提示改（多半是 sha256/size、分类，或 customization 与包不一致）。",
-      "第 5 步：提交、push、开 PR；CI 会重跑构建，合并后每天 03:17 UTC 自动重建目录，也可以在 Actions 里手动 Run workflow 立刻扫一轮。",
-      "条目里不要写介绍、名称、作者、插件清单：目录直接显示包内 dsh-modpack.json（打包那一刻填的内容），写了两边会不一致，构建会挡下。",
-      "混合包请在包里写清楚哪些插件带本体（离线能装）、哪些只记版本（要联网），装的人才不会拔了网才发现缺东西。",
+      "方式一·第 1 步：社区资源 → 整合包 → 上传我的整合包，填一次自己的 GitHub token（classic 勾 repo；fine-grained 给 contents 与 pull requests 读写）。凭据只在内存里，离开上传页或上传结束就清掉，下次重填。",
+      "方式一·第 2 步：选包（选择文件… 或 浏览文件夹…）；可以顺手改名称 / 作者 / 简介 / 主页——改了会写回包内清单并重算 sha256。",
+      "方式一·第 3 步：封面可选。选图后在框里拖动、缩放，挑出要的那块；输出 256×256 或 512×512，只上传框里那一块（PNG，300 KB 以内），存成 covers/<id>.png。",
+      "方式一·第 4 步：选放哪——放进目录仓库（插件算 sha256、写条目、fork 本仓库、开 PR，一次带包 + 条目 + 可选封面）；或者放进我的 Release（包传到你自己的 Release 资产，条目写 host: release、repo、tag，目录读资产的 download_count，列表能显示真实下载量）。",
+      "方式一·第 5 步：提交是后台任务，进度在左下角悬浮窗；完成给「打开 PR #N」，出错给「我已知晓」。合并后每天一轮或手动 Run workflow。",
+      "方式二·手动：打包页出包 → 算 sha256（Windows：certutil -hashfile 名字.dshpack SHA256；macOS/Linux：shasum -a 256）与字节数（≤ 64 MB）→ fork 本仓库、切分支 → 把包放 packs/、写 data/packs/<id>.json、封面放 covers/ → 本地 node scripts/build.mjs → 提 PR；合并后每天 03:17 UTC 自动重建，也可以在 Actions 里 Run workflow 立刻扫一轮。",
+      "条目只写定位：id、category、customization、file、sha256、size、createdAt、updatedAt、homepage，可选 cover、repo、host、tag。条目里不要写介绍、名称、作者、插件清单——目录直接显示包内 dsh-modpack.json（打包那一刻填的内容），写了两边会不一致，构建会挡下。",
+      "封面可选：png/jpg，≤ 300 KB，建议正方形；没有封面时列表显示分类色块 + 名字前两字。",
       "分类按使用场景：工作办公、性能优化、界面美化、实用功能、开发调试、娱乐休闲、学习资料、水槽（插件横跨三类以上会自动归这里）、其它。",
-      "想要真实下载量：把包放进你自己仓库的 Release 资产里，条目里写 host: release、repo: owner/name、tag: 标签，目录构建时读资产的 download_count 显示「下载 N 次」；不放 Release 就只有「下载量未统计」。",
+      "下载量指的是这个 .dshpack 安装文件本身被下载的次数，不是包里插件的 npm 下载量。放 Git 仓库没有逐文件计数，显示「下载量未统计」；想要真实计数就放 Release 并写 host/tag。",
+      "收录门槛：存放包文件的仓库（默认本目录仓库，写了 repo 就查那个）必须建满 24 小时，跟插件市场同一条，挡当天开号刷包。",
+      "混合包请在包里写清楚哪些插件带本体（离线能装）、哪些只记版本（要联网），装的人才不会拔了网才发现缺东西。",
       "只提交你自己打的包，或者你有权再分发的插件组合；作者没写许可证的组合请先问作者。",
     ]
 
-    // ===== [区块] 社区资源小插件：MarketPanel =====
+
     // 附属件（apiVersion 1）：接口全在 /market 与 /upload 下，关掉就整层下线，主体不受影响
     // 两层：外层管左侧「插件 / 整合包」两个大类，里层各自是独立的浏览面板。
     // 整合包这层就是原来的整包浏览（列表 / 详情 / 上传规则）。
+    // ===== [区块] 社区资源小插件：MarketPanel =====
     function MarketPanel(props) {
       const [kind, setKind] = useState(() => (readMarketUi().kind === "plugin" ? "plugin" : "modpack"))
       useEffect(() => { saveMarketKind(kind) }, [kind])
