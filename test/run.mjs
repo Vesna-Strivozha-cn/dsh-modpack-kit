@@ -2510,6 +2510,23 @@ test("页面状态：离开再回来保留原样，只有上传凭据不保留",
   assert(!/uploadToken\s*=\s*[^'"]*token/.test(src), '凭据不该落在别处')
 })
 
+test("预览：把没上传的包放进社区列表顶部，带「测试预览」标记", () => {
+  const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  // 上传页里不再有「模拟卡片」，只留一个把包放进列表的按钮
+  assert(!cli.includes('社区里的样子（本地模拟）'), '上传页里不该再画模拟卡片')
+  assert(cli.includes('放进社区列表预览'), '上传页要有「放进社区列表预览」')
+  assert(cli.includes('预览不是在这里看'), '要说明预览发生在社区列表里')
+  // 列表顶部那一行 + 显眼标记
+  assert(cli.includes('const rows = previewPack ? [previewPack].concat('), '预览条要排在最前')
+  assert(cli.includes('这一条只在本机模拟'), '列表顶部要有解释条')
+  assert(cli.includes('"测试预览"'), '要有「测试预览」标记')
+  assert(cli.includes('测试预览 · 没上传，也没开 PR'), '行里要再说明一次')
+  assert(cli.includes('移除预览'), '要能移除预览条')
+  assert(cli.includes('onPreview: openPreview'), 'UploadPanel 要把预览包交给列表')
+  // 详情页也认得这条预览
+  assert(cli.includes('pack.preview ? h(Tag'), '详情页也要标「测试预览」')
+})
+
 for (const [state, name, detail] of results) {
   if (state === 'ok') console.log('ok   ' + name)
   else console.log('FAIL ' + name + '\n' + detail)

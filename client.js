@@ -2755,6 +2755,7 @@ window.__ModuleLoader__.load({
           }, 120000)
           if (!data || data.ok !== true) throw new Error((data && data.error) || "预览失败")
           setLocalPack(data.pack)
+          if (typeof props.onPreview === "function") props.onPreview(data.pack)
           setMsg("下面就是它在社区里的样子（本地模拟，还没上传）；两个按钮都走真实的下载与安装流程")
         } catch (e) {
           setError((e && e.message) || String(e))
@@ -2941,32 +2942,12 @@ window.__ModuleLoader__.load({
             coverErr ? h("div", { style: { ...hint, color: "#ff6b6b" } }, coverErr) : null,
             h("div", { style: { ...hint, color: "#ff6b6b" } }, "严禁上传与整合包无关、侵权或违规的图片：目录是公开的，图片会随条目一起公开显示。"))),
 
-        stepCard(6, "预览（本地模拟）",
-          h(Tag, null, localPack ? "已在本地模拟" : "还没预览"),
+        stepCard(6, "预览",
+          h(Tag, null, localPack ? "已放进社区列表" : "还没预览"),
           h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
-            h("div", { style: hint }, "把它当成社区里已有的一条走一遍：下载 → 读包 → 安装都跟真的一样，但不会上传、不开 PR、不联网。"),
+            h("div", { style: hint }, "预览不是在这里看：会把这份包当成社区里的一条放进「整合包」列表顶部，带橙色「测试预览」标记。点进去能走真实的下载到本地 / 下载并安装，但不会上传、不开 PR、不联网。"),
             h("div", { style: row },
-              h("button", { type: "button", style: btn, disabled: previewBusy !== "" || busy !== "", onClick: previewLocal }, previewBusy === "preview" ? "准备中…" : "预览社区效果")),
-            localPack
-              ? h("div", { style: { border: "1px solid #4C7DF0", borderRadius: "10px", padding: "12px", display: "flex", flexDirection: "column", gap: "8px" } },
-                  h("div", { style: { ...row, justifyContent: "space-between" } },
-                    h("span", { style: { ...strong, fontSize: "13px" } }, "社区里的样子（本地模拟）"),
-                    h("span", { style: hint }, "id：" + localPack.id)),
-                  h("div", { style: row },
-                    cover ? h("img", { src: cover, alt: "", style: { width: "56px", height: "56px", objectFit: "cover", borderRadius: "8px", border: "0.5px solid var(--dsw-alias-border-l2)" } }) : null,
-                    h("div", { style: { display: "flex", flexDirection: "column", gap: "2px" } },
-                      h("span", { style: { ...strong, fontSize: "14px" } }, localPack.name),
-                      h("span", { style: hint }, [localPack.category, localPack.strategy === "hybrid" ? "混合包" : "轻量包", localPack.pluginCount + " 个插件", (function(n){ n = Number(n)||0; return n >= 1048576 ? Math.round(n/1048576*10)/10 + " MB" : Math.max(1, Math.round(n/1024)) + " KB" })(localPack.size)].join(" · ")),
-                      h("span", { style: { ...hint, fontSize: "10.5px", wordBreak: "break-all" } }, "sha256：" + localPack.sha256))),
-                  localPack.description && localPack.description.zh ? h("div", { style: { fontSize: "12.5px", lineHeight: "20px" } }, localPack.description.zh) : null,
-                  h("div", { style: { display: "flex", flexDirection: "column", gap: "2px" } },
-                    h("span", { style: strong }, "包含的插件"),
-                    (localPack.pluginsDetail || localPack.plugins || []).map((p) => h("span", { key: p.name, style: hint }, p.name + (p.latest ? "（市场最新）" : (p.version ? "@" + p.version : ""))))),
-                  h("div", { style: row },
-                    h("button", { type: "button", style: btn, disabled: previewBusy !== "", onClick: () => previewDownload(true) }, previewBusy === "save" ? "下载中…" : "下载到本地"),
-                    h("button", { type: "button", style: btnPrimary, disabled: previewBusy !== "", onClick: () => previewDownload(false) }, previewBusy === "install" ? "下载中…" : "下载并安装"),
-                    h("span", { style: hint }, "会真的写进 packs 目录 / 走安装流程")))
-              : null)),
+              h("button", { type: "button", style: btn, disabled: previewBusy !== "" || busy !== "", onClick: previewLocal }, previewBusy === "preview" ? "准备中…" : "放进社区列表预览")))),
 
         stepCard(4, "放在哪",
           h(Tag, null, host === "release" ? "Release 资产" : "目录仓库"),
@@ -3017,6 +2998,14 @@ window.__ModuleLoader__.load({
       const packMissing = packPlugins.filter((item) => !installedNames.has(item.name))
       const packInstalledCount = packPlugins.length - packMissing.length
 
+      // 本地预览：把还没上传的包当成社区里的一条，放在列表最上面（只在这台机器上模拟）
+      const [previewPack, setPreviewPack] = useState(null)
+      const openPreview = (pack) => {
+        setPreviewPack(pack ? { ...pack, preview: true } : null)
+        setDetail(null)
+        setView("list")
+        setMsg(pack ? "预览：这份包现在放在列表最上面（橙色「测试预览」标记），点进去能试下载与安装；它不会真的上传。" : "")
+      }
       const [descOpen, setDescOpen] = useState(packSnap.descOpen !== false)
       const [descTick, setDescTick] = useState(0)
       const [downloading, setDownloading] = useState(false)
@@ -3230,10 +3219,13 @@ window.__ModuleLoader__.load({
               tierTag(pack),
               h(Tag, { title: pack.customization === "custom" ? "这份包带着作者本地的配置或改动" : "只记版本，没有任何本地改动" }, pack.customization === "custom" ? "有自定义" : "无修改"),
               h(Tag, null, "v" + pack.version),
+              pack.preview ? h(Tag, { color: "#f59e0b", title: "只在这台机器上模拟，没有上传" }, "测试预览") : null,
               ),
             h("span", { style: { ...hint, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", lineHeight: "18px" } }, descOf(pack)),
+            pack.preview ? h("span", { style: { ...hint, color: "#b45309" } }, "测试预览 · 没上传，也没开 PR") : null,
             h("div", { style: { ...row, gap: "14px" } }, meta.map((line, index) => h("span", { key: "meta-" + pack.id + "-" + index, style: hint }, line)))))
       }
+      const rows = previewPack ? [previewPack].concat(items.filter((item) => item.id !== previewPack.id)) : items
       const resetFilters = () => { setQuery(""); setCategory("all"); setSort("new"); setPage(1); setSearchTick((n) => n + 1) }
 
       const head = h("div", { style: { ...row, justifyContent: "space-between" } },
@@ -3247,7 +3239,7 @@ window.__ModuleLoader__.load({
           h("button", { type: "button", style: chipBtn, disabled: syncing, onClick: syncNow }, syncing ? "更新中…" : "更新目录")))
 
       if (view === "upload") {
-        return h(UploadPanel, { onBack: () => setView("list") })
+        return h(UploadPanel, { onBack: () => setView("list"), onPreview: openPreview })
       }
 
       if (view === "rules") {
@@ -3276,6 +3268,7 @@ window.__ModuleLoader__.load({
             h(Tag, null, catLabel(pack.category || "其它")),
             tierTag(pack),
             h(Tag, { title: pack.customization === "custom" ? "这份包带着作者本地的配置或改动" : "只记版本，没有任何本地改动" }, pack.customization === "custom" ? "有自定义" : "无修改"),
+            pack.preview ? h(Tag, { color: "#f59e0b", title: "只在这台机器上模拟，没有上传" }, "测试预览") : null,
             h("span", { style: hint }, "v" + pack.version + " · 作者 " + (pack.author || "?") + " · " + sizeText(pack.size) + " · " + plugins.length + " 个插件")),
           coverImg(pack, 88) || null,
           h("div", { style: { ...hint, lineHeight: "20px" } },
@@ -3383,8 +3376,15 @@ window.__ModuleLoader__.load({
           ? h("span", { style: { ...hint, lineHeight: "19px" } }, "网络正常但接口报 404/405 的话，是宿主还跑着旧代码：把 DSH 完全退出再打开，这一栏就会生效。")
           : null)
 
-      const listBox = items.length > 0
-        ? h("div", { style: { border: "1px solid var(--dsw-alias-border-l2)", borderRadius: "10px", overflow: "hidden" } }, items.map(renderRow))
+      const listBox = rows.length > 0
+        ? h("div", { style: { border: "1px solid var(--dsw-alias-border-l2)", borderRadius: "10px", overflow: "hidden" } },
+            previewPack
+              ? h("div", { style: { display: "flex", alignItems: "center", gap: "8px", padding: "7px 12px", background: "#fff7ed", borderBottom: "0.5px solid #fed7aa", color: "#b45309", fontSize: "11.5px" } },
+                  h(Tag, { color: "#f59e0b" }, "测试预览"),
+                  h("span", null, "这一条只在本机模拟：没上传、没开 PR，也不会出现在别人的社区列表里"),
+                  h("button", { type: "button", style: chipBtn, onClick: () => { setPreviewPack(null); setMsg("") } }, "移除预览"))
+              : null,
+            rows.map(renderRow))
         : null
 
       return h("div", { style: { display: "flex", flexDirection: "column", gap: "10px" } },
@@ -3394,7 +3394,7 @@ window.__ModuleLoader__.load({
         error ? h("div", { style: { ...hint, color: "#ff6b6b", lineHeight: "19px" } }, String(error)) : null,
         msg ? h("div", { style: hint }, msg) : null,
         listBox,
-        !loading && items.length === 0 ? emptyCard : null,
+        !loading && rows.length === 0 ? emptyCard : null,
         hasMore ? h("button", { type: "button", style: btn, disabled: searching, onClick: loadMore }, searching ? "加载中…" : "加载更多") : null)
     }
 

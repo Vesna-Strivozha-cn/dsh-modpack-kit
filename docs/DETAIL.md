@@ -110,6 +110,10 @@ dsh plugin --profile desktop add github:Vesna-Strivozha-cn/dsh-modpack-kit
 
 安装页因此多一张「已下载的整合包」卡：`GET /packs` 列 `packs` 目录里的 `.dshpack`（`{name,size,mtime,path}`，按时间倒序），点「选择」直接 `POST /inspect {file: path}` 走同一条安装流程；点「删除」调 `POST /packs/remove {name}`——只接受纯文件名（带路径或 `..` 一律 400），删完回最新的目录列表。这张卡与「整合包所在的目录」那组输入框共用同一个状态，`packs` 目录可用设置里的 `packDir` 换。
 
+### 预览放在社区列表里
+
+上传页的「放进社区列表预览」调用 `POST /market/preview` 把包读进内存（`localPreview`），返回的模拟条目 id 是 `__local_preview__`。`ModpackBrowser` 用 `previewPack` 状态把这条拼到列表最前面（`rows = [previewPack, ...items]`），并渲染橙色「测试预览」标记与顶部说明条；`/market/download` 认得这个 id，直接拿内存里的字节走 sha256 校验、读包与安装，不落盘到目录仓库。离开页面再回来时预览条不会保留（它只活在这一屏），需要再点一次。
+
 ### 页面状态保留
 
 离开「整合包」页签再回来，页面停在原处：当前页签、打包页的勾选与搜索条件、安装页填的来源与选项都在内存快照里（`pageUi` / `installDraft` / `packDraft` / `marketUi`）。唯一不保留的是上传用的 GitHub 凭据——上传页卸载时会 `POST /upload/token {token: ""}` 让服务端把内存里那份丢掉，下次进来必须重新填。
