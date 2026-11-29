@@ -70,39 +70,36 @@ dsh plugin --profile desktop add github:Vesna-Strivozha-cn/dsh-modpack-kit
 
 界面不带语言切换，只提供中文。
 
-- 体量词条：按插件总数自动判定（0-3 轻量 / 4-8 中型 / 9-12 大型 / 13+ 大宗），目录条目里存成 `tier`，客户端只用不猜。
-- 水槽：构建时把包里每个插件映射到插件市场分类，跨 ≥3 类就强制 `category = 水槽`，避免「什么都有」的包被塞进单一场景。
-- 条目字段：id / name / author / category / version / strategy（只收 lite）/ file / sha256 / size / createdAt / updatedAt / description{zh,en} / plugins[{name,version,description}] / downloads。
-- downloads 指这个 .dshpack 安装文件本身被下载的次数；目录只存元数据、不搬文件。Git 仓库里的文件没有逐文件计数，作者不写这个字段时客户端显示「下载量未统计」，绝不用包里插件的 npm 下载量顶替；托管到 GitHub Release 并写 download_count 就会原样显示。
-- 收录两种包：轻量包（条目写 `customization: "none"`，词条「无修改」）与混合包（`customization: "custom"`，词条「有自定义」）；完整包不收。这一栏必填，且必须与包内 `format` 对得上，否则构建失败。
-- 上传时条目只写定位字段（id/类型/customization/文件名/sha256/日期）；介绍、名称、作者、插件清单全部取自包内 `dsh-modpack.json`，也就是打包那一刻填的内容——目录里显示什么，取决于打包时写了什么。
-- 插件数只算清单里的顶层插件；壁纸引擎那类由插件自己带的组件不计入。
-- 检索：目录 JSON 按文件的 mtime+size 做内存缓存，每条预算一份小写 searchText；命中查询时先做包含过滤再打分，服务端对同一组条件再缓存 20 秒。
-- 分组写入：.dsh-market/state.json 里新增 groupOrigins（组名 → 创建它的包）；同名组属于别的包时依次试「名字 2」「名字 3」，安装日志会写明避让结果。
-- 下载两条路：`POST /market/download { id, saveOnly: true }` 只把包写进 `pathsFor(config).packs`（名 `<包名 slug>-<sha256 前 8 位>.dshpack`，返回 `savedPath/savedName/savedDir`，不换 token）；不带 `saveOnly` 时照旧返回 token 走安装。安装成功后若设置里 `autoClearPack === true`，只删 `packs` 目录里这次用的那一份（`sourcePackFile` 且目录匹配）。
-- `POST /packs/open`：按平台调 `explorer.exe` / `open` / `xdg-open` 打开下载目录，返回 `{ok, dir}`。
-- 封面：上传接口收 `cover`（PNG/JPEG 的 data URL），上限 `COVER_MAX_BYTES = 300 KB`，超出报「封面太大：N KB，上限 300 KB（建议 512×512 以内）」；条目写 `cover: covers/<id>.<png|jpg>`，PR 里先推封面再推条目。客户端用 jsDelivr 或 raw 拼 `cover` 显示。
-- 本地预览：`POST /market/preview` 把选好的包读成模拟条目（`id: "__local_preview__"`），只存内存；随后 `POST /market/download { id: "__local_preview__" }` 用这份字节走真实的下载/安装流程（`!isPreview` 守卫跳过目录条目的体积与 sha256 核对）。全程本地，不上传、不开 PR。
-
-- 附属小插件：`lib/community.mjs` 的 `resolveCommunity(profileDir, config)` 给出 `{id, mode, apiVersion, version, enabled}`，内置清单位于 `community/manifest.json`（9 条路由、UI 面板名）；外部实现放 `<profile>/node_modules/dsh-modpack-community/community.json`，`apiVersion` 不得高于宿主。宿主用 `communityRoute()` 统一包住这 9 条路由：`config.showModpackMarket === false` 时回 404 并附提示，其余接口照常。
-目录仓库 `Vesna-Strivozha-cn/dsh-modpack-catalog`（GitHub Actions `17 3 * * *` 一天一轮询）。
-
+* 体量词条：按插件总数自动判定（0-3 轻量 / 4-8 中型 / 9-12 大型 / 13+ 大宗），目录条目里存成 `tier`，客户端只用不猜。
+* 水槽：构建时把包里每个插件映射到插件市场分类，跨 ≥3 类就强制 `category = 水槽`，避免「什么都有」的包被塞进单一场景。
+* 条目字段：id / name / author / category / version / strategy（只收 lite）/ file / sha256 / size / createdAt / updatedAt / description{zh,en} / plugins[{name,version,description}] / downloads。
+* downloads 指这个 .dshpack 安装文件本身被下载的次数；目录只存元数据、不搬文件。Git 仓库里的文件没有逐文件计数，作者不写这个字段时客户端显示「下载量未统计」，绝不用包里插件的 npm 下载量顶替；托管到 GitHub Release 并写 download_count 就会原样显示。
+* 收录两种包：轻量包（条目写 `customization: "none"`，词条「无修改」）与混合包（`customization: "custom"`，词条「有自定义」）；完整包不收。这一栏必填，且必须与包内 `format` 对得上，否则构建失败。
+* 上传时条目只写定位字段（id/类型/customization/文件名/sha256/日期）；介绍、名称、作者、插件清单全部取自包内 `dsh-modpack.json`，也就是打包那一刻填的内容——目录里显示什么，取决于打包时写了什么。
+* 插件数只算清单里的顶层插件；壁纸引擎那类由插件自己带的组件不计入。
+* 检索：目录 JSON 按文件的 mtime+size 做内存缓存，每条预算一份小写 searchText；命中查询时先做包含过滤再打分，服务端对同一组条件再缓存 20 秒。
+* 分组写入：.dsh-market/state.json 里新增 groupOrigins（组名 → 创建它的包）；同名组属于别的包时依次试「名字 2」「名字 3」，安装日志会写明避让结果。
+* 下载两条路：`POST /market/download { id, saveOnly: true }` 只把包写进 `pathsFor(config).packs`（名 `<包名 slug>-<sha256 前 8 位>.dshpack`，返回 `savedPath/savedName/savedDir`，不换 token）；不带 `saveOnly` 时照旧返回 token 走安装。安装成功后若设置里 `autoClearPack === true`，只删 `packs` 目录里这次用的那一份（`sourcePackFile` 且目录匹配）。
+* `POST /packs/open`：按平台调 `explorer.exe` / `open` / `xdg-open` 打开下载目录，返回 `{ok, dir}`。
+* 封面：上传接口收 `cover`（PNG/JPEG 的 data URL），上限 `COVER_MAX_BYTES = 300 KB`，超出报「封面太大：N KB，上限 300 KB（建议 512×512 以内）」；条目写 `cover: covers/<id>.<png|jpg>`，PR 里先推封面再推条目。客户端用 jsDelivr 或 raw 拼 `cover` 显示。
+* 本地预览：`POST /market/preview` 把选好的包读成模拟条目（`id: "__local_preview__"`），只存内存；随后 `POST /market/download { id: "__local_preview__" }` 用这份字节走真实的下载/安装流程（`!isPreview` 守卫跳过目录条目的体积与 sha256 核对）。全程本地，不上传、不开 PR。
+* 附属小插件：`lib/community.mjs` 的 `resolveCommunity(profileDir, config)` 给出 `{id, mode, apiVersion, version, enabled}`，内置清单位于 `community/manifest.json`（9 条路由、UI 面板名）；外部实现放 `<profile>/node_modules/dsh-modpack-community/community.json`，`apiVersion` 不得高于宿主。宿主用 `communityRoute()` 统一包住这 9 条路由：`config.showModpackMarket === false` 时回 404 并附提示，其余接口照常。
+* 目录仓库：`Vesna-Strivozha-cn/dsh-modpack-catalog`（GitHub Actions `17 3 * * *` 一天一轮询）。
 * 数据：`packs.json`（`schema: 1`、`builtAt`、`count`、`categories[{id,label,count}]`、`packs[]`）。jsDelivr `gh/<repo>@main/packs.json` 与 raw.githubusercontent 两个源都取一遍，按 `builtAt` 用更新的那份（jsDelivr 对 gh 的缓存可能落后一整天）；本地缓存在 `<home>/dsh-modpack/modpack-market/packs.cache.json`（连 `sourceBase` 一起存），TTL 按 `modpackRefreshHours`（默认 24 小时）。
 * 条目：`id`、`name`、`author`、`category`、`version`、`strategy`（当前只收 `lite`）、`file`、`sha256`、`size`、`createdAt`、`description{zh,en}`、`plugins[{name,version,description}]`、`downloads`。
 * 插件端路由：`GET /api/market`（摘要 + 首页 + 已装标记）、`POST /api/market/search`、`POST /api/market/sync`、`POST /api/market/download`。下载只认目录里的 id，取回字节后先对体积与 `sha256`，再 `inspectPackBuffer`、`rememberPending`，返回的 `token` 交安装页读取——与手动导入走同一条。
 * 客户端：`MarketPanel`（列表 / 详情 / 规则三视图），下载后 `requestInstall()` 一次交接给 `InstallPanel`，后者照旧 `POST /api/inspect`；进度仍在左下角悬浮窗。
 * 开关：`showModpackMarket`（默认 true）、`modpackRefreshHours`（1~168）。
 
-
+### 上传与安装
 
 上传流程：轻量包 → sha256/字节数 → fork 目录仓库 → `packs/` + `data/packs/<id>.json`（定位字段）→ 本地 `scripts/build.mjs` → PR；合并后每日 03:17 UTC 重建或 Actions 手动 dispatch。构建会打开包读 `dsh-modpack.json`：名称、作者、介绍、插件清单都以它为准，包里插件可写 `{ "name": "x", "latest": true }`（安装取市场最新）。
 
-
 插件这一层可以直接装：`POST /dsh-modpack-kit/api/plugin/install`（body `{ name, version }`）——带版本时拼成 `名字@版本` 交给宿主 `pluginManager.installBundle`（拿不到服务就退回官方命令行），返回 `application` 与 `restartRequired`；界面每行右侧一个「安装 / 更新到 x.y.z / 重新安装」按钮，装完重拉一页让已装标记跟上。
+
 ### 详情里的「本机情况」
 
 列表不判断装没装。点开某个整合包时，前端直接拿**目录条目**里的 `plugins` 跟 `status.installed` 对一遍，算出「已装 X / Y、缺哪几个」，再把目录里已经算好的 `hasSpecialConfig` / `configPlugins` / `hasData` / `redactedTotal` / `groups` 一起显示。**不下载包、不发额外请求、不改本机**——这些字段由目录仓库的 `scripts/build.mjs` 在构建时从包内 `dsh-modpack.json` 里算好写进 `packs.json`。
-
 
 ### 下载的包与安装页的「已下载」
 
