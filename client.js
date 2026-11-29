@@ -1612,6 +1612,8 @@ window.__ModuleLoader__.load({
         if (!payload || !payload.token) return
         installRequest.value = null
         setSource({ kind: "token", token: payload.token, url: "", file: "" })
+        // 下载时服务端会在 packs 目录留一份，列表顺手刷新一下就能在「已下载」里看到
+        reloadPacks()
         setError("")
         setDone(null)
         setDeferred([])
@@ -1657,6 +1659,32 @@ window.__ModuleLoader__.load({
           setError(message)
           if (/过期|找不到|expired/iu.test(message)) removeImport(item.token)
         } finally { setBusy("") }
+      }
+
+      // 已下载：社区资源里下过的包会留在插件自己的 packs 目录里。
+      // 这里只做「读磁盘 + 交给同一条安装流程」，不碰网络。
+      const pickDownloaded = async (item) => {
+        if (!item || !item.path) return
+        setBusy("import"); setError(""); setDone(null); setDeferred([]); setAskReplace(false)
+        try {
+          const data = await api("/inspect", { file: item.path })
+          if (!data || data.ok !== true) throw new Error((data && data.error) || "这个包读不了，可能在下载时被删掉了")
+          setSource({ kind: "file", file: item.path, token: "", url: "" })
+          setPreview(data)
+        } catch (e) {
+          setError((e && e.message) || String(e))
+        } finally { setBusy("") }
+      }
+
+      const removeDownloaded = async (item) => {
+        if (!item || !item.name) return
+        try {
+          const data = await api("/packs/remove", { name: item.name })
+          if (data && Array.isArray(data.items)) setPacks(data.items)
+          else await reloadPacks()
+        } catch (e) {
+          setError("删不掉：" + ((e && e.message) || e))
+        }
       }
 
       // 原生目录选择器：拿到绝对路径就填进去并列出该目录的 .dshpack
@@ -1836,6 +1864,19 @@ window.__ModuleLoader__.load({
                 item.fileName ? h("div", { style: { ...hint, fontSize: "10px" } }, item.fileName) : null))))
           : null,
         h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "10px" } },
+          // 已下载：社区资源里下载的包会留在插件自己的 packs 目录
+          h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "6px" } },
+            h("div", { style: row },
+              h("div", { style: strong }, "已下载的整合包"),
+              h("span", { style: hint }, packs.length > 0 ? "共 " + packs.length + " 份 · " + (dirInfo.dir || "插件自己的 packs 目录") : "还没有")),
+            packs.length === 0
+              ? h("div", { style: hint }, "在「社区资源」里点「下载并安装」，包会留一份在插件自己的 packs 目录；重启 DSH 之后也能从这里直接选。")
+              : h("div", { style: { display: "flex", flexDirection: "column", gap: "3px", maxHeight: "170px", overflow: "auto" } },
+                packs.map((p) => h("div", { key: p.path || p.name, style: row },
+                  h("span", { style: { ...label, flex: "1 1 auto" } }, p.name),
+                  h("span", { style: hint }, bytes(p.size) + " · " + when(p.mtime)),
+                  h("button", { style: btn, disabled: busy !== "", onClick: () => pickDownloaded(p) }, source.kind === "file" && source.file === p.path ? "当前选中" : "选择"),
+                  h("button", { style: { ...btn, color: "#ff6b6b" }, disabled: busy !== "", onClick: () => removeDownloaded(p) }, "删除"))))),
           h("div", { style: row },
             h("button", { style: source.kind === "url" ? btnPrimary : btn, onClick: () => setSource({ ...source, kind: "url" }) }, "从链接读取"),
             h("button", { style: source.kind === "file" ? btnPrimary : btn, onClick: () => setSource({ ...source, kind: "file" }) }, "从本机文件读取"),
@@ -2947,7 +2988,7 @@ window.__ModuleLoader__.load({
           const data = await api("/market/download", { id: pack.id })
           if (!data || data.ok !== true) { setError((data && data.error) || "下载失败"); return }
           requestInstall({ token: data.token, fileName: data.fileName, packName: pack.name })
-          setMsg("已下载并读取：" + pack.name + "，正在转到安装页")
+          setMsg("已下载并读取：" + pack.name + (data && data.savedName ? "（也存了一份：" + data.savedName + "）" : "") + "，正在转到安装页")
           if (typeof props.onGoInstall === "function") props.onGoInstall()
         } catch (e) {
           setError((e && e.message) || String(e))

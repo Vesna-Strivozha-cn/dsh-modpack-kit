@@ -99,6 +99,12 @@ dsh plugin --profile desktop add github:Vesna-Strivozha-cn/dsh-modpack-kit
 列表不判断装没装。点开某个整合包时，前端直接拿**目录条目**里的 `plugins` 跟 `status.installed` 对一遍，算出「已装 X / Y、缺哪几个」，再把目录里已经算好的 `hasSpecialConfig` / `configPlugins` / `hasData` / `redactedTotal` / `groups` 一起显示。**不下载包、不发额外请求、不改本机**——这些字段由目录仓库的 `scripts/build.mjs` 在构建时从包内 `dsh-modpack.json` 里算好写进 `packs.json`。
 
 
+### 下载的包与安装页的「已下载」
+
+`POST /market/download` 校验体积与 sha256、跑完 `inspectPackBuffer` 之后，除了在内存里留一份 token，还会把字节写进 `pathsFor(config).packs`，文件名是 `slug(包 id)-sha256 前 8 位.dshpack`（`mkdirSync` 递归建目录，同名且已存在就跳过）。返回里带 `savedPath / savedName / savedDir`。写盘失败只记一行日志，不影响这次安装。
+
+安装页因此多一张「已下载的整合包」卡：`GET /packs` 列 `packs` 目录里的 `.dshpack`（`{name,size,mtime,path}`，按时间倒序），点「选择」直接 `POST /inspect {file: path}` 走同一条安装流程；点「删除」调 `POST /packs/remove {name}`——只接受纯文件名（带路径或 `..` 一律 400），删完回最新的目录列表。这张卡与「整合包所在的目录」那组输入框共用同一个状态，`packs` 目录可用设置里的 `packDir` 换。
+
 ### 一键上传的顺序
 
 先验包、再要凭据：类型 / 能不能读 / 体积 / 格式（只收 lite、hybrid）/ id 合法性都在本地判完，任何一条不过就直接 400，不碰 GitHub。过了以后才检查内存里有没有 token，然后建任务：登录名 → （可选）Release → fork → 分支 → 放包 → 写条目 → 开 PR，每一步都往进度窗写一句话。任务结束无论成败都清掉内存里的 token。

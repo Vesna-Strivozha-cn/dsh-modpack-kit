@@ -2429,6 +2429,19 @@ test('社区整合包列表不标已装，详情里按目录清单看本机缺�
   assert(!cli.includes('pack.installed && pack.installed.all'), '列表不再显示「已装」')
 })
 
+test('社区下载的包落到插件自己的 packs 目录，安装页能从「已下载」直接选', () => {
+  const server = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  // 下载成功后写一份到 packs：token 只在内存，重启后这份还在
+  assert(server.includes('savedPath'), '下载响应要带存盘路径')
+  assert(server.includes('market save '), '存盘要写日志')
+  assert(server.includes('packs/remove'), '要有删除已下载包的接口')
+  assert(cli.includes('pickDownloaded'), '安装页要能直接选已下载的包')
+  assert(cli.includes('removeDownloaded'), '已下载列表要能删')
+  assert(cli.includes('已下载的整合包'), '安装页要有「已下载的整合包」这张卡')
+  assert(cli.includes('在「社区资源」里点「下载并安装」'), '空态要说明包会存到这里')
+})
+
 for (const [state, name, detail] of results) {
   if (state === 'ok') console.log('ok   ' + name)
   else console.log('FAIL ' + name + '\n' + detail)

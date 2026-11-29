@@ -713,6 +713,30 @@ await step('社区资源：目录接口、检索与下载都能单独跑，不�
   assert.ok(/没有|不存在|目录/u.test(String(download.data.error || '')), '要说明为什么下不了：' + download.data.error)
 })
 
+await step('已下载的包：能在 packs 目录里看到、能删，删不掉的路径会被挡住', async () => {
+  // 直接往这次测试用的 packs 目录里放一个假文件，模拟「社区下载留了一份」
+  const status = await call('/dsh-modpack-kit/api/status')
+  const packsDir = status.data.paths && status.data.paths.packs
+  assert.ok(packsDir, 'status.paths.packs 要给出目录')
+  fs.mkdirSync(packsDir, { recursive: true })
+  const fake = path.join(packsDir, 'smoke-downloaded-lite.dshpack')
+  fs.writeFileSync(fake, Buffer.from('not really a pack'))
+
+  const listed = await call('/dsh-modpack-kit/api/packs')
+  const names = (listed.data.items || []).map((item) => item.name)
+  assert.ok(names.includes('smoke-downloaded-lite.dshpack'), '目录里要能列出来：' + names.join(','))
+
+  const outside = await call('/dsh-modpack-kit/api/packs/remove', { method: 'POST', body: { name: '../evil.dshpack' } })
+  assert.equal(outside.code, 400, '带路径的名字要直接拒掉')
+  assert.ok(/只删|文件名/u.test(String(outside.data.error || '')), '要说明只接受文件名：' + outside.data.error)
+
+  const removed = await call('/dsh-modpack-kit/api/packs/remove', { method: 'POST', body: { name: 'smoke-downloaded-lite.dshpack' } })
+  assert.equal(removed.code, 200)
+  assert.equal(removed.data.ok, true, '删自己目录里的要成功')
+  assert.ok(!(removed.data.items || []).some((item) => item.name === 'smoke-downloaded-lite.dshpack'), '删完列表里就没有了')
+  assert.equal(fs.existsSync(fake), false, '文件要真的被删掉')
+})
+
 await step('社区资源：附属开关能在状态里如实反映，关掉再打开都落盘', async () => {
   const st = await call('/dsh-modpack-kit/api/status')
   assert.equal(typeof st.data.modpackMarket, 'object', 'status 要带社区资源摘要')

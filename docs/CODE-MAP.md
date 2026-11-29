@@ -38,7 +38,7 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 | 网络与主机白名单 | `lib/net.mjs` | `requestJson`、`requestBuffer`、`curlOnce` | `grep -n "function requestJson" lib/net.mjs` |
 | 设置项默认值 | `lib/store.mjs` | `DEFAULT_CONFIG`、`clampConfig`、`loadConfig` | `grep -n "DEFAULT_CONFIG" lib/store.mjs` |
 
-## 2. 路由表（`index.js`，共 35 条）
+## 2. 路由表（`index.js`，共 36 条）
 
 | 路由 | 行 |
 | --- | --- |
@@ -57,36 +57,37 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 | `upload/preview` | 506 |
 | `upload/submit` | 584 |
 | `market/download` | 792 |
-| `versions` | 841 |
-| `pack/plan` | 1143 |
-| `plugin/install` | 1155 |
-| `pack` | 1197 |
-| `jobs/ack` | 1221 |
-| `jobs/dismiss` | 1256 |
-| `jobs/clear` | 1269 |
-| `jobs/cancel` | 1288 |
-| `jobs` | 1311 |
-| `download` | 1318 |
-| `save` | 1333 |
-| `packs` | 1372 |
-| `pack/drop` | 1388 |
-| `inspect` | 1453 |
-| `install` | 1638 |
-| `install/replace` | 1651 |
-| `history` | 1677 |
-| `history/clear` | 1683 |
-| `history/remove` | 1689 |
-| `plugin-summary` | 1697 |
+| `versions` | 862 |
+| `pack/plan` | 1164 |
+| `plugin/install` | 1176 |
+| `pack` | 1218 |
+| `jobs/ack` | 1242 |
+| `jobs/dismiss` | 1277 |
+| `jobs/clear` | 1290 |
+| `jobs/cancel` | 1309 |
+| `jobs` | 1332 |
+| `download` | 1339 |
+| `save` | 1354 |
+| `packs` | 1393 |
+| `packs/remove` | 1409 |
+| `pack/drop` | 1434 |
+| `inspect` | 1499 |
+| `install` | 1684 |
+| `install/replace` | 1697 |
+| `history` | 1723 |
+| `history/clear` | 1729 |
+| `history/remove` | 1735 |
+| `plugin-summary` | 1743 |
 
 > 全部挂在 `/dsh-modpack-kit/api/` 下；路由体统一 `if (!needPost(req, res)) return` + `await readJsonBody(req)`，不要再写 `fenced()`。
 
 ## 3. 文件职责与符号
 
-### `index.js`（1786 行）
+### `index.js`（1832 行）
 
 Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度
 
-### `client.js`（3549 行）
+### `client.js`（3590 行）
 
 客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 四块界面 + 悬浮进度窗
 

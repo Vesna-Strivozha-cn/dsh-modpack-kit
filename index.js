@@ -814,10 +814,31 @@ export default {
         const fileName = slugify(inspected.manifest.name || pack.id, 'pack') + '.dshpack'
         const token = rememberPending(fileName, { buffer: bytes, manifest: inspected.manifest, report: inspected.report, scan: inspected.scan })
         appendLog('market download ' + pack.id + ' ' + bytes.length + ' bytes')
+        // 下载的包也留一份在插件自己的 packs 目录里：安装页能直接再选它，
+        // 关掉 DSH 之后那些内存里的 token 就没了，磁盘上这份还在。
+        const packsDir = pathsFor(config).packs
+        let savedPath = ''
+        let savedName = ''
+        try {
+          fs.mkdirSync(packsDir, { recursive: true })
+          const base = slugify(pack.id || inspected.manifest.name || 'pack', 'pack')
+          const wantName = base + '-' + String(actual).slice(0, 8) + '.dshpack'
+          const target = path.join(packsDir, wantName)
+          if (!fs.existsSync(target)) fs.writeFileSync(target, bytes)
+          savedPath = target
+          savedName = wantName
+          appendLog('market save ' + wantName + ' ' + bytes.length + ' bytes')
+        } catch (e) {
+          // 存不下不影响这次安装：token 里还有字节，装完再说
+          appendLog('market save failed: ' + String((e && e.message) || e))
+        }
         json(res, 200, {
           ok: true,
           token,
           fileName,
+          savedPath,
+          savedName,
+          savedDir: packsDir,
           size: bytes.length,
           packId: pack.id,
           packName: pack.name,
@@ -1382,6 +1403,31 @@ export default {
       const dir = raw ? path.resolve(raw) : pathsFor(config).packs
       const listed = listPacks(dir)
       json(res, 200, { ok: !listed.error, dir, items: listed.items, error: listed.error })
+    })
+
+    // 删掉插件自己 packs 目录里的一个包（安装页「已下载」那张卡用）
+    route('/dsh-modpack-kit/api/packs/remove', async (req, res) => {
+      if (!needPost(req, res)) return
+      const body = await readJsonBody(req)
+      const raw = String(body.name || '').trim()
+      // 只认「纯粹的文件名」：带目录、带 .. 一律拒，别让它变成越界删除
+      if (!raw || raw !== path.basename(raw) || /[\\/]/u.test(raw) || !raw.toLowerCase().endsWith('.dshpack')) {
+        json(res, 400, { ok: false, error: '只删 packs 目录里的 .dshpack 文件名（不能带路径）' })
+        return
+      }
+      const name = raw
+      const dir = pathsFor(config).packs
+      const target = path.join(dir, name)
+      if (path.dirname(target) !== path.resolve(dir)) { json(res, 400, { ok: false, error: '不在插件自己的 packs 目录里' }); return }
+      try {
+        fs.rmSync(target, { force: true })
+        appendLog('packs remove ' + name)
+      } catch (e) {
+        json(res, 500, { ok: false, error: String((e && e.message) || e) })
+        return
+      }
+      const listed = listPacks(dir)
+      json(res, 200, { ok: true, dir, items: listed.items, error: listed.error })
     })
 
     // 拖到界面上的整合包：原始字节能走就走原始字节，走不通再走 base64 JSON
