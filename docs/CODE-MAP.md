@@ -38,56 +38,58 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 | 网络与主机白名单 | `lib/net.mjs` | `requestJson`、`requestBuffer`、`curlOnce` | `grep -n "function requestJson" lib/net.mjs` |
 | 设置项默认值 | `lib/store.mjs` | `DEFAULT_CONFIG`、`clampConfig`、`loadConfig` | `grep -n "DEFAULT_CONFIG" lib/store.mjs` |
 
-## 2. 路由表（`index.js`，共 36 条）
+## 2. 路由表（`index.js`，共 38 条）
 
 | 路由 | 行 |
 | --- | --- |
-| `status` | 301 |
-| `settings` | 307 |
-| `catalog` | 328 |
-| `catalog/status` | 338 |
-| `catalog/lookup` | 350 |
-| `catalog/sync` | 361 |
-| `catalog/search` | 372 |
-| `market` | 407 |
-| `market/search` | 425 |
-| `market/sync` | 449 |
-| `upload/status` | 463 |
-| `upload/token` | 480 |
-| `upload/preview` | 506 |
-| `upload/submit` | 584 |
-| `market/download` | 792 |
-| `versions` | 862 |
-| `pack/plan` | 1164 |
-| `plugin/install` | 1176 |
-| `pack` | 1218 |
-| `jobs/ack` | 1242 |
-| `jobs/dismiss` | 1277 |
-| `jobs/clear` | 1290 |
-| `jobs/cancel` | 1309 |
-| `jobs` | 1332 |
-| `download` | 1339 |
-| `save` | 1354 |
-| `packs` | 1393 |
-| `packs/remove` | 1409 |
-| `pack/drop` | 1434 |
-| `inspect` | 1499 |
-| `install` | 1684 |
-| `install/replace` | 1697 |
-| `history` | 1723 |
-| `history/clear` | 1729 |
-| `history/remove` | 1735 |
-| `plugin-summary` | 1743 |
+| `status` | 302 |
+| `settings` | 308 |
+| `catalog` | 329 |
+| `catalog/status` | 339 |
+| `catalog/lookup` | 351 |
+| `catalog/sync` | 362 |
+| `catalog/search` | 373 |
+| `market` | 408 |
+| `market/search` | 426 |
+| `market/sync` | 450 |
+| `upload/status` | 464 |
+| `upload/token` | 481 |
+| `upload/preview` | 507 |
+| `upload/submit` | 585 |
+| `market/preview` | 816 |
+| `market/download` | 858 |
+| `versions` | 945 |
+| `pack/plan` | 1247 |
+| `plugin/install` | 1259 |
+| `pack` | 1301 |
+| `jobs/ack` | 1325 |
+| `jobs/dismiss` | 1360 |
+| `jobs/clear` | 1373 |
+| `jobs/cancel` | 1392 |
+| `jobs` | 1415 |
+| `download` | 1422 |
+| `save` | 1437 |
+| `packs` | 1476 |
+| `packs/open` | 1492 |
+| `packs/remove` | 1507 |
+| `pack/drop` | 1532 |
+| `inspect` | 1597 |
+| `install` | 1794 |
+| `install/replace` | 1807 |
+| `history` | 1833 |
+| `history/clear` | 1839 |
+| `history/remove` | 1845 |
+| `plugin-summary` | 1853 |
 
 > 全部挂在 `/dsh-modpack-kit/api/` 下；路由体统一 `if (!needPost(req, res)) return` + `await readJsonBody(req)`，不要再写 `fenced()`。
 
 ## 3. 文件职责与符号
 
-### `index.js`（1832 行）
+### `index.js`（1942 行）
 
 Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度
 
-### `client.js`（3590 行）
+### `client.js`（3738 行）
 
 客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 四块界面 + 悬浮进度窗
 
@@ -120,7 +122,7 @@ Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进�
 - `versionOf` L12
 - `checkCompatibility` L21（导出）
 
-### `lib/github.mjs`（279 行）
+### `lib/github.mjs`（290 行）
 
 
 
@@ -129,12 +131,12 @@ Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进�
 - `whoAmI` L71（导出）
 - `ensureFork` L77（导出）
 - `openPackPullRequest` L103（导出）
-- `entryFileName` L173（导出）
-- `packFileName` L179（导出）
-- `runRaw` L184
-- `parseStatus` L197
-- `ensureRelease` L208（导出）
-- `uploadReleaseAsset` L230（导出）
+- `entryFileName` L184（导出）
+- `packFileName` L190（导出）
+- `runRaw` L195
+- `parseStatus` L208
+- `ensureRelease` L219（导出）
+- `uploadReleaseAsset` L241（导出）
 
 ### `lib/groups.mjs`（148 行）
 
@@ -331,7 +333,7 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `testBounds` L103
 - `satisfies` L119（导出）
 
-### `lib/store.mjs`（243 行）
+### `lib/store.mjs`（245 行）
 
 本地状态：settings.json / history.json / 目录路径 / 默认配置与 clamp
 
@@ -342,18 +344,18 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `HOSTS_VERSION` L31（导出常量）
 - `NET_VERSION` L33（导出常量）
 - `DEFAULT_CONFIG` L35（导出常量）
-- `pathsFor` L96（导出）
-- `clampConfig` L109（导出）
-- `loadConfig` L152（导出）
-- `writeJsonAtomic` L175（导出）
-- `saveConfig` L182（导出）
-- `readHistory` L188（导出）
-- `appendHistory` L197（导出）
-- `clearHistory` L205（导出）
-- `removeHistory` L211（导出）
-- `appendLog` L218（导出）
-- `slugify` L228（导出）
-- `ensureDir` L239（导出）
+- `pathsFor` L98（导出）
+- `clampConfig` L111（导出）
+- `loadConfig` L154（导出）
+- `writeJsonAtomic` L177（导出）
+- `saveConfig` L184（导出）
+- `readHistory` L190（导出）
+- `appendHistory` L199（导出）
+- `clearHistory` L207（导出）
+- `removeHistory` L213（导出）
+- `appendLog` L220（导出）
+- `slugify` L230（导出）
+- `ensureDir` L241（导出）
 
 ### `lib/tar.mjs`（108 行）
 

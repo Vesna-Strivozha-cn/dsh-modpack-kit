@@ -1723,7 +1723,7 @@ window.__ModuleLoader__.load({
       const bodyFor = () => {
         if (source.kind === "url") return { url: source.url.trim() }
         if (source.kind === "token") return { token: source.token }
-        return { file: source.file }
+        return { file: source.file, sourcePackFile: source.file }
       }
 
       const inspect = async () => {
@@ -2024,6 +2024,17 @@ window.__ModuleLoader__.load({
     // ===== [区块] 页签四：设置与记录：SettingsPanel =====
     function SettingsPanel(props) {
       const [cfg, setCfg] = useState(() => ({ ...((props.status && props.status.config) || {}), ...(liveCfg.value || {}) }))
+      const packsDirLine = ((props.status || {}).paths || {}).packs || ""
+      const [folderMsg, setFolderMsg] = useState("")
+      const openPackFolder = async () => {
+        try {
+          const data = await api("/packs/open", {})
+          if (data && data.ok) setFolderMsg("已打开：" + (data.dir || packsDirLine))
+          else setFolderMsg((data && data.error) || "打不开")
+        } catch (e) {
+          setFolderMsg("打不开：" + ((e && e.message) || e))
+        }
+      }
       const [saved, setSaved] = useState("")
       const [busy, setBusy] = useState(false)
       const [scanNag, fireScanNag] = useNag()
@@ -2153,6 +2164,9 @@ window.__ModuleLoader__.load({
             }, "保存数值"),
             h("span", { style: hint }, "默认 256 MB，可填 16~4096"),
             saved ? h("span", { style: hint }, saved) : null)),
+        ),
+        h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "8px" } },
+          h("div", { style: strong }, "网络与请求上限"),
           h("div", { style: row },
             h("span", { style: label }, "网络超时（秒）"),
             h("input", { style: { ...input, width: "70px" }, type: "number", min: "5", max: "120", value: String(cfg.netTimeoutSeconds || 20), onChange: (e) => setField("netTimeoutSeconds", Number(e.target.value)) }),
@@ -2242,6 +2256,16 @@ window.__ModuleLoader__.load({
             h("span", { style: label }, "自动更新（小时）"),
             h("input", { style: { ...input, width: "78px" }, type: "number", min: "1", max: "168", value: cfg.modpackRefreshHours || 24, onChange: (e) => setField("modpackRefreshHours", Number(e.target.value)) }),
             h("button", { style: btn, disabled: busy, onClick: () => patch({ modpackRefreshHours: cfg.modpackRefreshHours }) }, "保存")),
+          h("div", { style: { ...hint, borderTop: "0.5px solid var(--dsw-alias-border-l2)", paddingTop: "8px", marginTop: "2px" } }, "下载与安装包："),
+          h(Switch, {
+            checked: cfg.autoClearPack === true,
+            label: "装完自动清除安装包（默认关闭）",
+            title: "只删插件自己 packs 目录里、由社区下载留下的那份 .dshpack；别处的文件不碰",
+            onChange: (v) => patch({ autoClearPack: v }),
+          }),
+          h("div", { style: row },
+            h("button", { type: "button", style: btn, disabled: busy, onClick: openPackFolder }, "打开整合包下载文件夹"),
+            h("span", { style: hint }, packsDirLine || "")),
           h("div", { style: hint }, "搜索、分类、详情与下载码都在「社区资源」那一栏里；上传方式与规则点那一栏右上角。")),
         h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "8px" } },
           h("div", { style: strong }, "插件目录（分类 · 搜索 · 分页）"),
@@ -2570,6 +2594,11 @@ window.__ModuleLoader__.load({
       const [host, setHost] = useState("repo")
       const [repoInput, setRepoInput] = useState("")
       const [tagInput, setTagInput] = useState("")
+      const [cover, setCover] = useState("")
+      const [coverErr, setCoverErr] = useState("")
+      const [localPack, setLocalPack] = useState(null)
+      const [previewBusy, setPreviewBusy] = useState("")
+      const coverRef = useRef(null)
       const [dir, setDir] = useState("")
       const [dirItems, setDirItems] = useState([])
       const [dirErr, setDirErr] = useState("")
@@ -2666,6 +2695,61 @@ window.__ModuleLoader__.load({
         setDirItems([]); setError(""); setMsg("")
       }
 
+      // 封面：只收 PNG/JPG，读成 data URL，前端先拦一遍大小（服务端还会再拦一次）
+      const pickCover = async (picked) => {
+        if (!picked) return
+        setCoverErr("")
+        if (!/image\/(png|jpeg)/iu.test(picked.type || "")) { setCoverErr("只收 PNG 或 JPG"); return }
+        if (picked.size > 300 * 1024) { setCoverErr("图片 " + Math.round(picked.size / 1024) + " KB，超过 300 KB；建议 512×512 以内"); return }
+        try {
+          const url = await new Promise((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onload = () => resolve(String(reader.result || ""))
+            reader.onerror = () => reject(new Error("读不了这张图"))
+            reader.readAsDataURL(picked)
+          })
+          setCover(url)
+        } catch (e) {
+          setCoverErr((e && e.message) || String(e))
+        }
+      }
+
+      // 预览：把这份本地包临时当成社区里的一条，走同一条下载 → 安装路径（不联网、不开 PR）
+      const previewLocal = async () => {
+        if (!fileBase64 && !filePath) { setError("先选一个 .dshpack"); return }
+        setPreviewBusy("preview"); setError(""); setMsg(""); setLocalPack(null)
+        try {
+          const data = await api("/market/preview", {
+            ...(fileBase64 ? { base64: fileBase64 } : { file: filePath }),
+            fileName,
+            name: fields.name,
+            description: fields.description,
+            category,
+            cover: cover || undefined,
+          }, 120000)
+          if (!data || data.ok !== true) throw new Error((data && data.error) || "预览失败")
+          setLocalPack(data.pack)
+          setMsg("下面就是它在社区里的样子（本地模拟，还没上传）；两个按钮都走真实的下载与安装流程")
+        } catch (e) {
+          setError((e && e.message) || String(e))
+        } finally { setPreviewBusy("") }
+      }
+
+      const previewDownload = async (saveOnly) => {
+        if (!localPack) return
+        setPreviewBusy(saveOnly ? "save" : "install"); setError(""); setMsg("")
+        try {
+          const data = await api("/market/download", saveOnly ? { id: localPack.id, saveOnly: true } : { id: localPack.id }, 180000)
+          if (!data || data.ok !== true) throw new Error((data && data.error) || "下载失败")
+          if (saveOnly) { setMsg("已下到本机：" + (data.savedName || localPack.name)); return }
+          requestInstall({ token: data.token, fileName: data.fileName, packName: localPack.name })
+          setMsg("已下载并读取：" + localPack.name + "，转到安装页")
+          if (typeof props.onGoInstall === "function") props.onGoInstall()
+        } catch (e) {
+          setError((e && e.message) || String(e))
+        } finally { setPreviewBusy("") }
+      }
+
       const submit = async () => {
         if (!preview) { setError("先选一个包"); return }
         if (!category) { setError("选一个类型"); return }
@@ -2678,6 +2762,7 @@ window.__ModuleLoader__.load({
             edits: fields,
             homepage: fields.homepage,
             host,
+            ...(cover ? { cover } : {}),
             ...(host === "release" ? { repo: repoInput.trim(), tag: tagInput.trim() } : {}),
           }, 60000)
           if (!data || data.ok !== true) throw new Error((data && data.error) || "没提交成功")
@@ -2817,6 +2902,45 @@ window.__ModuleLoader__.load({
                   ? h("div", { style: { ...hint, color: "#4C7DF0" } }, "会改：" + changed.map((key) => (({ name: "名称", author: "作者", description: "简介", homepage: "主页" })[key])).join("、"))
                   : h("div", { style: hint }, "没改任何一项：按包里的清单原样提交。")))
           : null,
+
+        stepCard(5, "封面图（可选）",
+          h(Tag, null, cover ? "已选 1 张" : "没有封面"),
+          h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
+            h("div", { style: hint }, "PNG / JPG，300 KB 以内，建议 512×512；会显示在社区列表与详情里。"),
+            h("div", { style: row },
+              h("input", { ref: coverRef, type: "file", accept: "image/png,image/jpeg", style: { display: "none" }, onChange: (e) => { const f = e.target.files && e.target.files[0]; if (coverRef.current) coverRef.current.value = ""; pickCover(f) } }),
+              h("button", { type: "button", style: btn, onClick: () => { if (coverRef.current) coverRef.current.click() } }, cover ? "换一张" : "选择图片…"),
+              cover ? h("img", { src: cover, alt: "", style: { height: "48px", width: "48px", objectFit: "cover", borderRadius: "6px", border: "0.5px solid var(--dsw-alias-border-l2)" } }) : null,
+              cover ? h("button", { type: "button", style: btn, onClick: () => setCover("") }, "去掉") : null),
+            coverErr ? h("div", { style: { ...hint, color: "#ff6b6b" } }, coverErr) : null,
+            h("div", { style: { ...hint, color: "#ff6b6b" } }, "严禁上传与整合包无关、侵权或违规的图片：目录是公开的，图片会随条目一起公开显示。"))),
+
+        stepCard(6, "预览（本地模拟）",
+          h(Tag, null, localPack ? "已在本地模拟" : "还没预览"),
+          h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
+            h("div", { style: hint }, "把它当成社区里已有的一条走一遍：下载 → 读包 → 安装都跟真的一样，但不会上传、不开 PR、不联网。"),
+            h("div", { style: row },
+              h("button", { type: "button", style: btn, disabled: previewBusy !== "" || busy !== "", onClick: previewLocal }, previewBusy === "preview" ? "准备中…" : "预览社区效果")),
+            localPack
+              ? h("div", { style: { border: "1px solid #4C7DF0", borderRadius: "10px", padding: "12px", display: "flex", flexDirection: "column", gap: "8px" } },
+                  h("div", { style: { ...row, justifyContent: "space-between" } },
+                    h("span", { style: { ...strong, fontSize: "13px" } }, "社区里的样子（本地模拟）"),
+                    h("span", { style: hint }, "id：" + localPack.id)),
+                  h("div", { style: row },
+                    cover ? h("img", { src: cover, alt: "", style: { width: "56px", height: "56px", objectFit: "cover", borderRadius: "8px", border: "0.5px solid var(--dsw-alias-border-l2)" } }) : null,
+                    h("div", { style: { display: "flex", flexDirection: "column", gap: "2px" } },
+                      h("span", { style: { ...strong, fontSize: "14px" } }, localPack.name),
+                      h("span", { style: hint }, [localPack.category, localPack.strategy === "hybrid" ? "混合包" : "轻量包", localPack.pluginCount + " 个插件", (function(n){ n = Number(n)||0; return n >= 1048576 ? Math.round(n/1048576*10)/10 + " MB" : Math.max(1, Math.round(n/1024)) + " KB" })(localPack.size)].join(" · ")),
+                      h("span", { style: { ...hint, fontSize: "10.5px", wordBreak: "break-all" } }, "sha256：" + localPack.sha256))),
+                  localPack.description && localPack.description.zh ? h("div", { style: { fontSize: "12.5px", lineHeight: "20px" } }, localPack.description.zh) : null,
+                  h("div", { style: { display: "flex", flexDirection: "column", gap: "2px" } },
+                    h("span", { style: strong }, "包含的插件"),
+                    (localPack.pluginsDetail || localPack.plugins || []).map((p) => h("span", { key: p.name, style: hint }, p.name + (p.latest ? "（市场最新）" : (p.version ? "@" + p.version : ""))))),
+                  h("div", { style: row },
+                    h("button", { type: "button", style: btn, disabled: previewBusy !== "", onClick: () => previewDownload(true) }, previewBusy === "save" ? "下载中…" : "下载到本地"),
+                    h("button", { type: "button", style: btnPrimary, disabled: previewBusy !== "", onClick: () => previewDownload(false) }, previewBusy === "install" ? "下载中…" : "下载并安装"),
+                    h("span", { style: hint }, "会真的写进 packs 目录 / 走安装流程")))
+              : null)),
 
         stepCard(4, "放在哪",
           h(Tag, null, host === "release" ? "Release 资产" : "目录仓库"),
@@ -2982,10 +3106,15 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const download = async (pack) => {
+      const download = async (pack, saveOnly) => {
         setDownloading(true); setError(""); setMsg("")
         try {
-          const data = await api("/market/download", { id: pack.id })
+          const data = await api("/market/download", saveOnly ? { id: pack.id, saveOnly: true } : { id: pack.id })
+          if (saveOnly) {
+            if (!data || data.ok !== true) { setError((data && data.error) || "下载失败"); return }
+            setMsg("已下到本机：" + (data.savedName || pack.name) + "（在插件自己的 packs 目录，安装页「已下载的整合包」里能选到）")
+            return
+          }
           if (!data || data.ok !== true) { setError((data && data.error) || "下载失败"); return }
           requestInstall({ token: data.token, fileName: data.fileName, packName: pack.name })
           setMsg("已下载并读取：" + pack.name + (data && data.savedName ? "（也存了一份：" + data.savedName + "）" : "") + "，正在转到安装页")
@@ -2995,6 +3124,23 @@ window.__ModuleLoader__.load({
         } finally {
           setDownloading(false)
         }
+      }
+
+      // 封面：目录条目里存 covers/<id>.png 这种相对路径，这里拼 CDN（取不到就看 raw）
+      const coverUrl = (pack) => {
+        const rel = pack && typeof pack.cover === "string" ? pack.cover.trim() : ""
+        if (!rel) return ""
+        const repo = (pack && pack.repo) || ((props.status || {}).modpackMarket || {}).repo || "Vesna-Strivozha-cn/dsh-modpack-catalog"
+        return "https://cdn.jsdelivr.net/gh/" + repo + "@main/" + rel.split("/").map(encodeURIComponent).join("/")
+      }
+      const coverImg = (pack, size) => {
+        const url = coverUrl(pack)
+        if (!url) return null
+        return h("img", {
+          src: url,
+          alt: "",
+          style: { width: size + "px", height: size + "px", borderRadius: "6px", objectFit: "cover", border: "0.5px solid var(--dsw-alias-border-l2)", flex: "0 0 auto" },
+        })
       }
 
       // 分类英文名（目录里只存中文 label，英文界面在这里映射）
@@ -3105,6 +3251,7 @@ window.__ModuleLoader__.load({
             tierTag(pack),
             h(Tag, { title: pack.customization === "custom" ? "这份包带着作者本地的配置或改动" : "只记版本，没有任何本地改动" }, pack.customization === "custom" ? "有自定义" : "无修改"),
             h("span", { style: hint }, "v" + pack.version + " · 作者 " + (pack.author || "?") + " · " + sizeText(pack.size) + " · " + plugins.length + " 个插件")),
+          coverImg(pack, 88) || null,
           h("div", { style: { ...hint, lineHeight: "20px" } },
             pack.downloads === null || pack.downloads === undefined
               ? "下载量：暂无统计（安装文件放在 Git 仓库里，没有逐文件计数；放进 GitHub Release 资源才拿得到真实下载数）"
@@ -3156,7 +3303,8 @@ window.__ModuleLoader__.load({
           error ? h("div", { style: { ...hint, color: "#ff6b6b" } }, error) : null,
           msg ? h("div", { style: hint }, msg) : null,
           h("div", { style: row },
-            h("button", { type: "button", style: btnPrimary, disabled: downloading, onClick: () => download(pack) }, downloading ? "下载中…" : "下载并安装"),
+            h("button", { type: "button", style: btn, disabled: downloading, onClick: () => download(pack, true) }, downloading ? "下载中…" : "下载到本地"),
+            h("button", { type: "button", style: btnPrimary, disabled: downloading, onClick: () => download(pack, false) }, downloading ? "下载中…" : "下载并安装"),
             h("span", { style: hint }, "下载后在内存里校验 sha256、跑一遍安全检测，再转到安装页读取；半成品不会留在磁盘上。")))
       }
 

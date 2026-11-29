@@ -9,6 +9,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { spawn } from 'node:child_process'
 import { randomBytes, createHash } from 'node:crypto'
 import { loadConfig, saveConfig, pathsFor, profileName, readHistory, appendHistory, clearHistory, removeHistory, appendLog, ensureDir, slugify, DEFAULT_CONFIG } from './lib/store.mjs'
 import { listInstalled, dshVersion, readProfilePackage, readBundles, runDshPlugin } from './lib/profile.mjs'
@@ -690,10 +691,30 @@ export default {
           return
         }
       }
+    // 封面图：只认 png/jpeg 的 data URL，大小限住，别让一张图把 PR 撑成几十 MB
+    const COVER_MAX_BYTES = 300 * 1024
+    const parseCover = (value) => {
+      const text = String(value || '')
+      const match = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/u.exec(text)
+      if (!match) throw new Error('封面只认 PNG 或 JPG')
+      const coverBytes = Buffer.from(match[2], 'base64')
+      if (coverBytes.length === 0) throw new Error('封面是空的')
+      if (coverBytes.length > COVER_MAX_BYTES) {
+        throw new Error('封面太大：' + Math.round(coverBytes.length / 1024) + ' KB，上限 300 KB（建议 512×512 以内）')
+      }
+      return { ext: match[1] === 'jpeg' ? 'jpg' : 'png', bytes: coverBytes }
+    }
+
+      let coverPath = ''
+      if (body.cover) {
+        const cover = parseCover(body.cover)
+        coverPath = 'covers/' + id + '.' + cover.ext
+      }
       const entry = {
         id,
         category,
         customization: strategy === 'lite' ? 'none' : 'custom',
+        ...(coverPath ? { cover: coverPath } : {}),
         file,
         sha256: sha,
         size: bytes.length,
@@ -746,6 +767,7 @@ export default {
           packPath: host === 'release' ? '' : 'packs/' + file,
           packBase64: host === 'release' ? '' : base64,
           entryPath: entryFileName(id),
+          ...(coverPath ? { coverPath, coverBase64: (body.cover ? String(body.cover).split(',')[1] : ''), packId: id } : {}),
           entryText: JSON.stringify(entry, null, 2) + '\n',
           title: 'catalog: add ' + (manifest.name || id),
           body: [
@@ -787,22 +809,79 @@ export default {
       json(res, 202, { ok: true, async: true, job: publicJob(job), entryId: id })
     })
 
+    // 本地预览：把刚选好的包临时当成社区目录里的一条，
+    // 让「预览」能真的走一遍下载 → 读包 → 安装，全程不联网、不开 PR。
+    let localPreview = null
+    const PREVIEW_ID = '__local_preview__'
+    route('/dsh-modpack-kit/api/market/preview', async (req, res) => {
+      if (!needPost(req, res)) return
+      const body = await readJsonBody(req, {}, MAX_DROP_BODY)
+      try {
+        const gotBytes = readUploadBytes(body)
+        const bytes = gotBytes.bytes
+        const inspected = inspectPackBuffer(bytes, {
+          config,
+          force: true,
+          scanBeforeInstall: false,
+          extraScanRules: Array.isArray(config.extraScanRules) ? config.extraScanRules : [],
+        })
+        const manifest = inspected.manifest
+        const count = Array.isArray(manifest.plugins) ? manifest.plugins.length : 0
+        localPreview = { bytes, manifest, at: Date.now() }
+        const sha256 = createHash('sha256').update(bytes).digest('hex')
+        json(res, 200, {
+          ok: true,
+          pack: {
+            id: PREVIEW_ID,
+            name: String(body.name || manifest.name || '本地预览包'),
+            author: String(manifest.author || ''),
+            description: { zh: String(body.description || manifest.description || ''), en: '' },
+            category: String(body.category || '其它'),
+            strategy: manifest.format === 'hybrid' ? 'hybrid' : 'lite',
+            pluginCount: count,
+            tier: count >= 13 ? 'huge' : count >= 9 ? 'large' : count >= 4 ? 'medium' : 'small',
+            plugins: (manifest.plugins || []).map((p) => ({ name: p.name, version: p.version || '', latest: p.latest === true })),
+            file: PREVIEW_ID + '.dshpack',
+            sha256,
+            size: bytes.length,
+            local: true,
+            pluginsDetail: manifest.plugins || [],
+          },
+        })
+      } catch (e) {
+        json(res, 200, { ok: false, error: String((e && e.message) || e) })
+      }
+    })
+
     // 下载一个整合包：只认目录里登记过的条目，sha256 必须对得上，
     // 下完直接在内存里交给原来的 inspect（安全检测、兼容、许可证那一套原样走）。
     route('/dsh-modpack-kit/api/market/download', async (req, res) => {
       if (!needPost(req, res)) return
       const body = await readJsonBody(req)
-      const found = findMarketPack(config, body.id)
+      const saveOnly = body.saveOnly === true
+      const isPreview = body.id === PREVIEW_ID
+      const found = isPreview
+        ? (localPreview
+            ? {
+                ok: true,
+                pack: {
+                  id: PREVIEW_ID,
+                  name: localPreview.manifest.name || '本地预览包',
+                  sha256: createHash('sha256').update(localPreview.bytes).digest('hex'),
+                },
+              }
+            : { ok: false, error: '还没有可以预览的包：先在「上传我的整合包」里选一个，再点预览' })
+        : findMarketPack(config, body.id)
       if (!found.ok) { json(res, 200, { ok: false, error: found.error }); return }
       const pack = found.pack
       try {
-        const fetched = await fetchMarketPack(config, pack)
+        const fetched = isPreview ? { url: 'local://' + PREVIEW_ID, buffer: localPreview.bytes } : await fetchMarketPack(config, pack)
         const bytes = fetched.buffer
         if (pack.size > 0 && bytes.length !== pack.size) {
           throw new Error('包体积和目录里登记的不一致（登记 ' + pack.size + ' 字节，实际 ' + bytes.length + ' 字节）')
         }
         const actual = createHash('sha256').update(bytes).digest('hex')
-        if (pack.sha256 && actual !== pack.sha256) {
+        if (!isPreview && pack.sha256 && actual !== pack.sha256) {
           throw new Error('sha256 对不上：目录登记 ' + pack.sha256.slice(0, 12) + '…，实际 ' + actual.slice(0, 12) + '…')
         }
         const inspected = inspectPackBuffer(bytes, {
@@ -812,8 +891,8 @@ export default {
           extraScanRules: Array.isArray(config.extraScanRules) ? config.extraScanRules : [],
         })
         const fileName = slugify(inspected.manifest.name || pack.id, 'pack') + '.dshpack'
-        const token = rememberPending(fileName, { buffer: bytes, manifest: inspected.manifest, report: inspected.report, scan: inspected.scan })
-        appendLog('market download ' + pack.id + ' ' + bytes.length + ' bytes')
+        const token = saveOnly ? '' : rememberPending(fileName, { buffer: bytes, manifest: inspected.manifest, report: inspected.report, scan: inspected.scan })
+        appendLog('market ' + (saveOnly ? 'save' : 'download') + ' ' + pack.id + ' ' + bytes.length + ' bytes')
         // 下载的包也留一份在插件自己的 packs 目录里：安装页能直接再选它，
         // 关掉 DSH 之后那些内存里的 token 就没了，磁盘上这份还在。
         const packsDir = pathsFor(config).packs
@@ -821,7 +900,7 @@ export default {
         let savedName = ''
         try {
           fs.mkdirSync(packsDir, { recursive: true })
-          const base = slugify(pack.id || inspected.manifest.name || 'pack', 'pack')
+          const base = slugify(inspected.manifest.name || pack.name || pack.id || 'pack', 'pack')
           const wantName = base + '-' + String(actual).slice(0, 8) + '.dshpack'
           const target = path.join(packsDir, wantName)
           if (!fs.existsSync(target)) fs.writeFileSync(target, bytes)
@@ -831,6 +910,10 @@ export default {
         } catch (e) {
           // 存不下不影响这次安装：token 里还有字节，装完再说
           appendLog('market save failed: ' + String((e && e.message) || e))
+        }
+        if (saveOnly) {
+          json(res, 200, { ok: true, savedOnly: true, savedPath, savedName, savedDir: packsDir, size: bytes.length, packId: pack.id, packName: pack.name, sha256: actual })
+          return
         }
         json(res, 200, {
           ok: true,
@@ -1405,6 +1488,21 @@ export default {
       json(res, 200, { ok: !listed.error, dir, items: listed.items, error: listed.error })
     })
 
+    // 打开插件自己的 packs 目录（设置里那个按钮）
+    route('/dsh-modpack-kit/api/packs/open', async (req, res) => {
+      if (!needPost(req, res)) return
+      const dir = pathsFor(config).packs
+      try {
+        ensureDir(dir)
+        if (process.platform === 'win32') spawn('explorer.exe', [dir], { detached: true, stdio: 'ignore' }).unref()
+        else if (process.platform === 'darwin') spawn('open', [dir], { detached: true, stdio: 'ignore' }).unref()
+        else spawn('xdg-open', [dir], { detached: true, stdio: 'ignore' }).unref()
+      } catch (e) {
+        json(res, 500, { ok: false, error: '打不开目录：' + ((e && e.message) || e) })
+        return
+      }
+      json(res, 200, { ok: true, dir })
+    })
     // 删掉插件自己 packs 目录里的一个包（安装页「已下载」那张卡用）
     route('/dsh-modpack-kit/api/packs/remove', async (req, res) => {
       if (!needPost(req, res)) return
@@ -1650,7 +1748,19 @@ export default {
         }
         push(4, '读取整合包')
         const inspected = await inspectInput(body)
-        return await runInstall(inspected, body, job)
+        const payload = await runInstall(inspected, body, job)
+        // 装完按设置把这份安装包清掉：只删插件自己 packs 目录里的文件，别的路径不碰
+        if (payload && payload.ok && config.autoClearPack === true) {
+          const want = String(body.sourcePackFile || '')
+          const packsDir = path.resolve(pathsFor(config).packs)
+          if (want) {
+            const target = path.resolve(want)
+            if (path.dirname(target) === packsDir && target.toLowerCase().endsWith('.dshpack')) {
+              try { fs.rmSync(target, { force: true }); appendLog('auto clear pack ' + path.basename(target)) } catch (e) { appendLog('auto clear failed: ' + ((e && e.message) || e)) }
+            }
+          }
+        }
+        return payload
       } catch (error) {
         if (error instanceof JobCancelled) return { ok: false, cancelled: true, error: '已取消（没有改动 profile）' }
         return { ok: false, error: String((error && error.message) || error) }

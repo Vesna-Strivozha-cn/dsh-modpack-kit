@@ -2442,6 +2442,34 @@ test('社区下载的包落到插件自己的 packs 目录，安装页能从「�
   assert(cli.includes('在「社区资源」里点「下载并安装」'), '空态要说明包会存到这里')
 })
 
+test('下载到本地 / 下载并安装是两个按钮，自动清包与打开文件夹都接上了', () => {
+  const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const server = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const store = fs.readFileSync(new URL('../lib/store.mjs', import.meta.url), 'utf8')
+  assert(cli.includes('"下载到本地"'), '详情要有「下载到本地」')
+  assert(cli.includes('download(pack, true)'), '下载到本地走 saveOnly')
+  assert(cli.includes('saveOnly: true'), '要真的把 saveOnly 传给服务端')
+  assert(store.includes('autoClearPack: false'), '自动清包默认关闭')
+  assert(server.includes("config.autoClearPack === true"), '装完按设置清包')
+  assert(server.includes("route('/dsh-modpack-kit/api/packs/open'"), '要有打开下载文件夹的接口')
+  assert(cli.includes('打开整合包下载文件夹'), '设置里要有这个按钮')
+  assert(cli.includes('装完自动清除安装包（默认关闭）'), '设置里要有自动清包开关')
+})
+
+test('上传页能加封面、能本地预览，警告写在界面上', () => {
+  const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const server = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const github = fs.readFileSync(new URL('../lib/github.mjs', import.meta.url), 'utf8')
+  assert(cli.includes('封面图（可选）'), '上传页要有封面这一步')
+  assert(cli.includes('严禁上传与整合包无关、侵权或违规的图片'), '要有严禁乱传的警告')
+  assert(cli.includes('300 KB'), '大小限制要写出来')
+  assert(cli.includes('previewLocal'), '要有本地预览按钮')
+  assert(cli.includes('/market/preview'), '预览走本地模拟接口')
+  assert(server.includes("route('/dsh-modpack-kit/api/market/preview'"), '服务端要有预览接口')
+  assert(server.includes('COVER_MAX_BYTES'), '封面大小服务端也要拦')
+  assert(github.includes('coverPath'), '推 PR 时要能带上封面')
+})
+
 for (const [state, name, detail] of results) {
   if (state === 'ok') console.log('ok   ' + name)
   else console.log('FAIL ' + name + '\n' + detail)

@@ -79,6 +79,10 @@ dsh plugin --profile desktop add github:Vesna-Strivozha-cn/dsh-modpack-kit
 - 插件数只算清单里的顶层插件；壁纸引擎那类由插件自己带的组件不计入。
 - 检索：目录 JSON 按文件的 mtime+size 做内存缓存，每条预算一份小写 searchText；命中查询时先做包含过滤再打分，服务端对同一组条件再缓存 20 秒。
 - 分组写入：.dsh-market/state.json 里新增 groupOrigins（组名 → 创建它的包）；同名组属于别的包时依次试「名字 2」「名字 3」，安装日志会写明避让结果。
+- 下载两条路：`POST /market/download { id, saveOnly: true }` 只把包写进 `pathsFor(config).packs`（名 `<包名 slug>-<sha256 前 8 位>.dshpack`，返回 `savedPath/savedName/savedDir`，不换 token）；不带 `saveOnly` 时照旧返回 token 走安装。安装成功后若设置里 `autoClearPack === true`，只删 `packs` 目录里这次用的那一份（`sourcePackFile` 且目录匹配）。
+- `POST /packs/open`：按平台调 `explorer.exe` / `open` / `xdg-open` 打开下载目录，返回 `{ok, dir}`。
+- 封面：上传接口收 `cover`（PNG/JPEG 的 data URL），上限 `COVER_MAX_BYTES = 300 KB`，超出报「封面太大：N KB，上限 300 KB（建议 512×512 以内）」；条目写 `cover: covers/<id>.<png|jpg>`，PR 里先推封面再推条目。客户端用 jsDelivr 或 raw 拼 `cover` 显示。
+- 本地预览：`POST /market/preview` 把选好的包读成模拟条目（`id: "__local_preview__"`），只存内存；随后 `POST /market/download { id: "__local_preview__" }` 用这份字节走真实的下载/安装流程（`!isPreview` 守卫跳过目录条目的体积与 sha256 核对）。全程本地，不上传、不开 PR。
 
 目录仓库 `Vesna-Strivozha-cn/dsh-modpack-catalog`（GitHub Actions `17 3 * * *` 一天一轮询）。
 
