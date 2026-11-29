@@ -43,7 +43,7 @@ const collect = (rel) => {
 
 const routes = []
 fs.readFileSync(root + '/index.js', 'utf8').split('\n').forEach((line, i) => {
-  const m = /^\s{2,4}route\('([^']+)',\s*(?:async\s*)?\(req,\s*res\)/.exec(line)
+  const m = /^\s{2,4}(?:community)?[Rr]oute\('([^']+)',\s*(?:async\s*)?\(req,\s*res\)/.exec(line)
   if (m) routes.push({ path: m[1], line: i + 1 })
 })
 

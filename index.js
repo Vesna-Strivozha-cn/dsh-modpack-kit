@@ -22,6 +22,7 @@ import { classifyPlugin } from './lib/classify.mjs'
 import { groupFindings } from './lib/scan.mjs'
 import { catalogSummary, searchCatalog, syncCatalog, categoryMapFor, lookupPlugins } from './lib/market-catalog.mjs'
 import { CATEGORY_FALLBACK, marketSummary, searchMarket, syncMarket, findMarketPack, fetchMarketPack } from './lib/modpack-catalog.mjs'
+import { resolveCommunity } from './lib/community.mjs'
 import { whoAmI, openPackPullRequest, entryFileName, packFileName, ensureRelease, uploadReleaseAsset } from './lib/github.mjs'
 import { parseYaml } from './lib/yamlish.mjs'
 import { readPatch } from './lib/profile.mjs'
@@ -95,6 +96,10 @@ export default {
         // 社区资源（自建目录）：只读缓存，界面拿摘要与首页；真正的搜索走 /market/search
         modpackMarket: (() => {
           try { return marketSummary(config) } catch { return { present: false, stale: true, count: 0, categories: [], repo: '' } }
+        })(),
+        // 附属小插件：mode=builtin 表示用插件内置实现；profile 里装了声明兼容的外部实现时是 external
+        community: (() => {
+          try { return resolveCommunity(dir, config) } catch { return null }
         })(),
         placements: {
           settings: config.showInSettings !== false,
@@ -181,6 +186,14 @@ export default {
       json(res, 405, { ok: false, error: '只接受 POST' })
       return false
     }
+
+    // 社区资源是「整合包」的附属小插件：关掉它的时候，那几条接口统一回 404
+    // （不是 405/500），界面据此提示「去设置里打开」，主体照常。
+    const COMMUNITY_OFF = { ok: false, error: '社区资源已关闭（小插件没启用）：在设置里打开「显示『社区资源』这一栏」' }
+    const communityRoute = (pathname, handler) => route(pathname, async (req, res) => {
+      if (config.showModpackMarket === false) { json(res, 404, COMMUNITY_OFF); return }
+      await handler(req, res)
+    })
 
     function pendingBytes() {
       let total = 0
@@ -405,7 +418,7 @@ export default {
 
     // —— 社区资源（自建目录） ——
     // 只做三件事：读目录、检索、取包；校验/扫描/安装全部复用 /inspect 与 /install 那条老路。
-    route('/dsh-modpack-kit/api/market', async (req, res) => {
+    communityRoute('/dsh-modpack-kit/api/market', async (req, res) => {
       if (req.method !== 'GET') { json(res, 405, { ok: false }); return }
       let summary = null
       try { summary = marketSummary(config) } catch (e) { summary = { present: false, stale: true, count: 0, categories: [], error: String((e && e.message) || e) } }
@@ -423,7 +436,7 @@ export default {
 
     // 社区资源的检索同样按 key 缓存 20 秒：连按几个键不该每次都重新打分
     const marketSearchCache = new Map()
-    route('/dsh-modpack-kit/api/market/search', async (req, res) => {
+    communityRoute('/dsh-modpack-kit/api/market/search', async (req, res) => {
       if (!needPost(req, res)) return
       const body = await readJsonBody(req)
       const installed = installedOrEmpty().filter((p) => p.isPlugin).map((p) => p.name)
@@ -447,7 +460,7 @@ export default {
       }
     })
 
-    route('/dsh-modpack-kit/api/market/sync', async (req, res) => {
+    communityRoute('/dsh-modpack-kit/api/market/sync', async (req, res) => {
       if (!needPost(req, res)) return
       const body = await readJsonBody(req)
       try {
@@ -461,7 +474,7 @@ export default {
       }
     })
 
-    route('/dsh-modpack-kit/api/upload/status', async (req, res) => {
+    communityRoute('/dsh-modpack-kit/api/upload/status', async (req, res) => {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         json(res, 405, { ok: false, error: '只接受 GET' })
         return
@@ -478,7 +491,7 @@ export default {
     })
 
     // 保存 / 清除 GitHub 凭据：只放内存，不落盘、不进 settings；上传结束立刻丢
-    route('/dsh-modpack-kit/api/upload/token', async (req, res) => {
+    communityRoute('/dsh-modpack-kit/api/upload/token', async (req, res) => {
       if (!needPost(req, res)) return
       const body = (await readJsonBody(req)) || {}
       const token = String(body.token || '').trim()
@@ -504,7 +517,7 @@ export default {
 
     // 上传前的「读一眼」：把包内清单读出来填到可编辑的输入框里。
     // 只读清单、不扫描、不要凭据；参数（类型/格式/大小）仍由 submit 再判一次。
-    route('/dsh-modpack-kit/api/upload/preview', async (req, res) => {
+    communityRoute('/dsh-modpack-kit/api/upload/preview', async (req, res) => {
       if (!needPost(req, res)) return
       const body = (await readJsonBody(req, {}, 48 * 1024 * 1024)) || {}
       let got
@@ -582,7 +595,7 @@ export default {
 
     // 一键上传：收包 → 校验（只收轻量/混合）→ fork/分支 → 放包与条目 → 开 PR
     // 顺序：先把包本身验完（不需要凭据），再要 token——这样参数错误不会白白消耗一次 GitHub 调用
-    route('/dsh-modpack-kit/api/upload/submit', async (req, res) => {
+    communityRoute('/dsh-modpack-kit/api/upload/submit', async (req, res) => {
       if (!needPost(req, res)) return
       const body = (await readJsonBody(req, {}, 48 * 1024 * 1024)) || {}
       let bytes = Buffer.alloc(0)
@@ -813,7 +826,7 @@ export default {
     // 让「预览」能真的走一遍下载 → 读包 → 安装，全程不联网、不开 PR。
     let localPreview = null
     const PREVIEW_ID = '__local_preview__'
-    route('/dsh-modpack-kit/api/market/preview', async (req, res) => {
+    communityRoute('/dsh-modpack-kit/api/market/preview', async (req, res) => {
       if (!needPost(req, res)) return
       const body = await readJsonBody(req, {}, MAX_DROP_BODY)
       try {
@@ -855,7 +868,7 @@ export default {
 
     // 下载一个整合包：只认目录里登记过的条目，sha256 必须对得上，
     // 下完直接在内存里交给原来的 inspect（安全检测、兼容、许可证那一套原样走）。
-    route('/dsh-modpack-kit/api/market/download', async (req, res) => {
+    communityRoute('/dsh-modpack-kit/api/market/download', async (req, res) => {
       if (!needPost(req, res)) return
       const body = await readJsonBody(req)
       const saveOnly = body.saveOnly === true

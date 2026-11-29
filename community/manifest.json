@@ -1,0 +1,22 @@
+{
+  "id": "dsh-modpack-community",
+  "name": "社区资源（整合包的附属小插件）",
+  "apiVersion": 1,
+  "builtin": true,
+  "routes": [
+    "/dsh-modpack-kit/api/market",
+    "/dsh-modpack-kit/api/market/search",
+    "/dsh-modpack-kit/api/market/sync",
+    "/dsh-modpack-kit/api/market/download",
+    "/dsh-modpack-kit/api/market/preview",
+    "/dsh-modpack-kit/api/upload/status",
+    "/dsh-modpack-kit/api/upload/token",
+    "/dsh-modpack-kit/api/upload/preview",
+    "/dsh-modpack-kit/api/upload/submit"
+  ],
+  "ui": {
+    "tab": "社区资源",
+    "panels": ["ModpackBrowser", "PluginBrowser", "UploadPanel"],
+    "settingsBox": "社区资源（附属功能）"
+  }
+}

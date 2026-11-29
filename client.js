@@ -2245,6 +2245,7 @@ window.__ModuleLoader__.load({
           saved ? h("span", { style: hint }, saved) : null),
         h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "8px" } },
           h("div", { style: strong }, "社区资源（附属功能）"),
+          h("div", { style: hint }, "这是「整合包」的附属小插件：自己一层代码（community/）、自己一套接口；关掉只是把它的接口和这一栏一起下线，打包/安装/进度窗都不受影响。"),
           h(Switch, {
             checked: cfg.showModpackMarket !== false,
             label: "显示「社区资源」这一栏",
@@ -2319,7 +2320,8 @@ window.__ModuleLoader__.load({
       "只提交你自己打的包，或者你有权再分发的插件组合；作者没写许可证的组合请先问作者。",
     ]
 
-    // ===== [区块] 页签三：社区资源：MarketPanel =====
+    // ===== [区块] 社区资源小插件：MarketPanel =====
+    // 附属件（apiVersion 1）：接口全在 /market 与 /upload 下，关掉就整层下线，主体不受影响
     // 两层：外层管左侧「插件 / 整合包」两个大类，里层各自是独立的浏览面板。
     // 整合包这层就是原来的整包浏览（列表 / 详情 / 上传规则）。
     function MarketPanel(props) {
@@ -2967,7 +2969,7 @@ window.__ModuleLoader__.load({
         error ? h("div", { style: { ...box, padding: "10px 12px", borderColor: "#ff6b6b", color: "#ff6b6b", fontSize: "12.5px", lineHeight: "19px" } }, error) : null)
     }
 
-    // ===== [区块] 页签三：社区资源：整合包浏览（列表 / 详情 / 上传规则） =====
+    // ===== [区块] 社区资源小插件：整合包浏览（列表 / 详情 / 上传规则） ====
     function ModpackBrowser(props) {
       const packSnap = readMarketUi().pack || {}
       const [view, setView] = useState(packSnap.view === "detail" || packSnap.view === "rules" || packSnap.view === "upload" ? packSnap.view : "list")

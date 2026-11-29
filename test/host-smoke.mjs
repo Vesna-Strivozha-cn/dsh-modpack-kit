@@ -873,6 +873,30 @@ await step('一键上传：先读清单（可改词条）再要凭据', async ()
   }
 })
 
+await step('社区资源是附属小插件：关掉后接口整层下线，打开就恢复', async () => {
+  const before = await call('/dsh-modpack-kit/api/status')
+  assert.equal(before.code, 200, 'status 200')
+  assert.ok(before.data.community, 'status 里要有 community')
+  assert.equal(before.data.community.id, 'dsh-modpack-community', '小插件 id')
+  assert.equal(before.data.community.apiVersion, 1, '契约版本')
+  assert.ok(['builtin', 'external'].includes(before.data.community.mode), '模式要么内置要么外部')
+  const wasOn = before.data.community.enabled !== false
+
+  const off = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { showModpackMarket: false } })
+  assert.equal(off.code, 200, '能关掉')
+  const closed = await call('/dsh-modpack-kit/api/market')
+  assert.equal(closed.code, 404, '关掉后接口回 404')
+  assert.ok(/社区资源已关闭/u.test(String(closed.data.error || '')), '要说明去设置里打开')
+  const stillCore = await call('/dsh-modpack-kit/api/status')
+  assert.equal(stillCore.code, 200, '主体接口照常')
+
+  const on = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { showModpackMarket: true } })
+  assert.equal(on.code, 200, '能打开')
+  const reopened = await call('/dsh-modpack-kit/api/market')
+  assert.notEqual(reopened.code, 404, '打开后接口恢复')
+  if (!wasOn) await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { showModpackMarket: false } })
+})
+
 console.log(report.join('\n'))
 if (process.exitCode) console.log('host smoke: 有失败项')
 else console.log('host smoke: 全部通过（' + report.length + ' 项）')

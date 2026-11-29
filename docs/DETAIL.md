@@ -84,6 +84,7 @@ dsh plugin --profile desktop add github:Vesna-Strivozha-cn/dsh-modpack-kit
 - 封面：上传接口收 `cover`（PNG/JPEG 的 data URL），上限 `COVER_MAX_BYTES = 300 KB`，超出报「封面太大：N KB，上限 300 KB（建议 512×512 以内）」；条目写 `cover: covers/<id>.<png|jpg>`，PR 里先推封面再推条目。客户端用 jsDelivr 或 raw 拼 `cover` 显示。
 - 本地预览：`POST /market/preview` 把选好的包读成模拟条目（`id: "__local_preview__"`），只存内存；随后 `POST /market/download { id: "__local_preview__" }` 用这份字节走真实的下载/安装流程（`!isPreview` 守卫跳过目录条目的体积与 sha256 核对）。全程本地，不上传、不开 PR。
 
+- 附属小插件：`lib/community.mjs` 的 `resolveCommunity(profileDir, config)` 给出 `{id, mode, apiVersion, version, enabled}`，内置清单位于 `community/manifest.json`（9 条路由、UI 面板名）；外部实现放 `<profile>/node_modules/dsh-modpack-community/community.json`，`apiVersion` 不得高于宿主。宿主用 `communityRoute()` 统一包住这 9 条路由：`config.showModpackMarket === false` 时回 404 并附提示，其余接口照常。
 目录仓库 `Vesna-Strivozha-cn/dsh-modpack-catalog`（GitHub Actions `17 3 * * *` 一天一轮询）。
 
 * 数据：`packs.json`（`schema: 1`、`builtAt`、`count`、`categories[{id,label,count}]`、`packs[]`）。jsDelivr `gh/<repo>@main/packs.json` 与 raw.githubusercontent 两个源都取一遍，按 `builtAt` 用更新的那份（jsDelivr 对 gh 的缓存可能落后一整天）；本地缓存在 `<home>/dsh-modpack/modpack-market/packs.cache.json`（连 `sourceBase` 一起存），TTL 按 `modpackRefreshHours`（默认 24 小时）。

@@ -42,54 +42,54 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 
 | 路由 | 行 |
 | --- | --- |
-| `status` | 302 |
-| `settings` | 308 |
-| `catalog` | 329 |
-| `catalog/status` | 339 |
-| `catalog/lookup` | 351 |
-| `catalog/sync` | 362 |
-| `catalog/search` | 373 |
-| `market` | 408 |
-| `market/search` | 426 |
-| `market/sync` | 450 |
-| `upload/status` | 464 |
-| `upload/token` | 481 |
-| `upload/preview` | 507 |
-| `upload/submit` | 585 |
-| `market/preview` | 816 |
-| `market/download` | 858 |
-| `versions` | 945 |
-| `pack/plan` | 1247 |
-| `plugin/install` | 1259 |
-| `pack` | 1301 |
-| `jobs/ack` | 1325 |
-| `jobs/dismiss` | 1360 |
-| `jobs/clear` | 1373 |
-| `jobs/cancel` | 1392 |
-| `jobs` | 1415 |
-| `download` | 1422 |
-| `save` | 1437 |
-| `packs` | 1476 |
-| `packs/open` | 1492 |
-| `packs/remove` | 1507 |
-| `pack/drop` | 1532 |
-| `inspect` | 1597 |
-| `install` | 1794 |
-| `install/replace` | 1807 |
-| `history` | 1833 |
-| `history/clear` | 1839 |
-| `history/remove` | 1845 |
-| `plugin-summary` | 1853 |
+| `status` | 315 |
+| `settings` | 321 |
+| `catalog` | 342 |
+| `catalog/status` | 352 |
+| `catalog/lookup` | 364 |
+| `catalog/sync` | 375 |
+| `catalog/search` | 386 |
+| `market` | 421 |
+| `market/search` | 439 |
+| `market/sync` | 463 |
+| `upload/status` | 477 |
+| `upload/token` | 494 |
+| `upload/preview` | 520 |
+| `upload/submit` | 598 |
+| `market/preview` | 829 |
+| `market/download` | 871 |
+| `versions` | 958 |
+| `pack/plan` | 1260 |
+| `plugin/install` | 1272 |
+| `pack` | 1314 |
+| `jobs/ack` | 1338 |
+| `jobs/dismiss` | 1373 |
+| `jobs/clear` | 1386 |
+| `jobs/cancel` | 1405 |
+| `jobs` | 1428 |
+| `download` | 1435 |
+| `save` | 1450 |
+| `packs` | 1489 |
+| `packs/open` | 1505 |
+| `packs/remove` | 1520 |
+| `pack/drop` | 1545 |
+| `inspect` | 1610 |
+| `install` | 1807 |
+| `install/replace` | 1820 |
+| `history` | 1846 |
+| `history/clear` | 1852 |
+| `history/remove` | 1858 |
+| `plugin-summary` | 1866 |
 
 > 全部挂在 `/dsh-modpack-kit/api/` 下；路由体统一 `if (!needPost(req, res)) return` + `await readJsonBody(req)`，不要再写 `fenced()`。
 
 ## 3. 文件职责与符号
 
-### `index.js`（1942 行）
+### `index.js`（1955 行）
 
 Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度
 
-### `client.js`（3738 行）
+### `client.js`（3740 行）
 
 客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 四块界面 + 悬浮进度窗
 
@@ -114,6 +114,16 @@ Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进�
 - `hit` L51
 - `classifyPlugin` L67（导出）
 - `categoryLabel` L103（导出）
+
+### `lib/community.mjs`（67 行）
+
+
+
+- `COMMUNITY_ID` L12（导出常量）
+- `COMMUNITY_API` L13（导出常量）
+- `readBuiltinManifest` L17（导出）
+- `readExternal` L25
+- `resolveCommunity` L42（导出）
 
 ### `lib/compat.mjs`（114 行）
 

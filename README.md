@@ -76,6 +76,14 @@ npm 包页：[https://www.npmjs.com/package/dsh-modpack-kit](https://www.npmjs.c
 
 上传流程：轻量包打好 → 算 sha256 与字节数 → fork `github.com/Vesna-Strivozha-cn/dsh-modpack-catalog` → 包放 `packs/`、定位清单放 `data/packs/<id>.json`（只写 id、类型、文件名、sha256、日期）→ 本地 `node scripts/build.mjs` 过一遍 → 提 PR。**介绍、名称、作者、插件清单都不写在条目里**：目录直接读包里 `dsh-modpack.json`（也就是打包时填的那段），写两套会被构建挡下。插件可以不写死版本（`{ "name": "x", "latest": true }`，安装时取市场最新）；合并后每天 03:17 UTC 重建目录，也可以在 Actions 里手动 `Run workflow` 立刻扫一轮。
 
+### 社区资源是「附属小插件」
+
+它跟壁纸引擎那种「主插件 + 内部组件」的做法一样：自己一层代码（`community/` + `lib/community.mjs`），自己一套接口（`/market/*`、`/upload/*`，共 9 条），关掉只是把这一层和那一栏一起下线，打包 / 安装 / 进度窗完全不受影响。
+
+- 状态里公开：`status.community = { id, mode, apiVersion, version, enabled }`；`mode` 为 `builtin`（内置实现）或 `external`（profile 里装了声明兼容的外部实现）。
+- 契约版本 `apiVersion = 1`；外部实现只认不高于宿主的版本，更高就继续用内置并在日志里说明。
+- 关掉时那 9 条接口统一回 `404`「社区资源已关闭（小插件没启用）：在设置里打开「显示『社区资源』这一栏」」，不是 405/500。
+
 ### 下载、封面与预览
 
 - 详情页两个按钮：「下载到本地」只把包存进插件自己的 `packs` 目录（安装页「已下载的整合包」里能直接选），「下载并安装」照旧走一遍读取、检测、安装。
