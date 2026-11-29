@@ -76,6 +76,31 @@ npm 包页：[https://www.npmjs.com/package/dsh-modpack-kit](https://www.npmjs.c
 
 上传流程：轻量包打好 → 算 sha256 与字节数 → fork `github.com/Vesna-Strivozha-cn/dsh-modpack-catalog` → 包放 `packs/`、定位清单放 `data/packs/<id>.json`（只写 id、类型、文件名、sha256、日期）→ 本地 `node scripts/build.mjs` 过一遍 → 提 PR。**介绍、名称、作者、插件清单都不写在条目里**：目录直接读包里 `dsh-modpack.json`（也就是打包时填的那段），写两套会被构建挡下。插件可以不写死版本（`{ "name": "x", "latest": true }`，安装时取市场最新）；合并后每天 03:17 UTC 重建目录，也可以在 Actions 里手动 `Run workflow` 立刻扫一轮。
 
+### 收录规则
+
+| 包格式 | 目录收不收 | 修改词条 | 说明 |
+|-|-|-|-|
+| 轻量包（lite） | 收 | `none`（无修改） | 只记版本，装的时候联网从市场取包；最小、但不带作者配置 |
+| 混合包（hybrid） | 收 | `custom`（有自定义） | 只记版本的插件照旧走市场，少数带本体的插件（改了代码或没有确定版本）连同配置一起打进包里 |
+| 完整包（full） | 不收 | — | 体积大、带作者自己的代码与本地改动，放 GitHub Release 或自己的发布页 |
+
+### 条目字段
+
+条目只有「去哪找这个包」，没有介绍；名称、作者、说明、插件清单一律取包里的 `dsh-modpack.json`。
+
+| 字段 | 必填 | 说明 |
+|-|-|-|
+| `id` | 是 | 3~40 位小写字母 / 数字 / 短横线，默认取文件名 |
+| `category` | 是 | 工作办公 / 性能优化 / 界面美化 / 实用功能 / 开发调试 / 娱乐休闲 / 学习资料 / 其它 / 水槽 |
+| `customization` | 是 | `none` 或 `custom`，必须与包内 `format` 对得上（对不上构建会挡） |
+| `file` | 是 | 包在 `packs/` 下的文件名 |
+| `sha256` | 是 | 64 位十六进制；构建时与文件核对 |
+| `size` | 是 | 字节数 |
+| `createdAt` / `updatedAt` | 是 | `YYYY-MM-DD` |
+| `homepage` | 否 | 作者的主页或发布页 |
+| `repo` | 否 | 存放这个包的仓库，默认目录仓库；换成别的仓库时会去核对它建满一天没有 |
+
+
 * **目录**：来自自建仓库 [`dsh-modpack-catalog`](https://github.com/Vesna-Strivozha-cn/dsh-modpack-catalog)，GitHub Actions 一天一轮询重建；插件读仓库里的 `packs.json`（jsDelivr 与 raw 两个源都取，按构建时间用更新的那份）。
 * **检索**：分类（工作办公 / 性能优化 / 界面美化 / 实用功能 / 开发调试 / 娱乐休闲 / 学习资料 / 其它）、关键词、排序（最新 / 下载量 / 体积 / 名称）都在服务端算，已装的排前面。
 * **详情**：PCL 式的点击进入——简介、包含的插件及用途、体量词条、下载量（安装文件本身的下载次数；Git 仓库里没有逐文件计数时显示「下载量未统计」）、下载码（直链 + `sha256` + 字节数）。
