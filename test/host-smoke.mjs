@@ -713,6 +713,13 @@ await step('社区资源：目录接口、检索与下载都能单独跑，不�
   assert.ok(/没有|不存在|目录/u.test(String(download.data.error || '')), '要说明为什么下不了：' + download.data.error)
 })
 
+await step('社区资源：点开详情看一眼包（peek），目录里没有的 id 明确拒绝', async () => {
+  const peek = await call('/dsh-modpack-kit/api/market/peek', { method: 'POST', body: { id: 'no-such-pack-xyz' } })
+  assert.equal(peek.code, 200)
+  assert.equal(peek.data.ok, false, '目录里没有的 id 必须拒绝')
+  assert.ok(/没有|不存在|目录/u.test(String(peek.data.error || '')), '要说清为什么看不了：' + peek.data.error)
+})
+
 await step('社区资源：附属开关能在状态里如实反映，关掉再打开都落盘', async () => {
   const st = await call('/dsh-modpack-kit/api/status')
   assert.equal(typeof st.data.modpackMarket, 'object', 'status 要带社区资源摘要')

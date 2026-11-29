@@ -653,6 +653,68 @@ export default {
 
     // 下载一个整合包：只认目录里登记过的条目，sha256 必须对得上，
     // 下完直接在内存里交给原来的 inspect（安全检测、兼容、许可证那一套原样走）。
+    // 详情页用：把包拉下来看清单，只回答「本机缺哪些插件」「包里带没带特殊配置」
+    route('/dsh-modpack-kit/api/market/peek', async (req, res) => {
+      if (!needPost(req, res)) return
+      const body = await readJsonBody(req)
+      const found = findMarketPack(config, body.id)
+      if (!found.ok) { json(res, 200, { ok: false, error: found.error }); return }
+      const pack = found.pack
+      try {
+        const fetched = await fetchMarketPack(config, pack)
+        const bytes = fetched.buffer
+        if (pack.sha256) {
+          const actual = createHash('sha256').update(bytes).digest('hex')
+          if (actual !== pack.sha256) throw new Error('sha256 对不上，先别装')
+        }
+        const inspected = inspectPackBuffer(bytes, {
+          config,
+          force: true,
+          scanBeforeInstall: false,
+          extraScanRules: [],
+        })
+        const manifest = inspected.manifest || {}
+        const local = new Map(installedOrEmpty().map((item) => [item.name, item]))
+        const plugins = (manifest.plugins || []).map((plugin) => {
+          const mine = local.get(plugin.name) || null
+          const configKeys = plugin.config && typeof plugin.config === 'object' ? Object.keys(plugin.config).length : 0
+          const configCustom = plugin.configIncluded === true || plugin.configMode === 'custom' || configKeys > 0
+          return {
+            name: plugin.name,
+            version: plugin.version || '',
+            latest: plugin.latest === true,
+            installed: Boolean(mine),
+            localVersion: mine ? mine.version || '' : '',
+            hasConfig: configCustom,
+            configKeys,
+            dataIncluded: plugin.dataIncluded === true,
+            redacted: (plugin.configRedacted || []).length + (plugin.dataRedacted || 0),
+            group: plugin.group || '',
+            embedded: plugin.embedded === true,
+          }
+        })
+        const missing = plugins.filter((item) => !item.installed)
+        json(res, 200, {
+          ok: true,
+          id: pack.id,
+          format: manifest.format || '',
+          summary: {
+            installedCount: plugins.length - missing.length,
+            total: plugins.length,
+            missing: missing.map((item) => ({ name: item.name, version: item.version, latest: item.latest !== false })),
+            hasSpecialConfig: plugins.some((item) => item.hasConfig),
+            configPlugins: plugins.filter((item) => item.hasConfig).map((item) => ({ name: item.name, keys: item.configKeys })),
+            hasData: plugins.some((item) => item.dataIncluded),
+            redactedTotal: plugins.reduce((sum, item) => sum + item.redacted, 0),
+            groups: Array.from(new Set(plugins.map((item) => item.group).filter(Boolean))),
+          },
+          plugins,
+        })
+      } catch (error) {
+        json(res, 200, { ok: false, error: String((error && error.message) || error) })
+      }
+    })
+
     route('/dsh-modpack-kit/api/market/download', async (req, res) => {
       if (!needPost(req, res)) return
       const body = await readJsonBody(req)

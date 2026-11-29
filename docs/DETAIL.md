@@ -94,6 +94,10 @@ dsh plugin --profile desktop add github:Vesna-Strivozha-cn/dsh-modpack-kit
 
 
 插件这一层可以直接装：`POST /dsh-modpack-kit/api/plugin/install`（body `{ name, version }`）——带版本时拼成 `名字@版本` 交给宿主 `pluginManager.installBundle`（拿不到服务就退回官方命令行），返回 `application` 与 `restartRequired`；界面每行右侧一个「安装 / 更新到 x.y.z / 重新安装」按钮，装完重拉一页让已装标记跟上。
+### 详情里的「本机情况」（`/market/peek`）
+
+列表不判断装没装。点开某个整合包时，前端会 `POST /market/peek { id }`：服务端把包取下来（校验 `sha256`）、读一遍清单，然后只回答四件事——本机缺哪些插件（`summary.missing`，每项带 `latest` 标记）、包里有没有单独带配置（`summary.hasSpecialConfig` / `configPlugins`）、有没有带数据快照（`hasData`）、换成了几处 `${REDACTED}`（`redactedTotal`）。它**不跑安装前扫描、不进安装流程、不改本机任何东西**（`scanBeforeInstall: false`，包只在内存里看一眼）。同一个包只看一次，结果缓存在前端（`packPeekCache`）。
+
 ## 与插件市场的兼容
 
 ||装了插件市场|没装|

@@ -2371,6 +2371,24 @@ await testAsync('社区资源：恢复快照后，搜索框里的字与详情页
   assert(box2 && box2.props.value === '基础', '整合包列表的搜索框也要恢复上次的字')
 })
 
+test('社区整合包列表不标已装，详情里看本机缺哪些插件与包内特殊配置', () => {
+  const server = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  assert(server.includes("'/dsh-modpack-kit/api/market/peek'"), '要有 peek 路由')
+  assert(server.includes('hasSpecialConfig'), '要看得出包里带没带特殊配置')
+  assert(server.includes('configPlugins'), '要说清哪些插件带配置')
+  assert(/missing: missing\.map/u.test(server), '要列出本机还没装的插件')
+  assert(/scanBeforeInstall: false/u.test(server), '只是看一眼，不做装前扫描')
+  assert(cli.includes('api("/market/peek"'), '详情里要问一次 peek')
+  assert(cli.includes('"本机情况"'), '详情要有「本机情况」这块')
+  assert(cli.includes('包里带了特殊配置'), '带配置时要明说')
+  assert(cli.includes('包里没有单独的配置改动'), '不带配置时也要说清')
+  assert(cli.includes('packPeekCache'), '同一个包只看一次')
+  // 列表那一层的「已装 / 部分已装」必须真的没了
+  assert(!cli.includes('"部分已装"'), '列表不再显示「部分已装」')
+  assert(!cli.includes('pack.installed && pack.installed.all'), '列表不再显示「已装」')
+})
+
 for (const [state, name, detail] of results) {
   if (state === 'ok') console.log('ok   ' + name)
   else console.log('FAIL ' + name + '\n' + detail)
