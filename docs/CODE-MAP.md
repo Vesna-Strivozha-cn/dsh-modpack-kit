@@ -38,54 +38,55 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 | 网络与主机白名单 | `lib/net.mjs` | `requestJson`、`requestBuffer`、`curlOnce` | `grep -n "function requestJson" lib/net.mjs` |
 | 设置项默认值 | `lib/store.mjs` | `DEFAULT_CONFIG`、`clampConfig`、`loadConfig` | `grep -n "DEFAULT_CONFIG" lib/store.mjs` |
 
-## 2. 路由表（`index.js`，共 34 条）
+## 2. 路由表（`index.js`，共 35 条）
 
 | 路由 | 行 |
 | --- | --- |
-| `status` | 300 |
-| `settings` | 306 |
-| `catalog` | 327 |
-| `catalog/status` | 337 |
-| `catalog/lookup` | 349 |
-| `catalog/sync` | 360 |
-| `catalog/search` | 371 |
-| `market` | 406 |
-| `market/search` | 424 |
-| `market/sync` | 448 |
-| `upload/status` | 462 |
-| `upload/token` | 479 |
-| `upload/submit` | 505 |
-| `market/download` | 682 |
-| `versions` | 731 |
-| `pack/plan` | 1033 |
-| `plugin/install` | 1045 |
-| `pack` | 1087 |
-| `jobs/ack` | 1111 |
-| `jobs/dismiss` | 1146 |
-| `jobs/clear` | 1159 |
-| `jobs/cancel` | 1178 |
-| `jobs` | 1201 |
-| `download` | 1208 |
-| `save` | 1223 |
-| `packs` | 1262 |
-| `pack/drop` | 1278 |
-| `inspect` | 1343 |
-| `install` | 1528 |
-| `install/replace` | 1541 |
-| `history` | 1567 |
-| `history/clear` | 1573 |
-| `history/remove` | 1579 |
-| `plugin-summary` | 1587 |
+| `status` | 301 |
+| `settings` | 307 |
+| `catalog` | 328 |
+| `catalog/status` | 338 |
+| `catalog/lookup` | 350 |
+| `catalog/sync` | 361 |
+| `catalog/search` | 372 |
+| `market` | 407 |
+| `market/search` | 425 |
+| `market/sync` | 449 |
+| `upload/status` | 463 |
+| `upload/token` | 480 |
+| `upload/preview` | 506 |
+| `upload/submit` | 561 |
+| `market/download` | 769 |
+| `versions` | 818 |
+| `pack/plan` | 1120 |
+| `plugin/install` | 1132 |
+| `pack` | 1174 |
+| `jobs/ack` | 1198 |
+| `jobs/dismiss` | 1233 |
+| `jobs/clear` | 1246 |
+| `jobs/cancel` | 1265 |
+| `jobs` | 1288 |
+| `download` | 1295 |
+| `save` | 1310 |
+| `packs` | 1349 |
+| `pack/drop` | 1365 |
+| `inspect` | 1430 |
+| `install` | 1615 |
+| `install/replace` | 1628 |
+| `history` | 1654 |
+| `history/clear` | 1660 |
+| `history/remove` | 1666 |
+| `plugin-summary` | 1674 |
 
 > 全部挂在 `/dsh-modpack-kit/api/` 下；路由体统一 `if (!needPost(req, res)) return` + `await readJsonBody(req)`，不要再写 `fenced()`。
 
 ## 3. 文件职责与符号
 
-### `index.js`（1676 行）
+### `index.js`（1763 行）
 
 Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度
 
-### `client.js`（3405 行）
+### `client.js`（3492 行）
 
 客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 四块界面 + 悬浮进度窗
 
@@ -294,6 +295,12 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `downloadPackage` L153（导出）
 - `fetchCatalog` L196（导出）
 - `npmSearchCatalog` L211（导出）
+
+### `lib/repack.mjs`（58 行）
+
+
+
+- `rewritePackManifest` L11（导出）
 
 ### `lib/scan.mjs`（347 行）
 

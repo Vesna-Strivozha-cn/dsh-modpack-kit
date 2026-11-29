@@ -2518,16 +2518,20 @@ window.__ModuleLoader__.load({
       const [status, setStatus] = useState(null)
       const [token, setToken] = useState("")
       const [busy, setBusy] = useState("")
-      const [steps, setSteps] = useState([])
       const [error, setError] = useState("")
-      const [done, setDone] = useState(null)
-      const [file, setFile] = useState(null)
+      const [msg, setMsg] = useState("")
+      const [fileBase64, setFileBase64] = useState("")
+      const [filePath, setFilePath] = useState("")
+      const [fileName, setFileName] = useState("")
+      const [preview, setPreview] = useState(null)
+      const [fields, setFields] = useState({ name: "", author: "", description: "", homepage: "" })
       const [category, setCategory] = useState("实用功能")
       const [host, setHost] = useState("repo")
       const [repoInput, setRepoInput] = useState("")
       const [tagInput, setTagInput] = useState("")
-      const [homepage, setHomepage] = useState("")
-      const [msg, setMsg] = useState("")
+      const [dir, setDir] = useState("")
+      const [dirItems, setDirItems] = useState([])
+      const [dirErr, setDirErr] = useState("")
       const fileRef = useRef(null)
 
       const load = async () => {
@@ -2553,36 +2557,92 @@ window.__ModuleLoader__.load({
         } finally { setBusy("") }
       }
 
-      const pick = (picked) => {
+      const readPreview = async (body) => {
+        const data = await api("/upload/preview", body, 60000)
+        if (!data || data.ok !== true) throw new Error((data && data.error) || "读不了这个包")
+        setPreview(data)
+        setFields({
+          name: String((data.fields && data.fields.name) || ""),
+          author: String((data.fields && data.fields.author) || ""),
+          description: String((data.fields && data.fields.description) || ""),
+          homepage: String((data.fields && data.fields.homepage) || ""),
+        })
+        if (data.fileName) setFileName(data.fileName)
+      }
+
+      const readFile = async (picked) => {
         if (!picked) return
         if (!/\.dshpack$/iu.test(picked.name || "")) { setError("只认 .dshpack 整合包"); return }
-        setFile(picked)
-        setDone(null)
-        setError("")
-        setSteps([])
+        setBusy("read"); setError(""); setMsg(""); setPreview(null)
+        setFilePath("")
+        try {
+          const buffer = await picked.arrayBuffer()
+          const base64 = bytesToBase64(buffer)
+          setFileBase64(base64)
+          setFileName(picked.name)
+          await readPreview({ fileName: picked.name, base64 })
+        } catch (e) {
+          setError((e && e.message) || String(e))
+          setPreview(null)
+        } finally { setBusy("") }
+      }
+
+      const readPath = async (target) => {
+        if (!target) return
+        setBusy("read"); setError(""); setMsg(""); setPreview(null)
+        setFileBase64("")
+        try {
+          await readPreview({ file: target })
+          setFilePath(target)
+          setFileName(String(target).split(/[\\/]/u).pop() || target)
+        } catch (e) {
+          setError((e && e.message) || String(e))
+          setPreview(null)
+        } finally { setBusy("") }
+      }
+
+      // 跟安装页一个路子：拉系统目录选择器，把目录里的 .dshpack 列出来，点一个就读
+      const browseFolder = async () => {
+        if (typeof pickDirectoryHost !== "function") {
+          setDirErr("这个环境没有系统目录选择器：用「选择文件…」或者把包放进插件自己的 packs 目录")
+          return
+        }
+        setBusy("dir"); setDirErr("")
+        try {
+          const picked = await pickDirectoryHost()
+          if (!picked) return
+          setDir(picked)
+          const data = await api("/packs", { dir: picked })
+          setDirItems(Array.isArray(data.items) ? data.items : [])
+          setDirErr(String(data.error || ""))
+        } catch (e) {
+          setDirErr((e && e.message) || String(e))
+        } finally { setBusy("") }
+      }
+
+      const clearFile = () => {
+        setFileBase64(""); setFilePath(""); setFileName(""); setPreview(null)
+        setFields({ name: "", author: "", description: "", homepage: "" })
+        setError(""); setMsg("")
       }
 
       const submit = async () => {
-        if (!file) { setError("先选一个包"); return }
+        if (!preview) { setError("先选一个包"); return }
         if (!category) { setError("选一个类型"); return }
-        setBusy("submit"); setError(""); setDone(null); setSteps(["正在读取文件…"]); setMsg("")
+        setBusy("submit"); setError(""); setMsg("")
         try {
-          const buffer = await file.arrayBuffer()
-          const base64 = bytesToBase64(buffer)
-          setSteps(["已读入 " + Math.round(buffer.byteLength / 1024) + " KB，已交给后台"])
           const data = await api("/upload/submit", {
-            fileName: file.name,
-            base64,
+            fileName,
+            ...(fileBase64 ? { base64: fileBase64 } : { file: filePath }),
             category,
-            homepage: homepage.trim(),
+            edits: fields,
+            homepage: fields.homepage,
             host,
             ...(host === "release" ? { repo: repoInput.trim(), tag: tagInput.trim() } : {}),
           }, 60000)
           if (!data || data.ok !== true) throw new Error((data && data.error) || "没提交成功")
           const job = (data && data.job) || null
-          setSteps(["已开始：进度显示在左下角悬浮窗（可以先去别的地方，卡住会在那里告诉你）"])
-          setMsg("提交成功" + (job && job.id ? "（任务 " + job.id + "）" : "") + "：进度看左下角悬浮窗；完成后那一行会变成「打开 PR」，出错会出现「我已知晓」。")
-          // 凭据用后即清：客户端不再持有、服务端也在任务结束时清掉
+          setMsg("已开始" + (job && job.id ? "（任务 " + job.id + "）" : "") + "：进度显示在左下角悬浮窗；完成后那一行会变成「打开 PR」，卡住会出现「我已知晓」。")
           setToken("")
           await load()
         } catch (e) {
@@ -2592,6 +2652,7 @@ window.__ModuleLoader__.load({
 
       const configured = Boolean(status && status.configured)
       const repo = (status && status.repo) || "Vesna-Strivozha-cn/dsh-modpack-catalog"
+      const changed = preview ? ["name", "author", "description", "homepage"].filter((key) => String(fields[key] || "").trim() !== String((preview.fields && preview.fields[key]) || "").trim()) : []
 
       return h("div", { style: { display: "flex", flexDirection: "column", gap: "10px" } },
         h("div", { style: row },
@@ -2613,7 +2674,7 @@ window.__ModuleLoader__.load({
             h("button", { type: "button", style: btnPrimary, disabled: busy !== "" || !token.trim(), onClick: saveToken }, busy === "token" ? "保存中…" : "保存"),
             configured ? h("button", { type: "button", style: btn, disabled: busy !== "", onClick: () => { setToken(""); saveToken() } }, "清除") : null)),
         h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "8px" } },
-          h("div", { style: { ...strong, fontSize: "13px" } }, "第二步：选包、选类型"),
+          h("div", { style: { ...strong, fontSize: "13px" } }, "第二步：选包"),
           h("div", { style: row },
             h("input", {
               type: "file",
@@ -2622,18 +2683,50 @@ window.__ModuleLoader__.load({
               style: { display: "none" },
               onChange: (e) => {
                 const picked = e && e.target && e.target.files ? e.target.files[0] : null
-                pick(picked)
+                readFile(picked)
                 if (e && e.target) e.target.value = ""
               },
             }),
-            h("button", { type: "button", style: btn, onClick: () => { if (fileRef.current) fileRef.current.click() } }, file ? "换一个包…" : "选择 .dshpack…"),
-            h("span", { style: hint }, file ? (file.name + " · " + Math.round((file.size || 0) / 1024) + " KB") : "还没选包")),
-          h("div", { style: row },
-            h("select", { style: { ...input, maxWidth: "220px" }, value: category, onChange: (e) => setCategory(e.target.value) },
-              UPLOAD_CATEGORIES.map((name) => h("option", { key: "cat-" + name, value: name }, name))),
-            h("input", { style: { ...input, flex: "1 1 240px" }, placeholder: "项目主页（可不填）", value: homepage, onChange: (e) => setHomepage(e.target.value) })),
-          h("div", { style: hint }, "只收轻量包（无修改）和混合包（有自定义）；完整包请放到发布页。名称、作者、介绍、插件清单都从包里 dsh-modpack.json 读，这里不用填。"),
-          h("div", { style: hint }, "放在哪："),
+            h("button", { type: "button", style: btn, disabled: busy !== "", onClick: () => { if (fileRef.current) fileRef.current.click() } }, busy === "read" ? "读取中…" : (preview ? "换一个文件…" : "选择文件…")),
+            h("button", { type: "button", style: btn, disabled: busy !== "", onClick: browseFolder }, "浏览文件夹…"),
+            preview ? h("button", { type: "button", style: btn, disabled: busy !== "", onClick: clearFile }, "清除") : null),
+          h("div", { style: hint }, preview
+            ? (fileName + " · " + Math.round((preview.size || 0) / 1024) + " KB · " + String(preview.format || "") + " · " + preview.plugins + " 个插件 · sha256 " + String(preview.sha256 || "").slice(0, 12) + "…")
+            : (busy === "read" ? "正在读清单…" : "还没选包：可以直接选文件，也可以用「浏览文件夹…」从某个目录里挑（跟安装页一样）")),
+          dirItems.length > 0
+            ? h("div", { style: { display: "flex", flexDirection: "column", gap: "4px" } },
+                h("div", { style: hint }, "这个目录里的整合包（点一个就读）：" + (dir ? " " + dir : "")),
+                dirItems.slice(0, 8).map((item) => h("button", {
+                  key: "dir-" + item.name,
+                  type: "button",
+                  style: { ...chipBtn, textAlign: "left" },
+                  onClick: () => readPath(item.path),
+                }, item.name + " · " + Math.round(Number(item.size || 0) / 1024) + " KB")))
+            : null,
+          dirErr ? h("div", { style: { ...hint, color: "#ff6b6b" } }, dirErr) : null),
+        preview
+          ? h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "8px" } },
+              h("div", { style: { ...strong, fontSize: "13px" } }, "第三步：改一下词条（可不改）"),
+              h("div", { style: hint }, "名称、作者、简介、主页如果改过，会写回包里的 dsh-modpack.json，再重算 sha256 与条目——目录里显示的、别人装到的都是改后的内容。不改就照包里原来的走。"),
+              h("div", { style: row },
+                h("input", { style: { ...input, flex: "1 1 220px" }, placeholder: "名称", value: fields.name, onChange: (e) => setFields({ ...fields, name: e.target.value }) }),
+                h("input", { style: { ...input, flex: "1 1 160px" }, placeholder: "作者", value: fields.author, onChange: (e) => setFields({ ...fields, author: e.target.value }) })),
+              h("textarea", {
+                style: { ...input, minHeight: "72px", resize: "vertical" },
+                placeholder: "简介：这包是做什么的、适合谁",
+                value: fields.description,
+                onChange: (e) => setFields({ ...fields, description: e.target.value }),
+              }),
+              h("div", { style: row },
+                h("input", { style: { ...input, flex: "1 1 240px" }, placeholder: "项目主页（可不填）", value: fields.homepage, onChange: (e) => setFields({ ...fields, homepage: e.target.value }) }),
+                h("select", { style: { ...input, maxWidth: "200px" }, value: category, onChange: (e) => setCategory(e.target.value) },
+                  UPLOAD_CATEGORIES.map((name) => h("option", { key: "cat-" + name, value: name }, name)))),
+              changed.length > 0
+                ? h("div", { style: { ...hint, color: "#4C7DF0" } }, "会改：" + changed.map((key) => (({ name: "名称", author: "作者", description: "简介", homepage: "主页" })[key])).join("、"))
+                : h("div", { style: hint }, "没改任何一项：按包里的清单原样提交。"))
+          : null,
+        h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "8px" } },
+          h("div", { style: { ...strong, fontSize: "13px" } }, "放在哪"),
           h("div", { style: row },
             h("button", { type: "button", style: host === "repo" ? btnPrimary : btn, onClick: () => setHost("repo") }, "放进目录仓库"),
             h("button", { type: "button", style: host === "release" ? btnPrimary : btn, onClick: () => setHost("release") }, "放进我的 Release（真实下载量）")),
@@ -2644,16 +2737,10 @@ window.__ModuleLoader__.load({
                   h("input", { style: { ...input, flex: "1 1 240px" }, placeholder: "你的仓库：owner/name", value: repoInput, onChange: (e) => setRepoInput(e.target.value) }),
                   h("input", { style: { ...input, maxWidth: "200px" }, placeholder: "tag（默认 packs-<id>）", value: tagInput, onChange: (e) => setTagInput(e.target.value) })))
             : h("div", { style: hint }, "放进目录仓库最简单：只有这一次 PR，不占你自己的仓库；缺点是没有逐文件下载计数，列表里显示「下载量未统计」。"),
+          h("div", { style: hint }, "只收轻量包（无修改）和混合包（有自定义）；完整包请放到发布页。"),
           h("div", { style: row },
-            h("button", { type: "button", style: btnPrimary, disabled: busy !== "" || !file || !configured, onClick: submit }, busy === "submit" ? "提交中…" : "提交 PR"),
-            h("span", { style: hint }, configured ? "" : "先保存凭据"))),
-        steps.length > 0 ? h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "4px" } },
-          h("div", { style: { ...strong, fontSize: "13px" } }, "提交进度"),
-          steps.map((line, index) => h("div", { key: "step-" + index, style: hint }, (index + 1) + ". " + line))) : null,
-        done ? h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "6px" } },
-          h("div", { style: { ...strong, fontSize: "13px", color: "#2bb673" } }, "PR 开好了"),
-          h("div", { style: hint }, "条目 id：" + done.entry.id + " · 类型：" + done.entry.category + " · 格式：" + done.entry.customization + (done.entry.host === "release" ? " · 包在 " + done.entry.repo + " 的 Release " + done.entry.tag : " · 包在目录仓库")),
-          h("a", { href: done.pr.url, target: "_blank", rel: "noreferrer", style: { color: "#4C7DF0" } }, "打开 PR #" + done.pr.number)) : null,
+            h("button", { type: "button", style: btnPrimary, disabled: busy !== "" || !preview || !configured, onClick: submit }, busy === "submit" ? "提交中…" : "确认上传（开 PR）"),
+            h("span", { style: hint }, configured ? (preview ? "" : "先选一个包") : "先保存凭据"))),
         msg ? h("div", { style: { ...hint, color: "#2bb673" } }, msg) : null,
         error ? h("div", { style: { ...hint, color: "#ff6b6b" } }, error) : null)
     }

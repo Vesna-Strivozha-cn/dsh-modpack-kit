@@ -813,6 +813,38 @@ await step('一键上传：先验包后要凭据，参数错不消耗 GitHub 调
     try { fs.rmSync(savedPath, { force: true }) } catch {}
   }
 })
+await step('一键上传：先读清单（可改词条）再要凭据', async () => {
+  const packed = await call('/dsh-modpack-kit/api/pack', {
+    method: 'POST',
+    body: { selection: [{ name: 'dsh-bili-account-bridge', source: 'profile' }], options: { strategy: 'lite', name: '预览烟测', confirmLicense: true } },
+  })
+  assert.equal(packed.data.ok, true, packed.data.error)
+  const saved = await call('/dsh-modpack-kit/api/save', { method: 'POST', body: { token: packed.data.token, fileName: 'preview-upload' } })
+  assert.equal(saved.data.ok, true, saved.data.error)
+  try {
+    const base64 = fs.readFileSync(saved.data.path).toString('base64')
+    const preview = await call('/dsh-modpack-kit/api/upload/preview', {
+      method: 'POST',
+      body: { fileName: 'preview-upload-lite.dshpack', base64 },
+    })
+    assert.equal(preview.code, 200, preview.data && preview.data.error)
+    assert.equal(preview.data.ok, true, preview.data && preview.data.error)
+    assert.equal(preview.data.format, 'lite', '要能认出是轻量包')
+    assert.ok(preview.data.fields && typeof preview.data.fields.name === 'string', '要把清单里的名称回给界面')
+    assert.ok(Number(preview.data.plugins) >= 1, '要带上插件数')
+    assert.ok(String(preview.data.sha256 || '').length === 64, '要顺带算好 sha256')
+
+    const withEdits = await call('/dsh-modpack-kit/api/upload/submit', {
+      method: 'POST',
+      body: { fileName: 'preview-upload-lite.dshpack', base64, category: '实用功能', edits: { name: '改过的名字' } },
+    })
+    assert.equal(withEdits.code, 400, '没有凭据仍然先拦下（改词条不会绕开凭据检查）')
+    assert.ok(/GitHub|凭据|token/u.test(String(withEdits.data.error || '')), '要说清缺凭据：' + withEdits.data.error)
+  } finally {
+    try { fs.rmSync(saved.data.path, { force: true }) } catch {}
+  }
+})
+
 console.log(report.join('\n'))
 if (process.exitCode) console.log('host smoke: 有失败项')
 else console.log('host smoke: 全部通过（' + report.length + ' 项）')

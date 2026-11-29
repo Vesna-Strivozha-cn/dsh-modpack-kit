@@ -105,6 +105,8 @@ dsh plugin --profile desktop add github:Vesna-Strivozha-cn/dsh-modpack-kit
 
 读包用 `inspectPackBuffer(bytes, { config, force: true, scanBeforeInstall: false, extraScanRules: … })`——第二个参数是 options，配置要挂在 options.config 上，否则设置里的扫描规则在「上传前读包」这一步不生效。类型白名单来自 `lib/modpack-catalog.mjs` 的 `CATEGORY_FALLBACK`，不要在服务端再抄一份。
 
+选包的两种读法都落到同一处：`/upload/preview` 收 `{ base64, fileName }` 或 `{ file: 本机路径 }`，只读清单、不扫描、不要凭据，回名称/作者/简介/主页/插件数/sha256。界面上这几项可改，提交时带 `edits`；服务端在验完包之后调 `lib/repack.mjs` 的 `rewritePackManifest(bytes, edits)` 重写包内 `dsh-modpack.json`、`README.txt`、`integrity.json`，再用新字节重新读一遍，条目里的 sha256、size 与 PR 里的包文件都按改后的走。
+
 ## 与插件市场的兼容
 
 ||装了插件市场|没装|

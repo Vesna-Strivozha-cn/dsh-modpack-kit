@@ -25,6 +25,7 @@ import { whoAmI, openPackPullRequest, entryFileName, packFileName, ensureRelease
 import { parseYaml } from './lib/yamlish.mjs'
 import { readPatch } from './lib/profile.mjs'
 import { buildReadme } from './lib/manifest.mjs'
+import { rewritePackManifest } from './lib/repack.mjs'
 import { sendJson as json, readBody, readRawBody, readJsonBody, MAX_JSON_BODY, MAX_DROP_BODY } from './lib/http.mjs'
 
 const VERSION = (() => {
@@ -500,13 +501,77 @@ export default {
       }
     })
 
+    // 上传前的「读一眼」：把包内清单读出来填到可编辑的输入框里。
+    // 只读清单、不扫描、不要凭据；参数（类型/格式/大小）仍由 submit 再判一次。
+    route('/dsh-modpack-kit/api/upload/preview', async (req, res) => {
+      if (!needPost(req, res)) return
+      const body = (await readJsonBody(req, {}, 48 * 1024 * 1024)) || {}
+      let got
+      try {
+        got = readUploadBytes(body)
+      } catch (error) {
+        json(res, 400, { ok: false, error: String((error && error.message) || error) })
+        return
+      }
+      try {
+        const inspected = await inspectPackBuffer(got.bytes, {
+          config,
+          force: true,
+          scanBeforeInstall: false,
+          extraScanRules: Array.isArray(config.extraScanRules) ? config.extraScanRules : [],
+        })
+        const manifest = inspected.manifest || {}
+        json(res, 200, {
+          ok: true,
+          fileName: got.fileName,
+          size: got.bytes.length,
+          sha256: createHash('sha256').update(got.bytes).digest('hex'),
+          format: manifest.format,
+          fields: {
+            name: String(manifest.name || ''),
+            author: String(manifest.author || ''),
+            description: String(manifest.description || ''),
+            homepage: String(manifest.homepage || ''),
+          },
+          plugins: (manifest.plugins || []).length,
+        })
+      } catch (error) {
+        json(res, 400, { ok: false, error: '读不了这个包：' + String((error && error.message) || error) })
+      }
+    })
+
+    // 上传的字节：页面直接选文件时走 base64；从「浏览文件夹」挑的走本机路径。
+    // 两条都限死在 UPLOAD_MAX_BYTES，路径只认 .dshpack 且必须是文件。
+    const readUploadBytes = (body) => {
+      const b64 = String((body && body.base64) || '').replace(/^data:[^,]+,/u, '')
+      if (b64) return { bytes: Buffer.from(b64, 'base64'), fileName: String((body && body.fileName) || '').trim() }
+      const raw = String((body && body.file) || '').trim()
+      if (!raw) throw new Error('缺 base64 或 file（先把包选上）')
+      const target = path.resolve(raw)
+      if (!target.toLowerCase().endsWith('.dshpack')) throw new Error('只认 .dshpack 整合包')
+      let stat
+      try { stat = fs.statSync(target) } catch { throw new Error('这个路径读不到：' + target) }
+      if (!stat.isFile()) throw new Error('这个路径不是文件：' + target)
+      if (stat.size > UPLOAD_MAX_BYTES) throw new Error('包超过 32 MB：目录不收这么大的，完整包请放发布页')
+      return { bytes: fs.readFileSync(target), fileName: path.basename(target) }
+    }
+
     // 一键上传：收包 → 校验（只收轻量/混合）→ fork/分支 → 放包与条目 → 开 PR
     // 顺序：先把包本身验完（不需要凭据），再要 token——这样参数错误不会白白消耗一次 GitHub 调用
     route('/dsh-modpack-kit/api/upload/submit', async (req, res) => {
       if (!needPost(req, res)) return
       const body = (await readJsonBody(req, {}, 48 * 1024 * 1024)) || {}
-      const fileName = String(body.fileName || '').trim()
-      const base64 = String(body.base64 || '').replace(/^data:[^,]+,/u, '')
+      let bytes = Buffer.alloc(0)
+      let fileName = String(body.fileName || '').trim()
+      try {
+        const got = readUploadBytes(body)
+        bytes = got.bytes
+        fileName = fileName || got.fileName
+      } catch (error) {
+        json(res, 400, { ok: false, error: String((error && error.message) || error) })
+        return
+      }
+      const edits = body.edits && typeof body.edits === 'object' ? body.edits : {}
       const category = String(body.category || '').trim()
       const homepage = String(body.homepage || '').trim()
       // 放哪：默认把包放进目录仓库（零额外步骤，但没有逐文件下载计数）；
@@ -516,8 +581,8 @@ export default {
       const ownerRepo = String(body.repo || '').trim()
       const tag = String(body.tag || '').trim()
 
-      if (!fileName || !base64) {
-        json(res, 400, { ok: false, error: '缺 fileName 或 base64' })
+      if (!fileName) {
+        json(res, 400, { ok: false, error: '缺文件名：页面会从选择的文件里带过来' })
         return
       }
       if (!category) {
@@ -529,7 +594,6 @@ export default {
         json(res, 400, { ok: false, error: '不认识的类型「' + category + '」：可选 ' + Array.from(allowedCategories).join(' / ') })
         return
       }
-      const bytes = Buffer.from(base64, 'base64')
       if (!bytes.length) {
         json(res, 400, { ok: false, error: '包是空的' })
         return
@@ -551,6 +615,28 @@ export default {
       } catch (error) {
         json(res, 400, { ok: false, error: '读不了这个包：' + String((error && error.message) || error) })
         return
+      }
+      // 「名称 / 作者 / 简介 / 主页」允许在上传前自己改：目录只认包里的清单，
+      // 所以改的时候是原地改写包内的 dsh-modpack.json（顺带重写 README.txt 与 integrity.json），
+      // 而不是在条目里另存一份覆盖字段——这样别人装到的包和目录里显示的也是改后的内容。
+      let edited = null
+      if (Object.keys(edits).length > 0) {
+        try {
+          const result = rewritePackManifest(bytes, edits)
+          if (result.changed) {
+            bytes = result.buffer
+            edited = result.patch
+            inspected = await inspectPackBuffer(bytes, {
+              config,
+              force: true,
+              scanBeforeInstall: false,
+              extraScanRules: Array.isArray(config.extraScanRules) ? config.extraScanRules : [],
+            })
+          }
+        } catch (error) {
+          json(res, 400, { ok: false, error: '改清单时出错了：' + String((error && error.message) || error) })
+          return
+        }
       }
       const manifest = inspected.manifest || {}
       const strategy = String(manifest.format || 'lite')
@@ -621,6 +707,7 @@ export default {
         const user = await whoAmI(token)
         push('登录为 ' + user.login, 20)
         if (!uploadWho) uploadWho = user
+        if (edited) push('按你改的内容重写清单：' + Object.keys(edited).join('、'), 15)
         if (host === 'release') {
           push('准备 Release', 35)
           const release = await ensureRelease(token, releaseRepo, releaseTag, manifest.name || id, (text) => push(text, 45))
