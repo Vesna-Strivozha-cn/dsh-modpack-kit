@@ -2241,6 +2241,7 @@ window.__ModuleLoader__.load({
       "条目里不要写介绍、名称、作者、插件清单：目录直接显示包内 dsh-modpack.json（打包那一刻填的内容），写了两边会不一致，构建会挡下。",
       "混合包请在包里写清楚哪些插件带本体（离线能装）、哪些只记版本（要联网），装的人才不会拔了网才发现缺东西。",
       "分类按使用场景：工作办公、性能优化、界面美化、实用功能、开发调试、娱乐休闲、学习资料、水槽（插件横跨三类以上会自动归这里）、其它。",
+      "想要真实下载量：把包放进你自己仓库的 Release 资产里，条目里写 host: release、repo: owner/name、tag: 标签，目录构建时读资产的 download_count 显示「下载 N 次」；不放 Release 就只有「下载量未统计」。",
       "只提交你自己打的包，或者你有权再分发的插件组合；作者没写许可证的组合请先问作者。",
     ]
 
@@ -2513,6 +2514,9 @@ window.__ModuleLoader__.load({
       const [done, setDone] = useState(null)
       const [file, setFile] = useState(null)
       const [category, setCategory] = useState("实用功能")
+      const [host, setHost] = useState("repo")
+      const [repoInput, setRepoInput] = useState("")
+      const [tagInput, setTagInput] = useState("")
       const [homepage, setHomepage] = useState("")
       const [msg, setMsg] = useState("")
       const fileRef = useRef(null)
@@ -2562,6 +2566,8 @@ window.__ModuleLoader__.load({
             base64,
             category,
             homepage: homepage.trim(),
+            host,
+            ...(host === "release" ? { repo: repoInput.trim(), tag: tagInput.trim() } : {}),
           }, 120000)
           if (Array.isArray(data && data.steps)) setSteps(data.steps)
           if (!data || data.ok !== true) throw new Error((data && data.error) || "没提交成功")
@@ -2614,6 +2620,17 @@ window.__ModuleLoader__.load({
               UPLOAD_CATEGORIES.map((name) => h("option", { key: "cat-" + name, value: name }, name))),
             h("input", { style: { ...input, flex: "1 1 240px" }, placeholder: "项目主页（可不填）", value: homepage, onChange: (e) => setHomepage(e.target.value) })),
           h("div", { style: hint }, "只收轻量包（无修改）和混合包（有自定义）；完整包请放到发布页。名称、作者、介绍、插件清单都从包里 dsh-modpack.json 读，这里不用填。"),
+          h("div", { style: hint }, "放在哪："),
+          h("div", { style: row },
+            h("button", { type: "button", style: host === "repo" ? btnPrimary : btn, onClick: () => setHost("repo") }, "放进目录仓库"),
+            h("button", { type: "button", style: host === "release" ? btnPrimary : btn, onClick: () => setHost("release") }, "放进我的 Release（真实下载量）")),
+          host === "release"
+            ? h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "6px" } },
+                h("div", { style: hint }, "会传到你自己仓库的 Release 资产里（你必须有这个仓库的写权限）。目录构建时读它的 download_count，列表里就能显示真实下载次数。"),
+                h("div", { style: row },
+                  h("input", { style: { ...input, flex: "1 1 240px" }, placeholder: "你的仓库：owner/name", value: repoInput, onChange: (e) => setRepoInput(e.target.value) }),
+                  h("input", { style: { ...input, maxWidth: "200px" }, placeholder: "tag（默认 packs-<id>）", value: tagInput, onChange: (e) => setTagInput(e.target.value) })))
+            : h("div", { style: hint }, "放进目录仓库最简单：只有这一次 PR，不占你自己的仓库；缺点是没有逐文件下载计数，列表里显示「下载量未统计」。"),
           h("div", { style: row },
             h("button", { type: "button", style: btnPrimary, disabled: busy !== "" || !file || !configured, onClick: submit }, busy === "submit" ? "提交中…" : "提交 PR"),
             h("span", { style: hint }, configured ? "" : "先保存凭据"))),
@@ -2622,7 +2639,7 @@ window.__ModuleLoader__.load({
           steps.map((line, index) => h("div", { key: "step-" + index, style: hint }, (index + 1) + ". " + line))) : null,
         done ? h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "6px" } },
           h("div", { style: { ...strong, fontSize: "13px", color: "#2bb673" } }, "PR 开好了"),
-          h("div", { style: hint }, "条目 id：" + done.entry.id + " · 类型：" + done.entry.category + " · 格式：" + done.entry.customization),
+          h("div", { style: hint }, "条目 id：" + done.entry.id + " · 类型：" + done.entry.category + " · 格式：" + done.entry.customization + (done.entry.host === "release" ? " · 包在 " + done.entry.repo + " 的 Release " + done.entry.tag : " · 包在目录仓库")),
           h("a", { href: done.pr.url, target: "_blank", rel: "noreferrer", style: { color: "#4C7DF0" } }, "打开 PR #" + done.pr.number)) : null,
         msg ? h("div", { style: { ...hint, color: "#2bb673" } }, msg) : null,
         error ? h("div", { style: { ...hint, color: "#ff6b6b" } }, error) : null)

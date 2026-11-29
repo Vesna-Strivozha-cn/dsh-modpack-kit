@@ -2247,6 +2247,20 @@ test('一键上传：用自己的 GitHub 凭据开 PR，凭据不进设置、不
   assert(cli.includes('setView("upload")'), '点入口切到上传页')
   assert(cli.includes('if (view === "upload")'), '上传页要单独渲染')
   assert(cli.includes('不会被抄进整合包'), '跟用户讲清凭据不会随包扩散')
+  // 真实下载量：包可以放进使用者自己的 Release，目录读 download_count
+  assert(server.includes("const host = body.host === 'release' ? 'release' : 'repo'"), '上传要能选存放方式')
+  assert(server.includes('ensureRelease(token, releaseRepo, releaseTag'), '放进 Release 要先确保它有')
+  assert(server.includes('uploadReleaseAsset(token, releaseRepo, release.id, file, bytes'), '把包当资产传上去')
+  assert(server.includes("host === 'release' ? '' : 'packs/' + file"), '放 Release 时 PR 里只带条目')
+  assert(github.includes('export async function ensureRelease('), 'github.mjs 要能建 Release')
+  assert(github.includes('export async function uploadReleaseAsset('), 'github.mjs 要能传资产')
+  assert(github.includes('uploads.github.com'), '资产上传走 uploads.github.com')
+  assert(github.includes('download_count'), '读资产时要带真实下载数')
+  assert(cli.includes('放进我的 Release（真实下载量）'), '界面要给出这条途径并说明好处')
+  assert(cli.includes('host === "release" ? { repo: repoInput.trim(), tag: tagInput.trim() }'), '选了 Release 才传仓库与 tag')
+  const catalogLib = fs.readFileSync(new URL('../lib/modpack-catalog.mjs', import.meta.url), 'utf8')
+  assert(catalogLib.includes("pack.host === 'release'"), '读目录时要认 release 托管的条目')
+  assert(catalogLib.includes('releases/download/'), '没有 downloadUrl 时按约定拼 Release 下载地址')
 })
 
 test('打包版本只记客户端给的那一版，不向 registry 校验；兼容建议跟打包策略走', () => {

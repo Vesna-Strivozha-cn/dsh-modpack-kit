@@ -64,6 +64,8 @@ dsh plugin --profile desktop add github:Vesna-Strivozha-cn/dsh-modpack-kit
 
 ## 社区资源
 
+**存放位置两条路**：默认把 `.dshpack` 放进目录仓库的 `packs/`（一次 PR 完事，但 Git 没有逐文件计数）；也可以选「放进我的 Release」——插件会确保你仓库里有那个 tag 的 Release，把包作为资产传上去，再向目录仓库提一个只含条目的 PR。目录构建时用 `GET /repos/<repo>/releases/tags/<tag>` 找到资产，核对大小与 sha256、读取 `download_count` 写进 `downloads`，客户端于是显示真实下载次数。
+
 **一键上传**：那一栏右上角有「上传我的整合包」。填一次自己的 GitHub token（classic：`repo`；fine-grained：contents 与 pull requests 读写），之后选 `.dshpack`、选类型、填主页（可选）即可提交——插件在本地算 sha256、生成 `data/packs/<id>.json` 条目、fork `Vesna-Strivozha-cn/dsh-modpack-catalog`、在新分支提交两个文件并开 PR。全程只有本机的 GitHub 请求，不经过模型；token 存在 `~/.dsh/dsh-modpack/upload-token.json`（0600），不在 settings 里，因此也不会被打进任何整合包。条目只写定位字段（id、类型、修改词条、文件名、sha256、日期），名称/作者/介绍/插件清单一律从包内 `dsh-modpack.json` 读。
 
 界面不带语言切换，只提供中文。

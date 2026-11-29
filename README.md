@@ -84,6 +84,15 @@ npm 包页：[https://www.npmjs.com/package/dsh-modpack-kit](https://www.npmjs.c
 | 混合包（hybrid） | 收 | `custom`（有自定义） | 只记版本的插件照旧走市场，少数带本体的插件（改了代码或没有确定版本）连同配置一起打进包里 |
 | 完整包（full） | 不收 | — | 体积大、带作者自己的代码与本地改动，放 GitHub Release 或自己的发布页 |
 
+### 存放位置
+
+| 放哪 | 条目怎么写 | 下载量 | 适合 |
+|-|-|-|-|
+| 目录仓库 `packs/`（默认） | `repo` 写目录仓库（默认就是） | 未统计（Git 没有逐文件计数） | 想一次 PR 就完事、不占自己仓库 |
+| 你自己的 GitHub Release | `host: release` + `repo: owner/name` + `tag: 标签` | **真实下载数**（资产的 `download_count`，构建时读取） | 想要真实下载量，或包比较大 |
+
+两种都只向目录仓库提一个 PR；放 Release 时 PR 里只带条目，包本身留在你的仓库里。
+
 ### 条目字段
 
 条目只有「去哪找这个包」，没有介绍；名称、作者、说明、插件清单一律取包里的 `dsh-modpack.json`。
@@ -99,6 +108,8 @@ npm 包页：[https://www.npmjs.com/package/dsh-modpack-kit](https://www.npmjs.c
 | `createdAt` / `updatedAt` | 是 | `YYYY-MM-DD` |
 | `homepage` | 否 | 作者的主页或发布页 |
 | `repo` | 否 | 存放这个包的仓库，默认目录仓库；换成别的仓库时会去核对它建满一天没有 |
+| `host` | 否 | `release` 表示包在 Release 资产里；不写就是在目录仓库 `packs/` |
+| `tag` | 条件 | `host: release` 时必填，Release 的标签；资产名就是 `file` |
 
 
 * **目录**：来自自建仓库 [`dsh-modpack-catalog`](https://github.com/Vesna-Strivozha-cn/dsh-modpack-catalog)，GitHub Actions 一天一轮询重建；插件读仓库里的 `packs.json`（jsDelivr 与 raw 两个源都取，按构建时间用更新的那份）。
@@ -152,6 +163,7 @@ ELECTRON\\\_RUN\\\_AS\\\_NODE=1 "<DeepSeek Harness.exe>" dev/tools/e2e-suite.mjs
 
 ## 更新日志
 
+* **0.2.6**：一键上传多了「放进我的 Release」这条路——包留在你自己的 GitHub Release 资产里，目录构建时读资产的 `download_count`，列表和详情能显示**真实下载次数**（不再只是「未统计」）；选目录仓库仍是零额外步骤的默认。条目新增可选的 `host` / `tag`，收录规则与字段表同步。
 * **0.2.5**：社区资源新增「一键上传」——在那一栏点「上传我的整合包」，填一次自己的 GitHub token（classic 勾 repo 即可；fine-grained 要 contents 与 pull requests 读写），选包、选类型、填个主页（可不填）就能提交：插件自己算 sha256、写条目、fork 目录仓库、开 PR，全程本机发请求，不消耗模型 token；token 只落在 `~/.dsh/dsh-modpack/upload-token.json`（0600），不进设置、不会被抽进整合包。上传规则页同步写清收哪两种包与条目里只写定位字段。
 * **0.2.4**：社区资源的整合包目录开始收混合包（hybrid），条目新增必填的「修改」词条——轻量包写 `none`（无修改）、混合包写 `custom`（有自定义），填的和包里的格式对不上会被构建挡下；列表与详情都显示这个标签，上传规则与流程按两种包重写。社区资源的「插件」这一层可以直接装 / 更新了——跟插件市场同一个来源（npm 上的 `名字@版本`），装完插件市场认成市场版；已装的显示「重新安装」，市场有新版就是「更新到 x.y.z」。列表里每行右侧一个按钮，装完会自动刷新那一页的已装标记，需要重启时会直接说出来。
 * **0.2.3**：插件页新增「社区资源」栏目。欢迎各位上传分享测试（大概会有人？）

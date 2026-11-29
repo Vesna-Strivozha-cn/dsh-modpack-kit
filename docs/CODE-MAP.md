@@ -55,37 +55,37 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 | `upload/status` | 462 |
 | `upload/token` | 481 |
 | `upload/submit` | 506 |
-| `market/download` | 606 |
-| `versions` | 655 |
-| `pack/plan` | 957 |
-| `plugin/install` | 969 |
-| `pack` | 1011 |
-| `jobs/ack` | 1035 |
-| `jobs/dismiss` | 1070 |
-| `jobs/clear` | 1083 |
-| `jobs/cancel` | 1102 |
-| `jobs` | 1125 |
-| `download` | 1132 |
-| `save` | 1147 |
-| `packs` | 1186 |
-| `pack/drop` | 1202 |
-| `inspect` | 1267 |
-| `install` | 1452 |
-| `install/replace` | 1465 |
-| `history` | 1491 |
-| `history/clear` | 1497 |
-| `history/remove` | 1503 |
-| `plugin-summary` | 1511 |
+| `market/download` | 632 |
+| `versions` | 681 |
+| `pack/plan` | 983 |
+| `plugin/install` | 995 |
+| `pack` | 1037 |
+| `jobs/ack` | 1061 |
+| `jobs/dismiss` | 1096 |
+| `jobs/clear` | 1109 |
+| `jobs/cancel` | 1128 |
+| `jobs` | 1151 |
+| `download` | 1158 |
+| `save` | 1173 |
+| `packs` | 1212 |
+| `pack/drop` | 1228 |
+| `inspect` | 1293 |
+| `install` | 1478 |
+| `install/replace` | 1491 |
+| `history` | 1517 |
+| `history/clear` | 1523 |
+| `history/remove` | 1529 |
+| `plugin-summary` | 1537 |
 
 > 全部挂在 `/dsh-modpack-kit/api/` 下；路由体统一 `if (!needPost(req, res)) return` + `await readJsonBody(req)`，不要再写 `fenced()`。
 
 ## 3. 文件职责与符号
 
-### `index.js`（1612 行）
+### `index.js`（1638 行）
 
 Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度
 
-### `client.js`（3357 行）
+### `client.js`（3374 行）
 
 客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 四块界面 + 悬浮进度窗
 
@@ -118,17 +118,22 @@ Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进�
 - `versionOf` L12
 - `checkCompatibility` L21（导出）
 
-### `lib/github.mjs`（155 行）
+### `lib/github.mjs`（272 行）
 
 
 
-- `run` L11
-- `gh` L27（导出）
-- `whoAmI` L68（导出）
-- `ensureFork` L74（导出）
-- `openPackPullRequest` L100（导出）
-- `entryFileName` L148（导出）
-- `packFileName` L152（导出）
+- `run` L14
+- `gh` L30（导出）
+- `whoAmI` L71（导出）
+- `ensureFork` L77（导出）
+- `openPackPullRequest` L103（导出）
+- `entryFileName` L154（导出）
+- `packFileName` L158（导出）
+- `runRaw` L163
+- `parseStatus` L176
+- `ensureRelease` L187（导出）
+- `uploadReleaseAsset` L209（导出）
+- `releaseAsset` L260（导出）
 
 ### `lib/groups.mjs`（148 行）
 
@@ -198,7 +203,7 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `categoryMapFor` L392（导出）
 - `lookupPlugins` L404（导出）
 
-### `lib/modpack-catalog.mjs`（358 行）
+### `lib/modpack-catalog.mjs`（368 行）
 
 社区资源目录（自建仓库 packs.json）：同步、缓存、检索、取包
 
@@ -212,15 +217,15 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `readCache` L77
 - `writeCache` L101
 - `normalizeCatalog` L115
-- `sourceBaseOf` L173
-- `packFileUrl` L178（导出）
-- `marketSummary` L183（导出）
-- `syncMarket` L217（导出）
-- `installedState` L253
-- `relevance` L261
-- `searchMarket` L285（导出）
-- `fetchMarketPack` L338（导出）
-- `findMarketPack` L351（导出）
+- `sourceBaseOf` L176
+- `packFileUrl` L181（导出）
+- `marketSummary` L193（导出）
+- `syncMarket` L227（导出）
+- `installedState` L263
+- `relevance` L271
+- `searchMarket` L295（导出）
+- `fetchMarketPack` L348（导出）
+- `findMarketPack` L361（导出）
 
 ### `lib/net.mjs`（168 行）
 

@@ -21,7 +21,7 @@ import { classifyPlugin } from './lib/classify.mjs'
 import { groupFindings } from './lib/scan.mjs'
 import { catalogSummary, searchCatalog, syncCatalog, categoryMapFor, lookupPlugins } from './lib/market-catalog.mjs'
 import { marketSummary, searchMarket, syncMarket, findMarketPack, fetchMarketPack } from './lib/modpack-catalog.mjs'
-import { whoAmI, openPackPullRequest, entryFileName, packFileName } from './lib/github.mjs'
+import { whoAmI, openPackPullRequest, entryFileName, packFileName, ensureRelease, uploadReleaseAsset } from './lib/github.mjs'
 import { parseYaml } from './lib/yamlish.mjs'
 import { readPatch } from './lib/profile.mjs'
 import { buildReadme } from './lib/manifest.mjs'
@@ -515,6 +515,12 @@ export default {
       const base64 = String(body.base64 || '').replace(/^data:[^,]+,/u, '')
       const category = String(body.category || '').trim()
       const homepage = String(body.homepage || '').trim()
+      // 放哪：默认把包放进目录仓库（零额外步骤，但没有逐文件下载计数）；
+      // host=release 时放到使用者自己的 GitHub Release 里，那边资产自带 download_count，
+      // 目录构建时读出来就是「真实下载量」。
+      const host = body.host === 'release' ? 'release' : 'repo'
+      const ownerRepo = String(body.repo || '').trim()
+      const tag = String(body.tag || '').trim()
       if (!fileName || !base64) {
         json(res, 400, { ok: false, error: '缺 fileName 或 base64' })
         return
@@ -556,6 +562,18 @@ export default {
         ? inspected.integrity.sha256
         : createHash('sha256').update(bytes).digest('hex')
       const today = new Date().toISOString().slice(0, 10)
+      const releaseRepo = ownerRepo
+      const releaseTag = tag || ('packs-' + id)
+      if (host === 'release') {
+        if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(releaseRepo)) {
+          json(res, 400, { ok: false, error: '要放 Release 的话，得先填你自己的仓库（owner/name）' })
+          return
+        }
+        if (!/^[A-Za-z0-9._-]{1,60}$/u.test(releaseTag)) {
+          json(res, 400, { ok: false, error: 'tag 只能用字母、数字、点、下划线与短横线（1~60 位）' })
+          return
+        }
+      }
       const entry = {
         id,
         category,
@@ -566,19 +584,26 @@ export default {
         createdAt: today,
         updatedAt: today,
         homepage,
-        repo: UPLOAD_REPO,
+        ...(host === 'release'
+          ? { host: 'release', repo: releaseRepo, tag: releaseTag }
+          : { repo: UPLOAD_REPO }),
       }
       const steps = []
       try {
         const user = await whoAmI(token)
         steps.push('登录为 ' + user.login)
+        if (host === 'release') {
+          const release = await ensureRelease(token, releaseRepo, releaseTag, manifest.name || id, (text) => steps.push(text))
+          const asset = await uploadReleaseAsset(token, releaseRepo, release.id, file, bytes, (text) => steps.push(text))
+          steps.push('下载地址：' + (asset.url || ('https://github.com/' + releaseRepo + '/releases/download/' + releaseTag + '/' + file)))
+        }
         const pr = await openPackPullRequest({
           token,
           catalog: UPLOAD_REPO,
           login: user.login,
           branch: 'add-pack-' + id + '-' + Date.now().toString(36).slice(-4),
-          packPath: 'packs/' + file,
-          packBase64: base64,
+          packPath: host === 'release' ? '' : 'packs/' + file,
+          packBase64: host === 'release' ? '' : base64,
           entryPath: entryFileName(id),
           entryText: JSON.stringify(entry, null, 2) + '\n',
           title: 'catalog: add ' + (manifest.name || id),
@@ -589,6 +614,7 @@ export default {
             '- 格式：' + strategy + '（' + (entry.customization === 'custom' ? '有自定义' : '无修改') + '）',
             '- 插件：' + ((manifest.plugins || []).length) + ' 个',
             '- sha256：' + sha,
+            '- 存放：' + (host === 'release' ? 'GitHub Release（' + releaseRepo + ' · ' + releaseTag + '）' : '目录仓库 packs/'),
             '',
             '由 dsh-modpack-kit 的上传页自动生成。',
           ].join('\n'),
