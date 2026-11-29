@@ -82,7 +82,7 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 
 Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度
 
-### `client.js`（3212 行）
+### `client.js`（3215 行）
 
 客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 四块界面 + 悬浮进度窗
 
@@ -183,7 +183,7 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `categoryMapFor` L392（导出）
 - `lookupPlugins` L404（导出）
 
-### `lib/modpack-catalog.mjs`（356 行）
+### `lib/modpack-catalog.mjs`（358 行）
 
 社区资源目录（自建仓库 packs.json）：同步、缓存、检索、取包
 
@@ -197,15 +197,15 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `readCache` L77
 - `writeCache` L101
 - `normalizeCatalog` L115
-- `sourceBaseOf` L171
-- `packFileUrl` L176（导出）
-- `marketSummary` L181（导出）
-- `syncMarket` L215（导出）
-- `installedState` L251
-- `relevance` L259
-- `searchMarket` L283（导出）
-- `fetchMarketPack` L336（导出）
-- `findMarketPack` L349（导出）
+- `sourceBaseOf` L173
+- `packFileUrl` L178（导出）
+- `marketSummary` L183（导出）
+- `syncMarket` L217（导出）
+- `installedState` L253
+- `relevance` L261
+- `searchMarket` L285（导出）
+- `fetchMarketPack` L338（导出）
+- `findMarketPack` L351（导出）
 
 ### `lib/net.mjs`（168 行）
 

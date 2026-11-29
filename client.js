@@ -2231,14 +2231,15 @@ window.__ModuleLoader__.load({
 
     const MARKET_SORTS = [["new", "最新"], ["downloads", "下载量"], ["size", "体积"], ["name", "名称"]]
     const MARKET_RULES = [
-      "只收轻量包（strategy: lite）：只记插件名与版本、不带插件本体，十几 KB；装的人联网按版本取包。",
-      "第 1 步：在本插件「打包」页选「轻量包」、勾插件、打包并下载成 <名字>-<日期>-lite.dshpack。",
+      "只收两种包：轻量包（lite，只记版本、十几 KB，装的人联网按版本取）与混合包（hybrid，部分插件连本体一起带走，常见几十 MB）。完整包（full）不收，请自己放发布页。",
+      "清单里的 customization 是必填项：轻量包写 none（词条「无修改」），混合包写 custom（词条「有自定义」）。填的和包里的 format 对不上，构建会挡下。",
+      "第 1 步：在本插件「打包」页选策略——轻量包什么都不带；混合包会把勾了「插件预设」的插件本体一起带上，适合分享带本地改动的组合。打包后下载 .dshpack。",
       "第 2 步：算 sha256（Windows：certutil -hashfile 名字.dshpack SHA256；macOS/Linux：shasum -a 256 名字.dshpack），再记下字节数（≤ 64 MB）。",
-      "第 3 步：fork github.com/Vesna-Strivozha-cn/dsh-modpack-catalog，切一个分支，把包放进 packs/，再写一份 data/packs/<id>.json（只写 id、类型、文件名、sha256、日期）。",
-      "第 4 步：本地跑 node scripts/build.mjs，看到「packs.json: N 个整合包」才算过；报「构建失败」按提示改（多半是 sha256/size 对不上或分类写错）。",
+      "第 3 步：fork github.com/Vesna-Strivozha-cn/dsh-modpack-catalog，切一个分支，把包放进 packs/，再写一份 data/packs/<id>.json（只写 id、类型、customization、文件名、sha256、日期）。",
+      "第 4 步：本地跑 node scripts/build.mjs，看到「packs.json: N 个整合包」才算过；报「构建失败」按提示改（多半是 sha256/size、分类，或 customization 与包不一致）。",
       "第 5 步：提交、push、开 PR；CI 会重跑构建，合并后每天 03:17 UTC 自动重建目录，也可以在 Actions 里手动 Run workflow 立刻扫一轮。",
-      "条目里不要写介绍、名称、作者、插件清单：目录直接显示包内 dsh-modpack.json（也就是打包那一刻填的内容），写了两边会不一致，构建会挡下。",
-      "包内插件可以不写死版本：清单里写 { \"name\": \"dsh-context\", \"latest\": true }，安装时按名字取市场最新版（插件市场认市场版）；写 version 就必须是 x.y.z。",
+      "条目里不要写介绍、名称、作者、插件清单：目录直接显示包内 dsh-modpack.json（打包那一刻填的内容），写了两边会不一致，构建会挡下。",
+      "混合包请在包里写清楚哪些插件带本体（离线能装）、哪些只记版本（要联网），装的人才不会拔了网才发现缺东西。",
       "分类按使用场景：工作办公、性能优化、界面美化、实用功能、开发调试、娱乐休闲、学习资料、水槽（插件横跨三类以上会自动归这里）、其它。",
       "只提交你自己打的包，或者你有权再分发的插件组合；作者没写许可证的组合请先问作者。",
     ]
@@ -2696,6 +2697,7 @@ window.__ModuleLoader__.load({
               h("span", { style: { fontWeight: 600, fontSize: "13.5px" } }, pack.name),
               h(Tag, null, catLabel(pack.category || "其它")),
               tierTag(pack),
+              h(Tag, { title: pack.customization === "custom" ? "这份包带着作者本地的配置或改动" : "只记版本，没有任何本地改动" }, pack.customization === "custom" ? "有自定义" : "无修改"),
               h(Tag, null, "v" + pack.version),
               pack.installed && pack.installed.all ? h("span", { style: { ...hint, color: "#2bb673" } }, "已装") : null,
               pack.installed && pack.installed.some && !pack.installed.all ? h("span", { style: hint }, "部分已装") : null),
@@ -2718,7 +2720,7 @@ window.__ModuleLoader__.load({
           h("div", { style: row },
             h("button", { type: "button", style: chipBtn, onClick: () => setView("list") }, "← 返回市场"),
             h("span", { style: { ...strong, fontSize: "14px" } }, "上传方式与规则")),
-          h("div", { style: { ...hint, lineHeight: "20px" } }, "第一阶段只收轻量包；审核与出问题下架都靠 PR 与 issue，和插件市场一样。"),
+          h("div", { style: { ...hint, lineHeight: "20px" } }, "收轻量包（无修改）与混合包（有自定义）；审核与出问题下架都靠 PR 与 issue，和插件市场一样。"),
           h("ol", { style: { margin: 0, paddingLeft: "18px", display: "flex", flexDirection: "column", gap: "8px" } },
             MARKET_RULES.map((line, index) => h("li", { key: "rule-" + index, style: { fontSize: "12.5px", lineHeight: "19px" } }, line))),
           h("div", { style: { border: "1px dashed var(--dsw-alias-border-l2)", borderRadius: "8px", padding: "10px", display: "flex", flexDirection: "column", gap: "4px" } },
@@ -2738,6 +2740,7 @@ window.__ModuleLoader__.load({
             h("span", { style: { ...strong, fontSize: "15px" } }, pack.name),
             h(Tag, null, catLabel(pack.category || "其它")),
             tierTag(pack),
+            h(Tag, { title: pack.customization === "custom" ? "这份包带着作者本地的配置或改动" : "只记版本，没有任何本地改动" }, pack.customization === "custom" ? "有自定义" : "无修改"),
             h("span", { style: hint }, "v" + pack.version + " · 作者 " + (pack.author || "?") + " · " + sizeText(pack.size) + " · " + plugins.length + " 个插件")),
           h("div", { style: { ...hint, lineHeight: "20px" } },
             pack.downloads === null || pack.downloads === undefined
