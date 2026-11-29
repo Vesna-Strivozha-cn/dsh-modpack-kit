@@ -2850,7 +2850,7 @@ window.__ModuleLoader__.load({
         } finally { setPreviewBusy("") }
       }
 
-      const submit = async () => {
+      const submit = async (dryRun) => {
         if (!preview) { setError("先选一个包"); return }
         if (!category) { setError("选一个类型"); return }
         setBusy("submit"); setError(""); setMsg("")
@@ -2862,6 +2862,7 @@ window.__ModuleLoader__.load({
             edits: fields,
             homepage: fields.homepage,
             host,
+          ...(dryRun ? { dryRun: true } : {}),
             ...(cover ? { cover } : {}),
             ...(host === "release" ? { repo: repoInput.trim(), tag: tagInput.trim() } : {}),
           }, 60000)
@@ -3068,7 +3069,8 @@ window.__ModuleLoader__.load({
 
         h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "8px", borderColor: "#4C7DF0" } },
           h("div", { style: row },
-            h("button", { type: "button", style: { ...btnPrimary, height: "32px", padding: "0 16px", fontSize: "13px" }, disabled: busy !== "" || !preview || !configured, onClick: submit }, busy === "submit" ? "提交中…" : "确认上传（开 PR）"),
+            h("button", { type: "button", style: { ...btnPrimary, height: "32px", padding: "0 16px", fontSize: "13px" }, disabled: busy !== "" || !preview || !configured, onClick: () => submit(false) }, busy === "submit" ? "提交中…" : "确认上传（开 PR）"),
+            h("button", { type: "button", style: { ...chipBtn, height: "32px", padding: "0 14px", fontSize: "13px" }, disabled: busy !== "" || !preview, title: "把整套检查跑一遍（类型、读包、封面、条目），但不碰 GitHub、不开 PR、不需要凭据", onClick: () => submit(true) }, busy === "dry" ? "演练中…" : "演练一次（不真上传）"),
             h("span", { style: hint }, configured ? (preview ? ("将提交：" + (fields.name || fileName) + " · " + category + " · " + (host === "release" ? "Release" : "目录仓库") + (changed.length ? " · 改 " + changed.length + " 项词条" : " · 词条不改")) : "先选一个包") : "先保存凭据")),
           h("div", { style: hint }, "提交后进入任务队列：进度显示在左下角悬浮窗，完成给「打开 PR」，卡住给「我已知晓」。")),
 

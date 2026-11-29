@@ -615,6 +615,9 @@ export default {
       // host=release 时放到使用者自己的 GitHub Release 里，那边资产自带 download_count，
       // 目录构建时读出来就是「真实下载量」。
       const host = body.host === 'release' ? 'release' : 'repo'
+      // 演练：把整套检查（类型、读包、改词条、封面、条目拼装）真跑一遍，
+      // 但不碰 GitHub、不开 PR、不需要凭据。用来验实现，也方便先看条目长什么样。
+      const dryRun = body.dryRun === true
       const ownerRepo = String(body.repo || '').trim()
       const tag = String(body.tag || '').trim()
 
@@ -739,14 +742,15 @@ const COVER_MAX_BYTES = 300 * 1024
           ? { host: 'release', repo: releaseRepo, tag: releaseTag }
           : { repo: UPLOAD_REPO }),
       }
-      // 包验完了才要凭据：没填 token 时上面的错误都已经返回，不会走到这里
-      const token = readUploadToken()
-      if (!token) {
+      // 包验完了才要凭据：没填 token 时上面的错误都已经返回，不会走到这里。
+      // 演练模式不需要凭据。
+      const token = dryRun ? '' : readUploadToken()
+      if (!dryRun && !token) {
         json(res, 400, { ok: false, error: '还没有 GitHub 凭据：先在上传页填一次 token（只存在内存里，不会被抄进整合包）' })
         return
       }
       // 上传也走任务队列：进度显示在左下角悬浮窗，出错也停在那一行等你点「我已知晓」
-      const job = createJob('upload', '上传整合包「' + (manifest.name || id) + '」')
+      const job = createJob('upload', (dryRun ? '演练上传「' : '上传整合包「') + (manifest.name || id) + '」')
       const steps = []
       const push = (text, pct) => {
         if (job.cancelled) {
@@ -762,6 +766,19 @@ const COVER_MAX_BYTES = 300 * 1024
       push('读取包与清单', 10)
       ;(async () => {
       try {
+        if (dryRun) {
+          push('类型 / 读包 / 格式检查通过（' + strategy + '）', 30)
+          if (edited) push('会按你改的内容重写清单：' + Object.keys(edited).join('、'), 45)
+          if (coverPath) push('会放封面：' + coverPath, 55)
+          if (host === 'release') push('会放 Release：' + releaseRepo + ' · ' + releaseTag, 65)
+          else push('会把包写进 packs/' + file, 65)
+          push('会写条目 ' + entryFileName(id) + '（sha256 ' + sha.slice(0, 12) + '…）', 85)
+          job.status = 'done'
+          job.pct = 100
+          job.note = '演练完成：没有真的上传'
+          job.data = { dryRun: true, entry, steps }
+          return
+        }
         const user = await whoAmI(token)
         push('登录为 ' + user.login, 20)
         if (!uploadWho) uploadWho = user
