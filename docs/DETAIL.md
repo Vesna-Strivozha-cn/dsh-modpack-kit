@@ -116,7 +116,7 @@ dsh plugin --profile desktop add github:Vesna-Strivozha-cn/dsh-modpack-kit
 
 ### 预览放在社区列表里
 
-上传页的「放进社区列表预览」调用 `POST /market/preview` 把包读进内存（`localPreview`），返回的模拟条目 id 是 `__local_preview__`。`ModpackBrowser` 用 `previewPack` 状态把这条拼到列表最前面（`rows = [previewPack, ...items]`），并渲染橙色「测试预览」标记与顶部说明条；`/market/download` 认得这个 id，直接拿内存里的字节走 sha256 校验、读包与安装，不落盘到目录仓库。离开页面再回来时预览条不会保留（它只活在这一屏），需要再点一次。
+上传页的「在列表里预览」调用 `POST /market/preview` 把包读进内存（`localPreview`），返回的模拟条目 id 是 `__local_preview__`。`ModpackBrowser` 用 `previewPack` 状态把这条拼到列表最前面（`rows = [previewPack, ...items]`），并渲染橙色「测试预览」标记与顶部说明条；`/market/download` 认得这个 id，直接拿内存里的字节走 sha256 校验、读包与安装，不落盘到目录仓库。离开页面再回来时预览条不会保留（它只活在这一屏），需要再点一次。
 
 ### 页面状态保留
 

@@ -3049,7 +3049,7 @@ window.__ModuleLoader__.load({
           h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
             h("div", { style: hint }, "预览不是在这里看：会把这份包当成社区里的一条放进「整合包」列表顶部，带橙色「测试预览」标记。点进去能走真实的下载到本地 / 下载并安装，但不会上传、不开 PR、不联网。"),
             h("div", { style: row },
-              h("button", { type: "button", style: btn, disabled: previewBusy !== "" || busy !== "", onClick: previewLocal }, previewBusy === "preview" ? "准备中…" : "放进社区列表预览")))),
+              h("button", { type: "button", style: btn, disabled: previewBusy !== "" || busy !== "", onClick: previewLocal }, previewBusy === "preview" ? "准备中…" : "在列表里预览")))),
 
         stepCard(4, "放在哪",
           h(Tag, null, host === "release" ? "Release 资产" : "目录仓库"),

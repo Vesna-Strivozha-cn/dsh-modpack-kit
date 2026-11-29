@@ -2514,7 +2514,7 @@ test("预览：把没上传的包放进社区列表顶部，带「测试预览�
   const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   // 上传页里不再有「模拟卡片」，只留一个把包放进列表的按钮
   assert(!cli.includes('社区里的样子（本地模拟）'), '上传页里不该再画模拟卡片')
-  assert(cli.includes('放进社区列表预览'), '上传页要有「放进社区列表预览」')
+  assert(cli.includes('在列表里预览'), '上传页要有「在列表里预览」')
   assert(cli.includes('预览不是在这里看'), '要说明预览发生在社区列表里')
   // 列表顶部那一行 + 显眼标记
   assert(cli.includes('const rows = previewPack ? [previewPack].concat('), '预览条要排在最前')
