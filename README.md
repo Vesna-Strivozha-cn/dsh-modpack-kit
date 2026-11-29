@@ -180,6 +180,10 @@ ELECTRON\\\_RUN\\\_AS\\\_NODE=1 "<DeepSeek Harness.exe>" dev/tools/e2e-suite.mjs
 
 * **未发布**（版本号固定为 0.2.4，不再自动升号）：
 
+  **页面状态**
+
+  - 离开「整合包」再去别的页签、或者换个入口回来，页面停在原处：当前哪一栏、打包页的勾选与搜索条件、安装页填的来源与选项都还在。**上传用的 GitHub 凭据是唯一例外**——离开上传页就清掉，下次必须重新填。
+
   **社区资源：一键上传（新功能）**
 
   - 在「社区资源 → 整合包」点「上传我的整合包」，填一次自己的 GitHub token（classic 勾 repo；fine-grained 要 contents 与 pull requests 读写），选包、选类型、填个主页（可不填）就能提交——插件自己算 sha256、写条目、fork 目录仓库、开 PR，全程本机发请求，不消耗模型 token。

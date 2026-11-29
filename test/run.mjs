@@ -2277,7 +2277,7 @@ test('一键上传：用自己的 GitHub 凭据开 PR，凭据不进设置、不
   assert(server.includes('rewritePackManifest(bytes, edits)'), '改词条要写回包内清单')
   assert(fs.readFileSync(new URL('../lib/repack.mjs', import.meta.url), 'utf8').includes('export function rewritePackManifest('), 'repack.mjs 要能重写清单')
   assert(cli.includes('api("/upload/preview"'), '选完包先预览清单')
-  assert(cli.includes('改一下词条（可不改）'), '要能改名称/作者/简介')
+  assert(cli.includes('改一下词条'), '要能改名称/作者/简介')
   assert(cli.includes('浏览文件夹…'), '要能像安装页一样浏览文件夹')
   assert(cli.includes('确认上传（开 PR）'), '改完再确认上传')
   assert(cli.includes('会改：'), '改了要明确说会写回包里')
@@ -2494,6 +2494,22 @@ test('社区资源是附属小插件：有自己一层代码与接口，关掉�
   assert(cli.includes('这是「整合包」的附属小插件'), '设置里要说明它是附属件')
   assert(cli.includes('社区资源小插件：MarketPanel'), '代码里要标出小插件区块')
 })
+test("页面状态：离开再回来保留原样，只有上传凭据不保留", () => {
+  const src = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  assert(!src.includes('改一下词条（可不改）'), '标题里不该再带「（可不改）」')
+  assert(src.includes('stepCard(3, "改一下词条"'), '第三步标题应为「改一下词条」')
+  // 页签 + 安装页草稿：模块级快照，离开插件页再回来还在
+  assert(src.includes('const pageUi = { tab: "pack"'), '应有页面级快照')
+  assert(src.includes('const PAGE_TABS = ["pack", "install", "settings", "market"]'), '页签白名单')
+  assert(src.includes('useEffect(() => { setPageUi("tab", tab) }, [tab])'), '切页签要记下来')
+  assert(src.includes('const installDraft = { source:'), '安装页草稿')
+  assert(src.includes('installDraft.options = options'), '安装选项要落快照')
+  assert(src.includes('installDraft.source = source'), '安装来源要落快照')
+  // 上传凭据唯独不保留：离开这一页就请服务端丢掉
+  assert(src.includes('api("/upload/token", { token: "" })'), '离开上传页要清凭据')
+  assert(!/uploadToken\s*=\s*[^'"]*token/.test(src), '凭据不该落在别处')
+})
+
 for (const [state, name, detail] of results) {
   if (state === 'ok') console.log('ok   ' + name)
   else console.log('FAIL ' + name + '\n' + detail)

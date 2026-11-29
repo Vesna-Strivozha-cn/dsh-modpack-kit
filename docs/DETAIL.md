@@ -110,6 +110,10 @@ dsh plugin --profile desktop add github:Vesna-Strivozha-cn/dsh-modpack-kit
 
 安装页因此多一张「已下载的整合包」卡：`GET /packs` 列 `packs` 目录里的 `.dshpack`（`{name,size,mtime,path}`，按时间倒序），点「选择」直接 `POST /inspect {file: path}` 走同一条安装流程；点「删除」调 `POST /packs/remove {name}`——只接受纯文件名（带路径或 `..` 一律 400），删完回最新的目录列表。这张卡与「整合包所在的目录」那组输入框共用同一个状态，`packs` 目录可用设置里的 `packDir` 换。
 
+### 页面状态保留
+
+离开「整合包」页签再回来，页面停在原处：当前页签、打包页的勾选与搜索条件、安装页填的来源与选项都在内存快照里（`pageUi` / `installDraft` / `packDraft` / `marketUi`）。唯一不保留的是上传用的 GitHub 凭据——上传页卸载时会 `POST /upload/token {token: ""}` 让服务端把内存里那份丢掉，下次进来必须重新填。
+
 ### 一键上传的顺序
 
 先验包、再要凭据：类型 / 能不能读 / 体积 / 格式（只收 lite、hybrid）/ id 合法性都在本地判完，任何一条不过就直接 400，不碰 GitHub。过了以后才检查内存里有没有 token，然后建任务：登录名 → （可选）Release → fork → 分支 → 放包 → 写条目 → 开 PR，每一步都往进度窗写一句话。任务结束无论成败都清掉内存里的 token。

@@ -143,6 +143,17 @@ window.__ModuleLoader__.load({
       return () => packStore.subs.delete(fn)
     }
 
+    // 页面级快照：离开插件页（切到别的页签、被卸载）再回来，原来选到哪儿、填了什么都在。
+    // 只有上传用的 GitHub token 例外——那份按规矩每次重进都要重新填，见 UploadPanel 的卸载清理。
+    const pageUi = { tab: "pack", pack: { query: "", category: "all" }, install: { source: null, options: null } }
+    function readPageUi() {
+      return pageUi
+    }
+    function setPageUi(slice, value) {
+      pageUi[slice] = value
+    }
+    const PAGE_TABS = ["pack", "install", "settings", "market"]
+
     // 插件市场的 AI 搜索：市场新版本用 POST /dsh-market/ai-search，让「你在 DSH 里配的模型」从目录里挑插件。
     // 我们不重复实现模型调用：旧版市场（或没装）没有这条路由，界面自动退回纯关键词搜索。
     const AI_SEARCH_KEY = "dsh-modpack-kit:ai-search"
@@ -1575,8 +1586,15 @@ window.__ModuleLoader__.load({
 
     // —— 安装 / 导入 ——
     // ===== [区块] 页签二：安装 / 导入：InstallPanel =====
+    // 安装页草稿：只活在内存里（刷新 / 重启即重置），离开插件页再回来不丢。
+    const installDraft = { source: { kind: "url", url: "", file: "" }, options: null }
+    function readInstallDraft() {
+      return installDraft
+    }
+
     function InstallPanel(props) {
-      const [source, setSource] = useState({ kind: "url", url: "", file: "" })
+      const installSaved = readInstallDraft()
+      const [source, setSource] = useState(() => (installSaved.source ? { ...installSaved.source } : { kind: "url", url: "", file: "" }))
       const [packs, setPacks] = useState([])
       const [dirInput, setDirInput] = useState((props.status && props.status.paths && props.status.paths.packs) || "")
       const [dirInfo, setDirInfo] = useState({ dir: (props.status && props.status.paths && props.status.paths.packs) || "", error: "" })
@@ -1584,7 +1602,9 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState("")
       const [error, setError] = useState("")
       const [done, setDone] = useState(null)
-      const [options, setOptions] = useState({ keepLocal: true, applyConfig: true, force: false, dryRun: false, preferMarket: !!((props.status && props.status.config && props.status.config.preferMarketOnInstall !== false)), enableBundles: !!((props.status && props.status.config && props.status.config.enableOnInstall) === true) })
+      const [options, setOptions] = useState(() => (installSaved.options ? { ...installSaved.options } : { keepLocal: true, applyConfig: true, force: false, dryRun: false, preferMarket: !!((props.status && props.status.config && props.status.config.preferMarketOnInstall !== false)), enableBundles: !!((props.status && props.status.config && props.status.config.enableOnInstall) === true) }))
+      useEffect(() => { installDraft.options = options }, [options])
+      useEffect(() => { installDraft.source = source }, [source])
       // 安装也走任务队列：进度直接显示在左下角那个窗里，这里留一份给页面内看
       const [progress, setProgress] = useState(null)
       const [deferred, setDeferred] = useState([])
@@ -2582,6 +2602,10 @@ window.__ModuleLoader__.load({
     }
 
     function UploadPanel(props) {
+      // 凭据不跟着页面走：离开这一页就请服务端把它从内存里丢掉，下次进来必须重新填
+      useEffect(() => () => {
+        api("/upload/token", { token: "" }).catch(() => {})
+      }, [])
       const [status, setStatus] = useState(null)
       const [token, setToken] = useState("")
       const [busy, setBusy] = useState("")
@@ -2884,7 +2908,7 @@ window.__ModuleLoader__.load({
           : null,
 
         preview
-          ? stepCard(3, "改一下词条（可不改）", changed.length > 0 ? h(Tag, { color: "#4C7DF0" }, "将改 " + changed.length + " 项") : h(Tag, null, "不改"),
+          ? stepCard(3, "改一下词条", changed.length > 0 ? h(Tag, { color: "#4C7DF0" }, "将改 " + changed.length + " 项") : h(Tag, null, "不改"),
               h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
                 h("div", { style: hint }, "名称、作者、简介、主页如果改过，会写回包里的 dsh-modpack.json，再重算 sha256 与条目——目录里显示的、别人装到的都是改后的内容。"),
                 h("div", { style: row },
@@ -3376,7 +3400,11 @@ window.__ModuleLoader__.load({
 
     // ===== [区块] 外壳：页签、刷新、彩蛋、进度窗挂载：Home =====
     function Home(props) {
-      const [tab, setTab] = useState("pack")
+      const [tab, setTab] = useState(() => {
+        const saved = readPageUi().tab
+        return PAGE_TABS.includes(saved) ? saved : "pack"
+      })
+      useEffect(() => { setPageUi("tab", tab) }, [tab])
       const jobs = useJobs()
       const status = props.status
       const surface = (props && props.surface) || "sidebar"
