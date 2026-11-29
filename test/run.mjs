@@ -2527,6 +2527,40 @@ test("预览：把没上传的包放进社区列表顶部，带「测试预览�
   assert(cli.includes('pack.preview ? h(Tag'), '详情页也要标「测试预览」')
 })
 
+test("封面：选图后在框里拖拽缩放，只传框里那块；列表与详情用图替换色块", () => {
+  const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  // 裁切界面
+  assert(cli.includes('const COVER_FRAME = 240'), '要有裁切框')
+  assert(cli.includes('onPointerDown: coverDown'), '框里能拖')
+  assert(cli.includes('onPointerMove: coverMove'), '拖动实时跟手')
+  assert(cli.includes('type: "range"'), '要有缩放滑块')
+  assert(cli.includes('const applyCover = () => {'), '要能把框里那块导出来')
+  assert(cli.includes('canvas.toDataURL("image/png")'), '导出就只导出框里那块')
+  assert(cli.includes('setCoverSize(Number(e.target.value))'), '可选输出规格')
+  assert(cli.includes('[256, 512]'), '规格给 256 / 512 两档')
+  assert(cli.includes('上传时只传框里这一块'), '要说明只传框选部分')
+  // 预览包也要能显示封面（data: 内联）
+  assert(cli.includes('if (rel.startsWith("data:image/")) return rel'), '内联封面要能直接用')
+  assert(cli.includes('coverImg(pack, 42) || h("div"'), '有封面就用图替换纯色块')
+  // 预览包没有版本号时不该出现 vundefined
+  assert(cli.includes('pack.version ? h(Tag, null, "v" + pack.version) : null'), '没有版本就不显示版本标签')
+})
+
+test("上传改词条：作者改名要在预览与最终清单里都生效", () => {
+  const srv = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const repack = fs.readFileSync(new URL('../lib/repack.mjs', import.meta.url), 'utf8')
+  // 预览接口要把用户改过的作者原样回显（之前只取包里的 manifest.author）
+  assert(srv.includes("author: String(body.author || manifest.author || '')"), '预览要把改过的作者回显')
+  assert(srv.includes("name: String(body.name || manifest.name"), '名称回显（对照）')
+  // 真正写回包内的清单
+  assert(repack.includes("['name', 'author', 'description', 'homepage']"), '改词条要能写回作者')
+  // 前端提交时把 fields 当 edits 发出去
+  assert(cli.includes('edits: fields'), '提交要把改过的词条带上')
+  // 预览条与列表里都显示作者
+  assert(cli.includes('"作者 " + (pack.author'), '列表行要显示作者')
+})
+
 for (const [state, name, detail] of results) {
   if (state === 'ok') console.log('ok   ' + name)
   else console.log('FAIL ' + name + '\n' + detail)

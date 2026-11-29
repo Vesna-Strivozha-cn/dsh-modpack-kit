@@ -2621,6 +2621,12 @@ window.__ModuleLoader__.load({
       const [repoInput, setRepoInput] = useState("")
       const [tagInput, setTagInput] = useState("")
       const [cover, setCover] = useState("")
+      const [coverSrc, setCoverSrc] = useState("")   // 原图（还没裁）
+      const [coverZoom, setCoverZoom] = useState(1)
+      const [coverOffset, setCoverOffset] = useState({ x: 0, y: 0 })
+      const [coverSize, setCoverSize] = useState(512)
+      const coverDrag = useRef(null)
+      const coverFrameRef = useRef(null)
       const [coverErr, setCoverErr] = useState("")
       const [localPack, setLocalPack] = useState(null)
       const [previewBusy, setPreviewBusy] = useState("")
@@ -2734,13 +2740,75 @@ window.__ModuleLoader__.load({
             reader.onerror = () => reject(new Error("读不了这张图"))
             reader.readAsDataURL(picked)
           })
-          setCover(url)
+          setCoverSrc(url)
+          setCoverZoom(1)
+          setCoverOffset({ x: 0, y: 0 })
+          setCover("")
         } catch (e) {
           setCoverErr((e && e.message) || String(e))
         }
       }
 
       // 预览：把这份本地包临时当成社区里的一条，走同一条下载 → 安装路径（不联网、不开 PR）
+      // —— 封面裁切：框里拖动挑位置、滑块缩放，应用时只把框里那块导出成正方形 ——
+      const COVER_FRAME = 240
+      const coverImgStyle = () => ({
+        position: "absolute",
+        left: "50%",
+        top: "50%",
+        transform: "translate(-50%, -50%) translate(" + coverOffset.x + "px, " + coverOffset.y + "px) scale(" + coverZoom + ")",
+        transformOrigin: "center center",
+        maxWidth: "none",
+        width: "100%",
+        height: "100%",
+        objectFit: "cover",
+        pointerEvents: "none",
+        userSelect: "none",
+      })
+      const resetCover = () => { setCoverZoom(1); setCoverOffset({ x: 0, y: 0 }) }
+      const coverDown = (event) => {
+        coverDrag.current = { x: event.clientX, y: event.clientY, ox: coverOffset.x, oy: coverOffset.y }
+        if (event.currentTarget && event.currentTarget.setPointerCapture) { try { event.currentTarget.setPointerCapture(event.pointerId) } catch (e) { } }
+      }
+      const coverMove = (event) => {
+        const drag = coverDrag.current
+        if (!drag) return
+        setCoverOffset({ x: drag.ox + (event.clientX - drag.x), y: drag.oy + (event.clientY - drag.y) })
+      }
+      const coverUp = () => { coverDrag.current = null }
+      const applyCover = () => {
+        setCoverErr("")
+        if (!coverSrc) { setCoverErr("先选一张图"); return }
+        const image = new window.Image()
+        image.onload = () => {
+          try {
+            const size = coverSize
+            const canvas = window.document.createElement("canvas")
+            canvas.width = size
+            canvas.height = size
+            const ctx = canvas.getContext("2d")
+            if (!ctx) throw new Error("浏览器不支持 canvas")
+            const frame = COVER_FRAME
+            const scale = Math.max(size / image.naturalWidth, size / image.naturalHeight) * coverZoom
+            const width = image.naturalWidth * scale
+            const height = image.naturalHeight * scale
+            const left = size / 2 - width / 2 + (coverOffset.x / frame) * size
+            const top = size / 2 - height / 2 + (coverOffset.y / frame) * size
+            ctx.fillStyle = "#000"
+            ctx.fillRect(0, 0, size, size)
+            ctx.drawImage(image, left, top, width, height)
+            const url = canvas.toDataURL("image/png")
+            const bytes = Math.round((url.length - "data:image/png;base64,".length) * 3 / 4)
+            if (bytes > 300 * 1024) { setCoverErr("裁出来的图 " + Math.round(bytes / 1024) + " KB，超过 300 KB；换小一点的规格或缩小一点再试"); return }
+            setCover(url)
+          } catch (e) {
+            setCoverErr((e && e.message) || String(e))
+          }
+        }
+        image.onerror = () => setCoverErr("这张图读不出来")
+        image.src = coverSrc
+      }
+
       const previewLocal = async () => {
         if (!fileBase64 && !filePath) { setError("先选一个 .dshpack"); return }
         setPreviewBusy("preview"); setError(""); setMsg(""); setLocalPack(null)
@@ -2930,15 +2998,44 @@ window.__ModuleLoader__.load({
                   : h("div", { style: hint }, "没改任何一项：按包里的清单原样提交。")))
           : null,
 
-        stepCard(5, "封面图（可选）",
-          h(Tag, null, cover ? "已选 1 张" : "没有封面"),
+        stepCard(5, "封面图（可选）", h(Tag, null, cover ? "已裁好 " + coverSize + "×" + coverSize : (coverSrc ? "待裁切" : "没有封面")),
           h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
-            h("div", { style: hint }, "PNG / JPG，300 KB 以内，建议 512×512；会显示在社区列表与详情里。"),
+            h("div", { style: hint }, "PNG / JPG。先选图，再在框里拖动、缩放挑出要上传的部分；上传时只传框里这一块（输出 " + coverSize + "×" + coverSize + "，PNG，300 KB 以内）。它会出现在社区列表与详情里。"),
             h("div", { style: row },
               h("input", { ref: coverRef, type: "file", accept: "image/png,image/jpeg", style: { display: "none" }, onChange: (e) => { const f = e.target.files && e.target.files[0]; if (coverRef.current) coverRef.current.value = ""; pickCover(f) } }),
-              h("button", { type: "button", style: btn, onClick: () => { if (coverRef.current) coverRef.current.click() } }, cover ? "换一张" : "选择图片…"),
-              cover ? h("img", { src: cover, alt: "", style: { height: "48px", width: "48px", objectFit: "cover", borderRadius: "6px", border: "0.5px solid var(--dsw-alias-border-l2)" } }) : null,
-              cover ? h("button", { type: "button", style: btn, onClick: () => setCover("") }, "去掉") : null),
+              h("button", { type: "button", style: btn, onClick: () => { if (coverRef.current) coverRef.current.click() } }, coverSrc ? "换一张" : "选择图片…"),
+              h("span", { style: hint }, "规格"),
+              h("select", { style: { ...input, maxWidth: "120px" }, value: String(coverSize), onChange: (e) => setCoverSize(Number(e.target.value)) },
+                [256, 512].map((size) => h("option", { key: "cs-" + size, value: String(size) }, size + "×" + size))),
+              cover ? h("button", { type: "button", style: btn, onClick: () => { setCover(""); setCoverSrc("") } }, "去掉") : null),
+            coverSrc
+              ? h("div", { style: { display: "flex", gap: "12px", alignItems: "flex-start", flexWrap: "wrap" } },
+                  h("div", {
+                    ref: coverFrameRef,
+                    onPointerDown: coverDown,
+                    onPointerMove: coverMove,
+                    onPointerUp: coverUp,
+                    onPointerCancel: coverUp,
+                    style: { position: "relative", width: COVER_FRAME + "px", height: COVER_FRAME + "px", overflow: "hidden", borderRadius: "10px", border: "1px solid #4C7DF0", background: "#000", cursor: "grab", touchAction: "none", flex: "0 0 auto" },
+                  },
+                    h("img", {
+                      src: coverSrc,
+                      alt: "",
+                      draggable: false,
+                      style: coverImgStyle(),
+                    }),
+                    h("div", { style: { position: "absolute", inset: 0, border: "2px dashed rgba(255,255,255,0.55)", borderRadius: "10px", pointerEvents: "none" } })),
+                  h("div", { style: { display: "flex", flexDirection: "column", gap: "6px", minWidth: "180px" } },
+                    h("div", { style: hint }, "拖动图片挑位置；下面的滑块放大 / 缩小。"),
+                    h("input", { type: "range", min: "1", max: "3", step: "0.01", value: String(coverZoom), onChange: (e) => setCoverZoom(Number(e.target.value)) }),
+                    h("div", { style: row },
+                      h("button", { type: "button", style: btnPrimary, onClick: applyCover }, "应用这块"),
+                      h("button", { type: "button", style: btn, onClick: resetCover }, "复位")),
+                    h("div", { style: hint }, "预览：" + (cover ? "已按上面框里那块生成 " + coverSize + "×" + coverSize + " 的图" : "还没应用"))))
+              : null,
+            cover ? h("div", { style: row },
+              h("img", { src: cover, alt: "", style: { height: "52px", width: "52px", objectFit: "cover", borderRadius: "6px", border: "0.5px solid var(--dsw-alias-border-l2)" } }),
+              h("span", { style: hint }, "上传的就是这一张（列表 42×42、详情 88×88 都按它缩）")) : null,
             coverErr ? h("div", { style: { ...hint, color: "#ff6b6b" } }, coverErr) : null,
             h("div", { style: { ...hint, color: "#ff6b6b" } }, "严禁上传与整合包无关、侵权或违规的图片：目录是公开的，图片会随条目一起公开显示。"))),
 
@@ -3145,6 +3242,7 @@ window.__ModuleLoader__.load({
       const coverUrl = (pack) => {
         const rel = pack && typeof pack.cover === "string" ? pack.cover.trim() : ""
         if (!rel) return ""
+        if (rel.startsWith("data:image/")) return rel
         const repo = (pack && pack.repo) || ((props.status || {}).modpackMarket || {}).repo || "Vesna-Strivozha-cn/dsh-modpack-catalog"
         return "https://cdn.jsdelivr.net/gh/" + repo + "@main/" + rel.split("/").map(encodeURIComponent).join("/")
       }
@@ -3205,7 +3303,7 @@ window.__ModuleLoader__.load({
           onClick: () => { setDetail(pack); setView("detail"); setError(""); setMsg("") },
           style: { display: "flex", gap: "10px", padding: "10px 12px", borderTop: "0.5px solid var(--dsw-alias-border-l2)", cursor: "pointer", alignItems: "flex-start" },
         },
-          h("div", {
+          coverImg(pack, 42) || h("div", {
             style: {
               width: "42px", height: "42px", flexShrink: 0, borderRadius: "8px",
               background: tint, color: "#fff", fontSize: "13px", fontWeight: 600,
@@ -3218,7 +3316,7 @@ window.__ModuleLoader__.load({
               h(Tag, null, catLabel(pack.category || "其它")),
               tierTag(pack),
               h(Tag, { title: pack.customization === "custom" ? "这份包带着作者本地的配置或改动" : "只记版本，没有任何本地改动" }, pack.customization === "custom" ? "有自定义" : "无修改"),
-              h(Tag, null, "v" + pack.version),
+              pack.version ? h(Tag, null, "v" + pack.version) : null,
               pack.preview ? h(Tag, { color: "#f59e0b", title: "只在这台机器上模拟，没有上传" }, "测试预览") : null,
               ),
             h("span", { style: { ...hint, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", lineHeight: "18px" } }, descOf(pack)),
@@ -3269,7 +3367,7 @@ window.__ModuleLoader__.load({
             tierTag(pack),
             h(Tag, { title: pack.customization === "custom" ? "这份包带着作者本地的配置或改动" : "只记版本，没有任何本地改动" }, pack.customization === "custom" ? "有自定义" : "无修改"),
             pack.preview ? h(Tag, { color: "#f59e0b", title: "只在这台机器上模拟，没有上传" }, "测试预览") : null,
-            h("span", { style: hint }, "v" + pack.version + " · 作者 " + (pack.author || "?") + " · " + sizeText(pack.size) + " · " + plugins.length + " 个插件")),
+            h("span", { style: hint }, (pack.version ? "v" + pack.version + " · " : "") + "作者 " + (pack.author || "?") + " · " + sizeText(pack.size) + " · " + plugins.length + " 个插件")),
           coverImg(pack, 88) || null,
           h("div", { style: { ...hint, lineHeight: "20px" } },
             pack.downloads === null || pack.downloads === undefined

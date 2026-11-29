@@ -557,7 +557,7 @@ export default {
           format: manifest.format,
           fields: {
             name: String(manifest.name || ''),
-            author: String(manifest.author || ''),
+            author: String(body.author || manifest.author || ''),
             description: String(manifest.description || ''),
             homepage: String(manifest.homepage || ''),
           },
@@ -705,7 +705,8 @@ export default {
         }
       }
     // 封面图：只认 png/jpeg 的 data URL，大小限住，别让一张图把 PR 撑成几十 MB
-    const COVER_MAX_BYTES = 300 * 1024
+    const COVER_DATA_RE = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/u
+const COVER_MAX_BYTES = 300 * 1024
     const parseCover = (value) => {
       const text = String(value || '')
       const match = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/u.exec(text)
@@ -854,6 +855,7 @@ export default {
             pluginCount: count,
             tier: count >= 13 ? 'huge' : count >= 9 ? 'large' : count >= 4 ? 'medium' : 'small',
             plugins: (manifest.plugins || []).map((p) => ({ name: p.name, version: p.version || '', latest: p.latest === true })),
+            cover: COVER_DATA_RE.test(String(body.cover || '')) ? String(body.cover) : '',
             file: PREVIEW_ID + '.dshpack',
             sha256,
             size: bytes.length,
