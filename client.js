@@ -2659,9 +2659,6 @@ window.__ModuleLoader__.load({
     }
 
     // ===== [区块] 页签三：社区资源：整合包浏览（列表 / 详情 / 上传规则） =====
-    // 同一个包只看一次：包很小（轻量包几十 KB），但不必每次进详情都下载
-    const packPeekCache = new Map()
-
     function ModpackBrowser(props) {
       const packSnap = readMarketUi().pack || {}
       const [view, setView] = useState(packSnap.view === "detail" || packSnap.view === "rules" || packSnap.view === "upload" ? packSnap.view : "list")
@@ -2679,14 +2676,17 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState("")
       const [msg, setMsg] = useState("")
       const [detail, setDetail] = useState(packSnap.detail || null)
+      // 本机情况一律按「目录里的插件清单 × 本机已装」算：不下载包、不额外请求
+      const packPlugins = (detail && Array.isArray(detail.plugins)) ? detail.plugins : []
+      const installedNames = new Set((((props.status || {}).installed) || []).map((item) => item.name))
+      const packMissing = packPlugins.filter((item) => !installedNames.has(item.name))
+      const packInstalledCount = packPlugins.length - packMissing.length
+
       const [descOpen, setDescOpen] = useState(packSnap.descOpen !== false)
       const [descTick, setDescTick] = useState(0)
       const [downloading, setDownloading] = useState(false)
       const [reloadKey, setReloadKey] = useState(0)
       const [searchTick, setSearchTick] = useState(0)
-      const [peek, setPeek] = useState(null)
-      const [peekBusy, setPeekBusy] = useState(false)
-      const [peekError, setPeekError] = useState("")
       const mounted = useRef(true)
       useEffect(() => () => { mounted.current = false }, [])
       // 退出程序前一直留着：搜索框文字、分类、排序、页码、读到的列表、打开着的详情/规则页
@@ -2694,31 +2694,6 @@ window.__ModuleLoader__.load({
         saveMarketUi("pack", { view, summary, items, total, page, hasMore, query, category, sort, detail, dataReady: true })
       }, [view, summary, items, total, page, hasMore, query, category, sort, detail])
 
-      // 打开详情时看一眼这个包：本机缺哪些插件、里面有没有带特殊配置
-      useEffect(() => {
-        if (view !== "detail" || !detail || !detail.id) return undefined
-        if (packPeekCache.has(detail.id)) {
-          setPeek(packPeekCache.get(detail.id))
-          setPeekError("")
-          return undefined
-        }
-        let alive = true
-        setPeekBusy(true)
-        setPeekError("")
-        api("/market/peek", { id: detail.id })
-          .then((data) => {
-            if (!alive) return
-            if (data && data.ok === true) {
-              packPeekCache.set(detail.id, data)
-              setPeek(data)
-            } else {
-              setPeekError(String((data && data.error) || "读不了这个包"))
-            }
-          })
-          .catch((e) => { if (alive) setPeekError((e && e.message) || String(e)) })
-          .finally(() => { if (alive) setPeekBusy(false) })
-        return () => { alive = false }
-      }, [view, detail && detail.id])
 
       // 打开详情时补齐插件介绍：包里写了就用包里的，没写就问插件市场的目录
       useEffect(() => {
@@ -2958,29 +2933,19 @@ window.__ModuleLoader__.load({
           h("div", { style: { border: "1px solid var(--dsw-alias-border-l2)", borderRadius: "10px", padding: "12px", display: "flex", flexDirection: "column", gap: "6px" } },
             h("div", { style: row },
               h("span", { style: strong }, "本机情况"),
-              peekBusy ? h("span", { style: hint }, "正在看一眼这个包…") : null,
-              peek && peek.summary
-                ? h(Tag, { title: "只数包里清单列的顶层插件；壁纸引擎那类组件不算" }, "已装 " + peek.summary.installedCount + " / " + peek.summary.total)
-                : null,
-              peek && peek.summary && peek.summary.missing && peek.summary.missing.length
-                ? h(Tag, { title: "这些插件在你本机还没装" }, "缺 " + peek.summary.missing.length + " 个")
-                : peek && peek.summary ? h("span", { style: { ...hint, color: "#2bb673" } }, "都装了") : null),
-            peekError
-              ? h("div", { style: { ...hint, color: "#ff6b6b" } }, "读不了这个包（" + peekError + "）：仍可以直接下载安装，安装前会再完整检查一遍。")
-              : null,
-            peek && peek.summary
-              ? h("div", { style: { display: "flex", flexDirection: "column", gap: "4px", fontSize: "12.5px", lineHeight: "19px" } },
-                peek.summary.missing && peek.summary.missing.length
-                  ? h("div", null, "本机还没装：" + peek.summary.missing.map((item) => item.name + (item.latest !== false ? "（装的时候取市场最新）" : (item.version ? "@" + item.version : ""))).join("、"))
-                  : h("div", { style: { color: "#2bb673" } }, "包里的插件本机都有，装的时候会先跳过已装的那些。"),
-                peek.summary.hasSpecialConfig
-                  ? h("div", null, "包里带了特殊配置：" + (peek.summary.configPlugins || []).map((item) => item.name + "（" + item.keys + " 个键）").join("、") + "；安装时可以选择「包内配置」或「保持本机」。")
-                  : h("div", { style: hint }, "包里没有单独的配置改动：插件都用各自的默认配置。"),
-                peek.summary.hasData ? h("div", { style: hint }, "还带着数据快照（安装时默认不覆盖你已有的文件，会问你要不要写回）。") : null,
-                peek.summary.redactedTotal ? h("div", { style: hint }, "其中 " + peek.summary.redactedTotal + " 处疑似凭据已被替换成 ${REDACTED}，装完要自己重填。") : null,
-                peek.summary.groups && peek.summary.groups.length ? h("div", { style: hint }, "带了分组：" + peek.summary.groups.join("、") + "（本机装了插件市场就并进同名组）") : null)
-              : null,
-            h("div", { style: hint }, "这一块只在你点开详情时看一眼包里的清单；不进安装流程、不改本机任何东西。")),
+              h(Tag, { title: "只数包里清单列的顶层插件；壁纸引擎那类组件不算" }, "已装 " + packInstalledCount + " / " + packPlugins.length),
+              packMissing.length
+                ? h(Tag, { title: "这些插件在你本机还没装" }, "缺 " + packMissing.length + " 个")
+                : h("span", { style: { ...hint, color: "#2bb673" } }, "都装了")),
+            packMissing.length
+              ? h("div", { style: { fontSize: "12.5px", lineHeight: "19px" } }, "本机还没装：" + packMissing.map((item) => item.name + (item.latest !== false ? "（装的时候取市场最新）" : (item.version ? "@" + item.version : ""))).join("、"))
+              : h("div", { style: { ...hint, color: "#2bb673" } }, "包里的插件本机都有，装的时候会先跳过已装的那些。"),
+            detail.hasSpecialConfig
+              ? h("div", { style: { fontSize: "12.5px", lineHeight: "19px" } }, "包里带了特殊配置：" + (detail.configPlugins || []).map((item) => item.name + "（" + item.keys + " 个键）").join("、") + "；安装时可以选择「包内配置」或「保持本机」。")
+              : h("div", { style: hint }, "包里没有单独的配置改动：插件都用各自的默认配置。"),
+            detail.hasData ? h("div", { style: hint }, "还带着数据快照（安装时默认不覆盖你已有的文件，会问你要不要写回）。") : null,
+            detail.redactedTotal ? h("div", { style: hint }, "其中 " + detail.redactedTotal + " 处疑似凭据已被替换成 ${REDACTED}，装完要自己重填。") : null,
+            detail.groups && detail.groups.length ? h("div", { style: hint }, "带了分组：" + detail.groups.join("、") + "（本机装了插件市场就并进同名组）") : null),
           h("div", { style: { border: "1px solid var(--dsw-alias-border-l2)", borderRadius: "10px", padding: "12px", display: "flex", flexDirection: "column", gap: "6px" } },
             h("div", { style: { ...row, justifyContent: "space-between" } },
               h("span", { style: strong }, "包含的插件（这些插件会干什么）"),

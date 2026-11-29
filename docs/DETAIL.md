@@ -94,9 +94,9 @@ dsh plugin --profile desktop add github:Vesna-Strivozha-cn/dsh-modpack-kit
 
 
 插件这一层可以直接装：`POST /dsh-modpack-kit/api/plugin/install`（body `{ name, version }`）——带版本时拼成 `名字@版本` 交给宿主 `pluginManager.installBundle`（拿不到服务就退回官方命令行），返回 `application` 与 `restartRequired`；界面每行右侧一个「安装 / 更新到 x.y.z / 重新安装」按钮，装完重拉一页让已装标记跟上。
-### 详情里的「本机情况」（`/market/peek`）
+### 详情里的「本机情况」
 
-列表不判断装没装。点开某个整合包时，前端会 `POST /market/peek { id }`：服务端把包取下来（校验 `sha256`）、读一遍清单，然后只回答四件事——本机缺哪些插件（`summary.missing`，每项带 `latest` 标记）、包里有没有单独带配置（`summary.hasSpecialConfig` / `configPlugins`）、有没有带数据快照（`hasData`）、换成了几处 `${REDACTED}`（`redactedTotal`）。它**不跑安装前扫描、不进安装流程、不改本机任何东西**（`scanBeforeInstall: false`，包只在内存里看一眼）。同一个包只看一次，结果缓存在前端（`packPeekCache`）。
+列表不判断装没装。点开某个整合包时，前端直接拿**目录条目**里的 `plugins` 跟 `status.installed` 对一遍，算出「已装 X / Y、缺哪几个」，再把目录里已经算好的 `hasSpecialConfig` / `configPlugins` / `hasData` / `redactedTotal` / `groups` 一起显示。**不下载包、不发额外请求、不改本机**——这些字段由目录仓库的 `scripts/build.mjs` 在构建时从包内 `dsh-modpack.json` 里算好写进 `packs.json`。
 
 ## 与插件市场的兼容
 
