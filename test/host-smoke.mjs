@@ -754,6 +754,29 @@ await step('社区资源的「插件」这一层：装/更新走同一来源，�
   assert.equal(ok.data.restartRequired, true, 'restart-required 要传给界面')
 })
 
+await step('一键上传：没配凭据时如实说没有，非法 token 与未配置提交都被挡', async () => {
+  const status = await call('/dsh-modpack-kit/api/upload/status')
+  assert.equal(status.code, 200)
+  assert.equal(status.data.ok, true)
+  assert.equal(status.data.configured, false, '没配过就是 false')
+  assert.equal(status.data.repo, 'Vesna-Strivozha-cn/dsh-modpack-catalog', '默认提到自建目录仓库')
+
+  const bad = await call('/dsh-modpack-kit/api/upload/token', { method: 'POST', body: { token: 'short' } })
+  assert.equal(bad.code, 400, '形状不对的 token 直接拒绝')
+  assert.ok(/不像 GitHub token/u.test(String(bad.data.error || '')), '形状不对要说清是 token 的问题')
+
+  const clear = await call('/dsh-modpack-kit/api/upload/token', { method: 'POST', body: { token: '' } })
+  assert.equal(clear.code, 200, '传空字符串等于清除')
+  assert.equal(clear.data.configured, false)
+
+  const submit = await call('/dsh-modpack-kit/api/upload/submit', {
+    method: 'POST',
+    body: { fileName: 'demo-lite.dshpack', base64: 'AAAA', category: '实用功能' },
+  })
+  assert.equal(submit.code, 400, '没配凭据就不让提交')
+  assert.ok(/GitHub|凭据|token/u.test(String(submit.data.error || '')), '没配凭据时要说清原因')
+})
+
 console.log(report.join('\n'))
 if (process.exitCode) console.log('host smoke: 有失败项')
 else console.log('host smoke: 全部通过（' + report.length + ' 项）')

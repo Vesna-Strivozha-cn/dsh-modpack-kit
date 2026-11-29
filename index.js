@@ -21,6 +21,7 @@ import { classifyPlugin } from './lib/classify.mjs'
 import { groupFindings } from './lib/scan.mjs'
 import { catalogSummary, searchCatalog, syncCatalog, categoryMapFor, lookupPlugins } from './lib/market-catalog.mjs'
 import { marketSummary, searchMarket, syncMarket, findMarketPack, fetchMarketPack } from './lib/modpack-catalog.mjs'
+import { whoAmI, openPackPullRequest, entryFileName, packFileName } from './lib/github.mjs'
 import { parseYaml } from './lib/yamlish.mjs'
 import { readPatch } from './lib/profile.mjs'
 import { buildReadme } from './lib/manifest.mjs'
@@ -455,6 +456,148 @@ export default {
         json(res, 200, { ok: result.ok, error: result.error || '', summary: marketSummary(config), ...(first || { items: [], total: 0, hasMore: false }) })
       } catch (e) {
         json(res, 200, { ok: false, error: String((e && e.message) || e) })
+      }
+    })
+
+    route('/dsh-modpack-kit/api/upload/status', async (req, res) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        json(res, 405, { ok: false, error: '只接受 GET' })
+        return
+      }
+      const token = readUploadToken()
+      if (!token) {
+        json(res, 200, { ok: true, configured: false, repo: UPLOAD_REPO, maxBytes: UPLOAD_MAX_BYTES })
+        return
+      }
+      try {
+        if (!uploadWho) uploadWho = await whoAmI(token)
+        json(res, 200, { ok: true, configured: true, login: uploadWho.login, repo: UPLOAD_REPO, maxBytes: UPLOAD_MAX_BYTES })
+      } catch (error) {
+        json(res, 200, { ok: true, configured: true, login: '', repo: UPLOAD_REPO, maxBytes: UPLOAD_MAX_BYTES, error: String((error && error.message) || error) })
+      }
+    })
+
+    // 保存 / 清除 GitHub 凭据：只写本机 ~/.dsh/dsh-modpack/upload-token.json（0600），不进 settings
+    route('/dsh-modpack-kit/api/upload/token', async (req, res) => {
+      if (!needPost(req, res)) return
+      const body = (await readJsonBody(req)) || {}
+      const token = String(body.token || '').trim()
+      if (!token) {
+        writeUploadToken('')
+        json(res, 200, { ok: true, configured: false })
+        return
+      }
+      if (!/^[A-Za-z0-9_]{20,}$/u.test(token)) {
+        json(res, 400, { ok: false, error: '看起来不像 GitHub token（应是 ghp_ 或 github_pat_ 开头的一长串）' })
+        return
+      }
+      try {
+        const user = await whoAmI(token)
+        writeUploadToken(token)
+        uploadWho = user
+        appendLog('upload token saved for ' + user.login)
+        json(res, 200, { ok: true, configured: true, login: user.login })
+      } catch (error) {
+        json(res, 400, { ok: false, error: '这个 token 用不了：' + String((error && error.message) || error) })
+      }
+    })
+
+    // 一键上传：收包 → 校验（只收轻量/混合）→ fork/分支 → 放包与条目 → 开 PR
+    route('/dsh-modpack-kit/api/upload/submit', async (req, res) => {
+      if (!needPost(req, res)) return
+      const body = (await readJsonBody(req, {}, 48 * 1024 * 1024)) || {}
+      const token = readUploadToken()
+      if (!token) {
+        json(res, 400, { ok: false, error: '还没有 GitHub 凭据：先在上传页填一次 token（只存在本机，不会被抄进整合包）' })
+        return
+      }
+      const fileName = String(body.fileName || '').trim()
+      const base64 = String(body.base64 || '').replace(/^data:[^,]+,/u, '')
+      const category = String(body.category || '').trim()
+      const homepage = String(body.homepage || '').trim()
+      if (!fileName || !base64) {
+        json(res, 400, { ok: false, error: '缺 fileName 或 base64' })
+        return
+      }
+      if (!category) {
+        json(res, 400, { ok: false, error: '选一个类型（工作办公 / 性能优化 / 界面美化 / 实用功能 / 开发调试 / 娱乐休闲 / 学习资料 / 其它 / 水槽）' })
+        return
+      }
+      const bytes = Buffer.from(base64, 'base64')
+      if (!bytes.length) {
+        json(res, 400, { ok: false, error: '包是空的' })
+        return
+      }
+      if (bytes.length > UPLOAD_MAX_BYTES) {
+        json(res, 400, { ok: false, error: '包超过 32 MB：目录不收这么大的，完整包请放发布页' })
+        return
+      }
+      let inspected
+      try {
+        inspected = await inspectPackBuffer(bytes, config)
+      } catch (error) {
+        json(res, 400, { ok: false, error: '读不了这个包：' + String((error && error.message) || error) })
+        return
+      }
+      const manifest = inspected.manifest || {}
+      const strategy = String(manifest.format || 'lite')
+      if (strategy !== 'lite' && strategy !== 'hybrid') {
+        json(res, 400, { ok: false, error: '目录只收轻量包与混合包；这个是完整包（' + strategy + '）' })
+        return
+      }
+      const slug = String(fileName).replace(/\.dshpack$/iu, '').toLowerCase().replace(/[^a-z0-9-]+/gu, '-').replace(/^-+|-+$/gu, '')
+      const id = slug.length >= 3 && slug.length <= 40 ? slug : ('pack-' + Date.now().toString(36))
+      if (!/^[a-z0-9][a-z0-9-]{2,40}$/u.test(id)) {
+        json(res, 400, { ok: false, error: '文件名转不出合法的 id（要 3~40 位小写字母数字短横线），把包名改成英文再试' })
+        return
+      }
+      const file = packFileName(id, strategy)
+      const sha = inspected.integrity && inspected.integrity.sha256
+        ? inspected.integrity.sha256
+        : createHash('sha256').update(bytes).digest('hex')
+      const today = new Date().toISOString().slice(0, 10)
+      const entry = {
+        id,
+        category,
+        customization: strategy === 'lite' ? 'none' : 'custom',
+        file,
+        sha256: sha,
+        size: bytes.length,
+        createdAt: today,
+        updatedAt: today,
+        homepage,
+        repo: UPLOAD_REPO,
+      }
+      const steps = []
+      try {
+        const user = await whoAmI(token)
+        steps.push('登录为 ' + user.login)
+        const pr = await openPackPullRequest({
+          token,
+          catalog: UPLOAD_REPO,
+          login: user.login,
+          branch: 'add-pack-' + id + '-' + Date.now().toString(36).slice(-4),
+          packPath: 'packs/' + file,
+          packBase64: base64,
+          entryPath: entryFileName(id),
+          entryText: JSON.stringify(entry, null, 2) + '\n',
+          title: 'catalog: add ' + (manifest.name || id),
+          body: [
+            '新增整合包：**' + (manifest.name || id) + '**',
+            '',
+            '- 类型：' + category,
+            '- 格式：' + strategy + '（' + (entry.customization === 'custom' ? '有自定义' : '无修改') + '）',
+            '- 插件：' + ((manifest.plugins || []).length) + ' 个',
+            '- sha256：' + sha,
+            '',
+            '由 dsh-modpack-kit 的上传页自动生成。',
+          ].join('\n'),
+          onStep: (text) => steps.push(text),
+        })
+        appendLog('upload ' + id + ' -> PR #' + pr.number)
+        json(res, 200, { ok: true, pr, entry, steps })
+      } catch (error) {
+        json(res, 500, { ok: false, error: String((error && error.message) || error), steps })
       }
     })
 
@@ -1395,6 +1538,35 @@ export default {
         })
         .finally(() => { catalogJob = null })
       return catalogJob
+    }
+
+    // ---- 一键上传：GitHub 凭据只存本机，不进 settings，也不会被抽进整合包 ----
+    const UPLOAD_REPO = 'Vesna-Strivozha-cn/dsh-modpack-catalog'
+    const UPLOAD_MAX_BYTES = 32 * 1024 * 1024
+    let uploadWho = null
+
+    function uploadTokenFile() {
+      return path.join(pathsFor(config).home, 'dsh-modpack', 'upload-token.json')
+    }
+
+    function readUploadToken() {
+      try {
+        const raw = JSON.parse(fs.readFileSync(uploadTokenFile(), 'utf8'))
+        return String((raw && raw.token) || '')
+      } catch {
+        return ''
+      }
+    }
+
+    function writeUploadToken(token) {
+      const file = uploadTokenFile()
+      uploadWho = null
+      if (!token) {
+        try { fs.rmSync(file, { force: true }) } catch {}
+        return
+      }
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, JSON.stringify({ token, savedAt: new Date().toISOString() }, null, 2) + '\n', { mode: 0o600, encoding: 'utf8' })
     }
 
     // 社区资源也照这个套路：启动补一次、过期在后台补、十分钟内失败不重敲

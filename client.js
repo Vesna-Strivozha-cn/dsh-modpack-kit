@@ -2491,10 +2491,147 @@ window.__ModuleLoader__.load({
         h("div", { style: hint }, "装与更新就在这里做：来源跟插件市场一致（npm 上的 名字@版本），装完市场认成市场版；卸载仍去插件市场里做。"))
     }
 
+    // ===== [区块] 社区资源：一键上传（别人也能用，不需要 LLM token） =====
+    const UPLOAD_CATEGORIES = ["工作办公", "性能优化", "界面美化", "实用功能", "开发调试", "娱乐休闲", "学习资料", "其它", "水槽"]
+
+    function bytesToBase64(buffer) {
+      const bytes = new Uint8Array(buffer)
+      let binary = ""
+      const chunk = 0x8000
+      for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk))
+      }
+      return window.btoa(binary)
+    }
+
+    function UploadPanel(props) {
+      const [status, setStatus] = useState(null)
+      const [token, setToken] = useState("")
+      const [busy, setBusy] = useState("")
+      const [steps, setSteps] = useState([])
+      const [error, setError] = useState("")
+      const [done, setDone] = useState(null)
+      const [file, setFile] = useState(null)
+      const [category, setCategory] = useState("实用功能")
+      const [homepage, setHomepage] = useState("")
+      const [msg, setMsg] = useState("")
+      const fileRef = useRef(null)
+
+      const load = async () => {
+        try {
+          const data = await api("/upload/status")
+          setStatus(data)
+        } catch (e) {
+          setError((e && e.message) || String(e))
+        }
+      }
+      useEffect(() => { load() }, [])
+
+      const saveToken = async () => {
+        setBusy("token"); setError(""); setMsg("")
+        try {
+          const data = await api("/upload/token", { token: token.trim() })
+          if (!data || data.ok !== true) throw new Error((data && data.error) || "没存上")
+          setToken("")
+          setMsg(data.configured ? "已保存：登录为 " + data.login + "（只存在本机，不会被抄进整合包）" : "已清除本机的 GitHub 凭据")
+          await load()
+        } catch (e) {
+          setError((e && e.message) || String(e))
+        } finally { setBusy("") }
+      }
+
+      const pick = (picked) => {
+        if (!picked) return
+        if (!/\.dshpack$/iu.test(picked.name || "")) { setError("只认 .dshpack 整合包"); return }
+        setFile(picked)
+        setDone(null)
+        setError("")
+        setSteps([])
+      }
+
+      const submit = async () => {
+        if (!file) { setError("先选一个包"); return }
+        if (!category) { setError("选一个类型"); return }
+        setBusy("submit"); setError(""); setDone(null); setSteps(["正在读取文件…"])
+        try {
+          const buffer = await file.arrayBuffer()
+          const base64 = bytesToBase64(buffer)
+          setSteps(["已读入 " + Math.round(buffer.byteLength / 1024) + " KB，正在提交…"])
+          const data = await api("/upload/submit", {
+            fileName: file.name,
+            base64,
+            category,
+            homepage: homepage.trim(),
+          }, 120000)
+          if (Array.isArray(data && data.steps)) setSteps(data.steps)
+          if (!data || data.ok !== true) throw new Error((data && data.error) || "没提交成功")
+          setDone(data)
+        } catch (e) {
+          setError((e && e.message) || String(e))
+        } finally { setBusy("") }
+      }
+
+      const configured = Boolean(status && status.configured)
+      const repo = (status && status.repo) || "Vesna-Strivozha-cn/dsh-modpack-catalog"
+
+      return h("div", { style: { display: "flex", flexDirection: "column", gap: "10px" } },
+        h("div", { style: row },
+          h("button", { type: "button", style: chipBtn, onClick: props.onBack }, "← 返回"),
+          h("span", { style: { ...strong, fontSize: "14px" } }, "上传我的整合包"),
+          h(Tag, null, "一键提 PR")),
+        h("div", { style: hint }, "打包好一份轻量包或混合包，在这里选它：插件会算好 sha256、写进条目，然后用你自己的 GitHub 账号 fork 目录仓库、开一个 PR。全程不发任何东西给模型，不消耗 token；凭据只存在本机 " + "~/.dsh/dsh-modpack/upload-token.json" + "，不会被抄进整合包。"),
+        h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "8px" } },
+          h("div", { style: { ...strong, fontSize: "13px" } }, "第一步：GitHub 凭据"),
+          h("div", { style: hint }, configured ? ("已配置" + (status && status.login ? "：登录为 " + status.login : "") + " · 目录 " + repo) : "还没有配置：填一个 classic token（勾 repo 就够）或者 fine-grained（contents + pull requests 读写）"),
+          h("div", { style: row },
+            h("input", {
+              type: "password",
+              style: { ...input, flex: "1 1 320px" },
+              placeholder: configured ? "要换一个就粘贴新的 token" : "ghp_… 或 github_pat_…",
+              value: token,
+              onChange: (e) => setToken(e.target.value),
+            }),
+            h("button", { type: "button", style: btnPrimary, disabled: busy !== "" || !token.trim(), onClick: saveToken }, busy === "token" ? "保存中…" : "保存"),
+            configured ? h("button", { type: "button", style: btn, disabled: busy !== "", onClick: () => { setToken(""); saveToken() } }, "清除") : null)),
+        h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "8px" } },
+          h("div", { style: { ...strong, fontSize: "13px" } }, "第二步：选包、选类型"),
+          h("div", { style: row },
+            h("input", {
+              type: "file",
+              accept: ".dshpack",
+              ref: fileRef,
+              style: { display: "none" },
+              onChange: (e) => {
+                const picked = e && e.target && e.target.files ? e.target.files[0] : null
+                pick(picked)
+                if (e && e.target) e.target.value = ""
+              },
+            }),
+            h("button", { type: "button", style: btn, onClick: () => { if (fileRef.current) fileRef.current.click() } }, file ? "换一个包…" : "选择 .dshpack…"),
+            h("span", { style: hint }, file ? (file.name + " · " + Math.round((file.size || 0) / 1024) + " KB") : "还没选包")),
+          h("div", { style: row },
+            h("select", { style: { ...input, maxWidth: "220px" }, value: category, onChange: (e) => setCategory(e.target.value) },
+              UPLOAD_CATEGORIES.map((name) => h("option", { key: "cat-" + name, value: name }, name))),
+            h("input", { style: { ...input, flex: "1 1 240px" }, placeholder: "项目主页（可不填）", value: homepage, onChange: (e) => setHomepage(e.target.value) })),
+          h("div", { style: hint }, "只收轻量包（无修改）和混合包（有自定义）；完整包请放到发布页。名称、作者、介绍、插件清单都从包里 dsh-modpack.json 读，这里不用填。"),
+          h("div", { style: row },
+            h("button", { type: "button", style: btnPrimary, disabled: busy !== "" || !file || !configured, onClick: submit }, busy === "submit" ? "提交中…" : "提交 PR"),
+            h("span", { style: hint }, configured ? "" : "先保存凭据"))),
+        steps.length > 0 ? h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "4px" } },
+          h("div", { style: { ...strong, fontSize: "13px" } }, "进度"),
+          steps.map((line, index) => h("div", { key: "step-" + index, style: hint }, (index + 1) + ". " + line))) : null,
+        done ? h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "6px" } },
+          h("div", { style: { ...strong, fontSize: "13px", color: "#2bb673" } }, "PR 开好了"),
+          h("div", { style: hint }, "条目 id：" + done.entry.id + " · 类型：" + done.entry.category + " · 格式：" + done.entry.customization),
+          h("a", { href: done.pr.url, target: "_blank", rel: "noreferrer", style: { color: "#4C7DF0" } }, "打开 PR #" + done.pr.number)) : null,
+        msg ? h("div", { style: { ...hint, color: "#2bb673" } }, msg) : null,
+        error ? h("div", { style: { ...hint, color: "#ff6b6b" } }, error) : null)
+    }
+
     // ===== [区块] 页签三：社区资源：整合包浏览（列表 / 详情 / 上传规则） =====
     function ModpackBrowser(props) {
       const packSnap = readMarketUi().pack || {}
-      const [view, setView] = useState(packSnap.view === "detail" || packSnap.view === "rules" ? packSnap.view : "list")
+      const [view, setView] = useState(packSnap.view === "detail" || packSnap.view === "rules" || packSnap.view === "upload" ? packSnap.view : "list")
       const [summary, setSummary] = useState(packSnap.summary || null)
       const [items, setItems] = useState(Array.isArray(packSnap.items) ? packSnap.items : [])
       const [total, setTotal] = useState(Number(packSnap.total) || 0)
@@ -2712,8 +2849,13 @@ window.__ModuleLoader__.load({
           present ? h(Tag, null, total + " 个") : null,
           present ? h("span", { style: hint }, "目录来自 " + (summary.repo || "dsh-modpack-catalog") + (summary.builtAt ? " · 构建于 " + String(summary.builtAt).slice(0, 10) : "")) : null),
         h("div", { style: row },
+          h("button", { type: "button", style: chipBtn, onClick: () => { setView("upload"); setDetail(null) } }, "上传我的整合包"),
           h("button", { type: "button", style: chipBtn, onClick: () => { setView("rules"); setDetail(null) } }, "上传方式与规则"),
           h("button", { type: "button", style: chipBtn, disabled: syncing, onClick: syncNow }, syncing ? "更新中…" : "更新目录")))
+
+      if (view === "upload") {
+        return h(UploadPanel, { onBack: () => setView("list") })
+      }
 
       if (view === "rules") {
         return h("div", { style: { display: "flex", flexDirection: "column", gap: "10px" } },
