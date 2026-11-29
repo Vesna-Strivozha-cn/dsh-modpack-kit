@@ -2268,12 +2268,28 @@ test('一键上传：用自己的 GitHub 凭据开 PR，凭据不进设置、不
   assert(github.includes('export async function ensureRelease('), 'github.mjs 要能建 Release')
   assert(github.includes('export async function uploadReleaseAsset('), 'github.mjs 要能传资产')
   assert(github.includes('uploads.github.com'), '资产上传走 uploads.github.com')
-  assert(github.includes('download_count'), '读资产时要带真实下载数')
+  assert(fs.readFileSync(new URL('../lib/modpack-catalog.mjs', import.meta.url), 'utf8').includes('downloads:'), '目录里登记的下载数要读进来（Release 托管时由构建脚本写真实 download_count）')
   assert(cli.includes('放进我的 Release（真实下载量）'), '界面要给出这条途径并说明好处')
   assert(cli.includes('host === "release" ? { repo: repoInput.trim(), tag: tagInput.trim() }'), '选了 Release 才传仓库与 tag')
   const catalogLib = fs.readFileSync(new URL('../lib/modpack-catalog.mjs', import.meta.url), 'utf8')
   assert(catalogLib.includes("pack.host === 'release'"), '读目录时要认 release 托管的条目')
   assert(catalogLib.includes('releases/download/'), '没有 downloadUrl 时按约定拼 Release 下载地址')
+
+  // 上传这条链的漏洞修复（2026-11-29 整体排查）
+  // 1) 读包时必须带上 config，否则 extraScanRules / blockHighRisk 那类配置不生效
+  assert(server.includes('scanBeforeInstall: false'), '读包时把扫描挪到安装那步，先看清单')
+  assert(!/inspectPackBuffer\(bytes, config\)/u.test(server), '不能把 config 当成 options 传进去')
+  // 2) 类型清单来自目录模块，服务端不再抄第二份
+  assert(server.includes('const allowedCategories = new Set(CATEGORY_FALLBACK.map((item) => item.label))'), '类型白名单由目录常量生成，不在服务端另抄一份')
+  assert(catalogLib.includes("{ id: 'sink', label: '水槽' }"), '水槽要留一个，上传页选它时服务端也认')
+  // 3) 取消的上传任务停在 cancelled，不翻成 failed
+  assert(server.includes("if (error && error.name === 'JobCancelled') {\n          job.status = 'cancelled'") || server.includes("job.status = 'cancelled'\n          job.note = '已取消（没有开 PR）'"), '取消的任务要标成 cancelled，别翻成失败')
+  // 4) fork 里已有同名条目/包时提前给能照做的话，而不是 GitHub 的 "sha wasn't supplied"
+  assert(github.includes('const ensureFresh = async (filePath, what) =>'), '放文件前先查同名')
+  assert(github.includes("throw new Error('目录里已经有' + what"), '同名时要说清怎么办')
+  // 5) 分支建不出来不能继续（原来撞名 5 次后会拿不存在的分支去写文件）
+  assert(github.includes('let branchReady = false'), '分支创建要记成功与否')
+  assert(github.includes('分支建不出来（连续 5 次撞名）'), '分支建不出来要明确报错')
 })
 
 test('打包版本只记客户端给的那一版，不向 registry 校验；兼容建议跟打包策略走', () => {

@@ -98,6 +98,13 @@ dsh plugin --profile desktop add github:Vesna-Strivozha-cn/dsh-modpack-kit
 
 列表不判断装没装。点开某个整合包时，前端直接拿**目录条目**里的 `plugins` 跟 `status.installed` 对一遍，算出「已装 X / Y、缺哪几个」，再把目录里已经算好的 `hasSpecialConfig` / `configPlugins` / `hasData` / `redactedTotal` / `groups` 一起显示。**不下载包、不发额外请求、不改本机**——这些字段由目录仓库的 `scripts/build.mjs` 在构建时从包内 `dsh-modpack.json` 里算好写进 `packs.json`。
 
+
+### 一键上传的顺序
+
+先验包、再要凭据：类型 / 能不能读 / 体积 / 格式（只收 lite、hybrid）/ id 合法性都在本地判完，任何一条不过就直接 400，不碰 GitHub。过了以后才检查内存里有没有 token，然后建任务：登录名 → （可选）Release → fork → 分支 → 放包 → 写条目 → 开 PR，每一步都往进度窗写一句话。任务结束无论成败都清掉内存里的 token。
+
+读包用 `inspectPackBuffer(bytes, { config, force: true, scanBeforeInstall: false, extraScanRules: … })`——第二个参数是 options，配置要挂在 options.config 上，否则设置里的扫描规则在「上传前读包」这一步不生效。类型白名单来自 `lib/modpack-catalog.mjs` 的 `CATEGORY_FALLBACK`，不要在服务端再抄一份。
+
 ## 与插件市场的兼容
 
 ||装了插件市场|没装|

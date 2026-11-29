@@ -754,7 +754,7 @@ await step('社区资源的「插件」这一层：装/更新走同一来源，�
   assert.equal(ok.data.restartRequired, true, 'restart-required 要传给界面')
 })
 
-await step('一键上传：没配凭据时如实说没有，非法 token 与未配置提交都被挡', async () => {
+await step('一键上传：先验包后要凭据，参数错不消耗 GitHub 调用', async () => {
   const status = await call('/dsh-modpack-kit/api/upload/status')
   assert.equal(status.code, 200)
   assert.equal(status.data.ok, true)
@@ -770,14 +770,49 @@ await step('一键上传：没配凭据时如实说没有，非法 token 与未�
   assert.equal(clear.code, 200, '传空字符串等于清除')
   assert.equal(clear.data.configured, false)
 
-  const submit = await call('/dsh-modpack-kit/api/upload/submit', {
+  // 现打一个轻量包，拿真实字节来试参数校验（都在「要凭据」之前拦下，不碰 GitHub）
+  const packed = await call('/dsh-modpack-kit/api/pack', {
     method: 'POST',
-    body: { fileName: 'demo-lite.dshpack', base64: 'AAAA', category: '实用功能' },
+    body: { selection: [{ name: 'dsh-bili-account-bridge', source: 'profile' }], options: { strategy: 'lite', name: '上传烟测', confirmLicense: true } },
   })
-  assert.equal(submit.code, 400, '没配凭据就不让提交')
-  assert.ok(/GitHub|凭据|token/u.test(String(submit.data.error || '')), '没配凭据时要说清原因')
-})
+  assert.equal(packed.data.ok, true, packed.data.error)
+  const saved = await call('/dsh-modpack-kit/api/save', { method: 'POST', body: { token: packed.data.token, fileName: 'smoke-upload' } })
+  assert.equal(saved.data.ok, true, saved.data.error)
+  const savedPath = saved.data.path
+  try {
+    const base64 = fs.readFileSync(savedPath).toString('base64')
 
+    const badCategory = await call('/dsh-modpack-kit/api/upload/submit', {
+      method: 'POST',
+      body: { fileName: 'smoke-upload-lite.dshpack', base64, category: '乱写的类型' },
+    })
+    assert.equal(badCategory.code, 400, '不认识的类型要挡下')
+    assert.ok(/不认识的类型/u.test(String(badCategory.data.error || '')), '要说清类型不对：' + badCategory.data.error)
+
+    const garbage = await call('/dsh-modpack-kit/api/upload/submit', {
+      method: 'POST',
+      body: { fileName: 'smoke-upload-lite.dshpack', base64: Buffer.from('not a zip').toString('base64'), category: '实用功能' },
+    })
+    assert.equal(garbage.code, 400, '不是包要挡下')
+    assert.ok(/读不了这个包/u.test(String(garbage.data.error || '')), '要说清包读不了：' + garbage.data.error)
+
+    const noToken = await call('/dsh-modpack-kit/api/upload/submit', {
+      method: 'POST',
+      body: { fileName: 'smoke-upload-lite.dshpack', base64, category: '实用功能' },
+    })
+    assert.equal(noToken.code, 400, '没配凭据就不让提交')
+    assert.ok(/GitHub|凭据|token/u.test(String(noToken.data.error || '')), '没配凭据时要说清原因：' + noToken.data.error)
+
+    const badRepo = await call('/dsh-modpack-kit/api/upload/submit', {
+      method: 'POST',
+      body: { fileName: 'smoke-upload-lite.dshpack', base64, category: '实用功能', host: 'release', repo: 'not-a-repo' },
+    })
+    assert.equal(badRepo.code, 400, '放 Release 时仓库要写 owner/name')
+    assert.ok(/仓库|owner/u.test(String(badRepo.data.error || '')), '要说清 Release 仓库怎么写：' + badRepo.data.error)
+  } finally {
+    try { fs.rmSync(savedPath, { force: true }) } catch {}
+  }
+})
 console.log(report.join('\n'))
 if (process.exitCode) console.log('host smoke: 有失败项')
 else console.log('host smoke: 全部通过（' + report.length + ' 项）')

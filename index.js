@@ -20,7 +20,7 @@ import { readMarketGroups, groupViews } from './lib/groups.mjs'
 import { classifyPlugin } from './lib/classify.mjs'
 import { groupFindings } from './lib/scan.mjs'
 import { catalogSummary, searchCatalog, syncCatalog, categoryMapFor, lookupPlugins } from './lib/market-catalog.mjs'
-import { marketSummary, searchMarket, syncMarket, findMarketPack, fetchMarketPack } from './lib/modpack-catalog.mjs'
+import { CATEGORY_FALLBACK, marketSummary, searchMarket, syncMarket, findMarketPack, fetchMarketPack } from './lib/modpack-catalog.mjs'
 import { whoAmI, openPackPullRequest, entryFileName, packFileName, ensureRelease, uploadReleaseAsset } from './lib/github.mjs'
 import { parseYaml } from './lib/yamlish.mjs'
 import { readPatch } from './lib/profile.mjs'
@@ -501,14 +501,10 @@ export default {
     })
 
     // 一键上传：收包 → 校验（只收轻量/混合）→ fork/分支 → 放包与条目 → 开 PR
+    // 顺序：先把包本身验完（不需要凭据），再要 token——这样参数错误不会白白消耗一次 GitHub 调用
     route('/dsh-modpack-kit/api/upload/submit', async (req, res) => {
       if (!needPost(req, res)) return
       const body = (await readJsonBody(req, {}, 48 * 1024 * 1024)) || {}
-      const token = readUploadToken()
-      if (!token) {
-        json(res, 400, { ok: false, error: '还没有 GitHub 凭据：先在上传页填一次 token（只存在本机，不会被抄进整合包）' })
-        return
-      }
       const fileName = String(body.fileName || '').trim()
       const base64 = String(body.base64 || '').replace(/^data:[^,]+,/u, '')
       const category = String(body.category || '').trim()
@@ -519,12 +515,18 @@ export default {
       const host = body.host === 'release' ? 'release' : 'repo'
       const ownerRepo = String(body.repo || '').trim()
       const tag = String(body.tag || '').trim()
+
       if (!fileName || !base64) {
         json(res, 400, { ok: false, error: '缺 fileName 或 base64' })
         return
       }
       if (!category) {
         json(res, 400, { ok: false, error: '选一个类型（工作办公 / 性能优化 / 界面美化 / 实用功能 / 开发调试 / 娱乐休闲 / 学习资料 / 其它 / 水槽）' })
+        return
+      }
+      const allowedCategories = new Set(CATEGORY_FALLBACK.map((item) => item.label))
+      if (!allowedCategories.has(category)) {
+        json(res, 400, { ok: false, error: '不认识的类型「' + category + '」：可选 ' + Array.from(allowedCategories).join(' / ') })
         return
       }
       const bytes = Buffer.from(base64, 'base64')
@@ -538,7 +540,14 @@ export default {
       }
       let inspected
       try {
-        inspected = await inspectPackBuffer(bytes, config)
+        // 注意：inspectPackBuffer 的第二个参数是 options，config 要挂在 options.config 上。
+        // 之前这里直接传了 config，导致 maxPackBytes / extraScanRules 全被忽略。
+        inspected = await inspectPackBuffer(bytes, {
+          config,
+          force: true,
+          scanBeforeInstall: false,
+          extraScanRules: Array.isArray(config.extraScanRules) ? config.extraScanRules : [],
+        })
       } catch (error) {
         json(res, 400, { ok: false, error: '读不了这个包：' + String((error && error.message) || error) })
         return
@@ -586,10 +595,21 @@ export default {
           ? { host: 'release', repo: releaseRepo, tag: releaseTag }
           : { repo: UPLOAD_REPO }),
       }
+      // 包验完了才要凭据：没填 token 时上面的错误都已经返回，不会走到这里
+      const token = readUploadToken()
+      if (!token) {
+        json(res, 400, { ok: false, error: '还没有 GitHub 凭据：先在上传页填一次 token（只存在内存里，不会被抄进整合包）' })
+        return
+      }
       // 上传也走任务队列：进度显示在左下角悬浮窗，出错也停在那一行等你点「我已知晓」
       const job = createJob('upload', '上传整合包「' + (manifest.name || id) + '」')
       const steps = []
       const push = (text, pct) => {
+        if (job.cancelled) {
+          const stop = new Error('已取消')
+          stop.name = 'JobCancelled'
+          throw stop
+        }
         if (text) steps.push(text)
         if (typeof pct === 'number') job.pct = pct
         job.note = steps[steps.length - 1] || job.note
@@ -637,9 +657,15 @@ export default {
         job.note = 'PR 开好了：#' + pr.number
         job.data = { pr, entry, steps }
       } catch (error) {
-        job.status = 'failed'
-        job.note = '卡住了'
-        job.error = String((error && error.message) || error)
+        if (error && error.name === 'JobCancelled') {
+          job.status = 'cancelled'
+          job.note = '已取消（没有开 PR）'
+          job.error = '已取消'
+        } else {
+          job.status = 'failed'
+          job.note = '卡住了'
+          job.error = String((error && error.message) || error)
+        }
         job.data = { steps, entry, id }
       } finally {
         // 用后即刻清除：不管成没成，内存里的 token 都不留

@@ -54,34 +54,34 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 | `market/sync` | 448 |
 | `upload/status` | 462 |
 | `upload/token` | 479 |
-| `upload/submit` | 504 |
-| `market/download` | 656 |
-| `versions` | 705 |
-| `pack/plan` | 1007 |
-| `plugin/install` | 1019 |
-| `pack` | 1061 |
-| `jobs/ack` | 1085 |
-| `jobs/dismiss` | 1120 |
-| `jobs/clear` | 1133 |
-| `jobs/cancel` | 1152 |
-| `jobs` | 1175 |
-| `download` | 1182 |
-| `save` | 1197 |
-| `packs` | 1236 |
-| `pack/drop` | 1252 |
-| `inspect` | 1317 |
-| `install` | 1502 |
-| `install/replace` | 1515 |
-| `history` | 1541 |
-| `history/clear` | 1547 |
-| `history/remove` | 1553 |
-| `plugin-summary` | 1561 |
+| `upload/submit` | 505 |
+| `market/download` | 682 |
+| `versions` | 731 |
+| `pack/plan` | 1033 |
+| `plugin/install` | 1045 |
+| `pack` | 1087 |
+| `jobs/ack` | 1111 |
+| `jobs/dismiss` | 1146 |
+| `jobs/clear` | 1159 |
+| `jobs/cancel` | 1178 |
+| `jobs` | 1201 |
+| `download` | 1208 |
+| `save` | 1223 |
+| `packs` | 1262 |
+| `pack/drop` | 1278 |
+| `inspect` | 1343 |
+| `install` | 1528 |
+| `install/replace` | 1541 |
+| `history` | 1567 |
+| `history/clear` | 1573 |
+| `history/remove` | 1579 |
+| `plugin-summary` | 1587 |
 
 > 全部挂在 `/dsh-modpack-kit/api/` 下；路由体统一 `if (!needPost(req, res)) return` + `await readJsonBody(req)`，不要再写 `fenced()`。
 
 ## 3. 文件职责与符号
 
-### `index.js`（1650 行）
+### `index.js`（1676 行）
 
 Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度
 
@@ -118,7 +118,7 @@ Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进�
 - `versionOf` L12
 - `checkCompatibility` L21（导出）
 
-### `lib/github.mjs`（274 行）
+### `lib/github.mjs`（279 行）
 
 
 
@@ -127,13 +127,12 @@ Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进�
 - `whoAmI` L71（导出）
 - `ensureFork` L77（导出）
 - `openPackPullRequest` L103（导出）
-- `entryFileName` L154（导出）
-- `packFileName` L160（导出）
-- `runRaw` L165
-- `parseStatus` L178
-- `ensureRelease` L189（导出）
-- `uploadReleaseAsset` L211（导出）
-- `releaseAsset` L262（导出）
+- `entryFileName` L173（导出）
+- `packFileName` L179（导出）
+- `runRaw` L184
+- `parseStatus` L197
+- `ensureRelease` L208（导出）
+- `uploadReleaseAsset` L230（导出）
 
 ### `lib/groups.mjs`（148 行）
 
