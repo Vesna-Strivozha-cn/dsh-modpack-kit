@@ -2939,7 +2939,7 @@ window.__ModuleLoader__.load({
                 : h("span", { style: { ...hint, color: "#2bb673" } }, "都装了")),
             packMissing.length
               ? h("div", { style: { fontSize: "12.5px", lineHeight: "19px" } }, "本机还没装：" + packMissing.map((item) => item.name + (item.latest !== false ? "（装的时候取市场最新）" : (item.version ? "@" + item.version : ""))).join("、"))
-              : h("div", { style: { ...hint, color: "#2bb673" } }, "包里的插件本机都有，装的时候会先跳过已装的那些。"),
+              : h("div", { style: { ...hint, color: "#2bb673" } }, "包里的插件本机都有，无需安装"),
             detail.hasSpecialConfig
               ? h("div", { style: { fontSize: "12.5px", lineHeight: "19px" } }, "包里带了特殊配置：" + (detail.configPlugins || []).map((item) => item.name + "（" + item.keys + " 个键）").join("、") + "；安装时可以选择「包内配置」或「保持本机」。")
               : h("div", { style: hint }, "包里没有单独的配置改动：插件都用各自的默认配置。"),
