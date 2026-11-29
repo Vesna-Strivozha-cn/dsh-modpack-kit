@@ -521,6 +521,20 @@ export default {
           extraScanRules: Array.isArray(config.extraScanRules) ? config.extraScanRules : [],
         })
         const manifest = inspected.manifest || {}
+        const pluginList = (manifest.plugins || []).map((plugin) => ({
+          name: plugin.name,
+          version: plugin.latest === true ? '' : String(plugin.version || ''),
+          latest: plugin.latest === true,
+          group: plugin.group || '',
+          configMode: plugin.configMode === 'custom' ? 'custom' : 'preset',
+          configIncluded: plugin.configIncluded === true,
+          configKeys: Array.isArray(plugin.configRedacted) ? plugin.configRedacted.length : 0,
+          dataIncluded: plugin.dataIncluded === true,
+          dataRedacted: Number(plugin.dataRedacted || 0),
+          embedded: plugin.embedded === true,
+        }))
+        const withConfig = pluginList.filter((item) => item.configMode === 'custom' || item.configIncluded)
+        const withData = pluginList.filter((item) => item.dataIncluded)
         json(res, 200, {
           ok: true,
           fileName: got.fileName,
@@ -533,7 +547,16 @@ export default {
             description: String(manifest.description || ''),
             homepage: String(manifest.homepage || ''),
           },
-          plugins: (manifest.plugins || []).length,
+          plugins: pluginList.length,
+          pluginList,
+          summary: {
+            configMode: withConfig.length > 0 ? 'custom' : 'preset',
+            configCount: withConfig.length,
+            dataCount: withData.length,
+            redacted: pluginList.reduce((sum, item) => sum + item.configKeys + item.dataRedacted, 0),
+            groups: [...new Set(pluginList.map((item) => item.group).filter(Boolean))],
+            embeddedCount: pluginList.filter((item) => item.embedded).length,
+          },
         })
       } catch (error) {
         json(res, 400, { ok: false, error: '读不了这个包：' + String((error && error.message) || error) })

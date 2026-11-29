@@ -2601,7 +2601,6 @@ window.__ModuleLoader__.load({
         } finally { setBusy("") }
       }
 
-      // 跟安装页一个路子：拉系统目录选择器，把目录里的 .dshpack 列出来，点一个就读
       const browseFolder = async () => {
         if (typeof pickDirectoryHost !== "function") {
           setDirErr("这个环境没有系统目录选择器：用「选择文件…」或者把包放进插件自己的 packs 目录")
@@ -2623,7 +2622,7 @@ window.__ModuleLoader__.load({
       const clearFile = () => {
         setFileBase64(""); setFilePath(""); setFileName(""); setPreview(null)
         setFields({ name: "", author: "", description: "", homepage: "" })
-        setError(""); setMsg("")
+        setDirItems([]); setError(""); setMsg("")
       }
 
       const submit = async () => {
@@ -2653,96 +2652,154 @@ window.__ModuleLoader__.load({
       const configured = Boolean(status && status.configured)
       const repo = (status && status.repo) || "Vesna-Strivozha-cn/dsh-modpack-catalog"
       const changed = preview ? ["name", "author", "description", "homepage"].filter((key) => String(fields[key] || "").trim() !== String((preview.fields && preview.fields[key]) || "").trim()) : []
+      const fmt = preview ? (preview.format === "hybrid" ? "混合包" : "轻量包") : ""
+      const sum = (preview && preview.summary) || {}
+      const pluginItems = (preview && Array.isArray(preview.pluginList)) ? preview.pluginList : []
+      const addLabel = preview ? (preview.format === "hybrid" ? "有自定义" : "无修改") : ""
 
-      return h("div", { style: { display: "flex", flexDirection: "column", gap: "10px" } },
+      // 步骤外壳：编号圆点 + 标题 + 右侧状态
+      const stepCard = (no, title, statusNode, body) => h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "10px", background: "var(--dsw-alias-bg-l2, transparent)" } },
+        h("div", { style: { ...row, gap: "8px" } },
+          h("div", { style: { width: "20px", height: "20px", borderRadius: "10px", background: "#4C7DF0", color: "#fff", fontSize: "11px", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, flexShrink: 0 } }, String(no)),
+          h("div", { style: { ...strong, fontSize: "13px" } }, title),
+          h("span", { style: { marginLeft: "auto" } }, statusNode)),
+        body)
+
+      const pluginRow = (item) => h("div", { style: { ...row, gap: "6px", padding: "5px 0", borderTop: "0.5px solid var(--dsw-alias-border-l2)" } },
+        h("span", { style: { ...strong, fontSize: "12.5px" } }, item.name),
+        h("span", { style: hint }, item.latest ? "市场最新（装的时候按名字取）" : "@" + item.version),
+        item.group ? h(Tag, { color: "#4C7DF0" }, "组：" + item.group) : null,
+        h(Tag, { color: item.configMode === "custom" ? "#ffb020" : undefined }, item.configMode === "custom" ? "自定义配置" + (item.configKeys ? " · " + item.configKeys + " 项" : "") : "默认配置"),
+        item.dataIncluded ? h(Tag, { color: "#2bb673" }, "带数据" + (item.dataRedacted ? " · 擦除 " + item.dataRedacted + " 处" : "")) : null,
+        item.embedded ? h(Tag, null, "本体在包里") : null)
+
+      return h("div", { style: { display: "flex", flexDirection: "column", gap: "12px" } },
         h("div", { style: row },
           h("button", { type: "button", style: chipBtn, onClick: props.onBack }, "← 返回"),
-          h("span", { style: { ...strong, fontSize: "14px" } }, "上传我的整合包"),
-          h(Tag, null, "一键提 PR")),
-        h("div", { style: hint }, "打包好一份轻量包或混合包，在这里选它：插件会算好 sha256、写进条目，然后用你自己的 GitHub 账号 fork 目录仓库、开一个 PR。全程不发任何东西给模型，不消耗 token。凭据只放在内存里：不落盘、不进设置、上传结束（成功或失败）立刻丢掉，所以每次上传都要重新填一次。"),
-        h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "8px" } },
-          h("div", { style: { ...strong, fontSize: "13px" } }, "第一步：GitHub 凭据"),
-          h("div", { style: hint }, configured ? ("本次已放进内存" + (status && status.login ? "：登录为 " + status.login : "") + " · 目录 " + repo + "（上传结束就会清掉）") : "还没有凭据：填一个 classic token（勾 repo 就够）或 fine-grained（contents + pull requests 读写）；只放内存，不写盘"),
-          h("div", { style: row },
-            h("input", {
-              type: "password",
-              style: { ...input, flex: "1 1 320px" },
-              placeholder: configured ? "要换一个就粘贴新的 token" : "ghp_… 或 github_pat_…",
-              value: token,
-              onChange: (e) => setToken(e.target.value),
-            }),
-            h("button", { type: "button", style: btnPrimary, disabled: busy !== "" || !token.trim(), onClick: saveToken }, busy === "token" ? "保存中…" : "保存"),
-            configured ? h("button", { type: "button", style: btn, disabled: busy !== "", onClick: () => { setToken(""); saveToken() } }, "清除") : null)),
-        h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "8px" } },
-          h("div", { style: { ...strong, fontSize: "13px" } }, "第二步：选包"),
-          h("div", { style: row },
-            h("input", {
-              type: "file",
-              accept: ".dshpack",
-              ref: fileRef,
-              style: { display: "none" },
-              onChange: (e) => {
-                const picked = e && e.target && e.target.files ? e.target.files[0] : null
-                readFile(picked)
-                if (e && e.target) e.target.value = ""
-              },
-            }),
-            h("button", { type: "button", style: btn, disabled: busy !== "", onClick: () => { if (fileRef.current) fileRef.current.click() } }, busy === "read" ? "读取中…" : (preview ? "换一个文件…" : "选择文件…")),
-            h("button", { type: "button", style: btn, disabled: busy !== "", onClick: browseFolder }, "浏览文件夹…"),
-            preview ? h("button", { type: "button", style: btn, disabled: busy !== "", onClick: clearFile }, "清除") : null),
-          h("div", { style: hint }, preview
-            ? (fileName + " · " + Math.round((preview.size || 0) / 1024) + " KB · " + String(preview.format || "") + " · " + preview.plugins + " 个插件 · sha256 " + String(preview.sha256 || "").slice(0, 12) + "…")
-            : (busy === "read" ? "正在读清单…" : "还没选包：可以直接选文件，也可以用「浏览文件夹…」从某个目录里挑（跟安装页一样）")),
-          dirItems.length > 0
-            ? h("div", { style: { display: "flex", flexDirection: "column", gap: "4px" } },
-                h("div", { style: hint }, "这个目录里的整合包（点一个就读）：" + (dir ? " " + dir : "")),
-                dirItems.slice(0, 8).map((item) => h("button", {
-                  key: "dir-" + item.name,
-                  type: "button",
-                  style: { ...chipBtn, textAlign: "left" },
-                  onClick: () => readPath(item.path),
-                }, item.name + " · " + Math.round(Number(item.size || 0) / 1024) + " KB")))
-            : null,
-          dirErr ? h("div", { style: { ...hint, color: "#ff6b6b" } }, dirErr) : null),
-        preview
-          ? h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "8px" } },
-              h("div", { style: { ...strong, fontSize: "13px" } }, "第三步：改一下词条（可不改）"),
-              h("div", { style: hint }, "名称、作者、简介、主页如果改过，会写回包里的 dsh-modpack.json，再重算 sha256 与条目——目录里显示的、别人装到的都是改后的内容。不改就照包里原来的走。"),
-              h("div", { style: row },
-                h("input", { style: { ...input, flex: "1 1 220px" }, placeholder: "名称", value: fields.name, onChange: (e) => setFields({ ...fields, name: e.target.value }) }),
-                h("input", { style: { ...input, flex: "1 1 160px" }, placeholder: "作者", value: fields.author, onChange: (e) => setFields({ ...fields, author: e.target.value }) })),
-              h("textarea", {
-                style: { ...input, minHeight: "72px", resize: "vertical" },
-                placeholder: "简介：这包是做什么的、适合谁",
-                value: fields.description,
-                onChange: (e) => setFields({ ...fields, description: e.target.value }),
+          h("span", { style: { ...strong, fontSize: "15px" } }, "上传我的整合包"),
+          h(Tag, null, "一键提 PR"),
+          h("span", { style: { ...hint, marginLeft: "auto" } }, "目录：" + repo)),
+        h("div", { style: hint }, "打包好一份轻量包或混合包，在这里选它：插件自己算 sha256、写条目，再用你的 GitHub 账号 fork 目录仓库、开一个 PR。全程本机发请求，不消耗模型 token。凭据只在内存里，上传结束（成功或失败）立刻丢掉，所以每次都要重填。"),
+
+        stepCard(1, "GitHub 凭据",
+          configured ? h(Tag, { color: "#2bb673" }, "已就绪") : h(Tag, null, "待填"),
+          h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
+            h("div", { style: hint }, configured ? ("本次已放进内存" + (status && status.login ? "：登录为 " + status.login : "") + "（上传结束就会清掉）") : "classic token 勾 repo 就够；fine-grained 要 contents 与 pull requests 读写。只放内存，不写盘"),
+            h("div", { style: row },
+              h("input", {
+                type: "password",
+                style: { ...input, flex: "1 1 320px" },
+                placeholder: configured ? "要换一个就粘贴新的 token" : "ghp_… 或 github_pat_…",
+                value: token,
+                onChange: (e) => setToken(e.target.value),
               }),
+              h("button", { type: "button", style: btnPrimary, disabled: busy !== "" || !token.trim(), onClick: saveToken }, busy === "token" ? "保存中…" : "保存"),
+              configured ? h("button", { type: "button", style: btn, disabled: busy !== "", onClick: () => { setToken(""); saveToken() } }, "清除") : null))),
+
+        stepCard(2, "选包",
+          preview ? h(Tag, { color: "#2bb673" }, "已读取") : h(Tag, null, busy === "read" ? "读取中" : "待选"),
+          h("div", { style: { display: "flex", flexDirection: "column", gap: "10px" } },
+            h("div", { style: row },
+              h("input", {
+                type: "file",
+                accept: ".dshpack",
+                ref: fileRef,
+                style: { display: "none" },
+                onChange: (e) => {
+                  const picked = e && e.target && e.target.files ? e.target.files[0] : null
+                  readFile(picked)
+                  if (e && e.target) e.target.value = ""
+                },
+              }),
+              h("button", { type: "button", style: btn, disabled: busy !== "", onClick: () => { if (fileRef.current) fileRef.current.click() } }, busy === "read" ? "读取中…" : (preview ? "换一个文件…" : "选择文件…")),
+              h("button", { type: "button", style: btn, disabled: busy !== "", onClick: browseFolder }, "浏览文件夹…"),
+              preview ? h("button", { type: "button", style: btn, disabled: busy !== "", onClick: clearFile }, "清除") : null),
+            preview
+              ? h("div", { style: { ...box, padding: "10px 12px", background: "var(--dsw-alias-bg-l1, transparent)", display: "flex", flexDirection: "column", gap: "6px" } },
+                  h("div", { style: row },
+                    h("span", { style: { ...strong, fontSize: "13px" } }, fileName),
+                    h(Tag, { color: preview.format === "hybrid" ? "#a855f7" : "#4C7DF0" }, fmt),
+                    h(Tag, null, addLabel),
+                    h(Tag, null, (preview.plugins || 0) + " 个插件")),
+                  h("div", { style: hint }, Math.round((preview.size || 0) / 1024) + " KB · sha256 " + String(preview.sha256 || "").slice(0, 16) + "… · " + (pluginItems.filter((item) => item.embedded).length > 0 ? "带本体 " + pluginItems.filter((item) => item.embedded).length + " 个" : "不带本体，装的时候按版本取")))
+              : h("div", { style: hint }, busy === "read" ? "正在读清单…" : "还没选包：可以直接选文件，也可以用「浏览文件夹…」从某个目录里挑（跟安装页一样）"),
+            dirItems.length > 0
+              ? h("div", { style: { display: "flex", flexDirection: "column", gap: "4px" } },
+                  h("div", { style: hint }, "这个目录里的整合包（点一个就读）：" + (dir ? " " + dir : "")),
+                  dirItems.slice(0, 8).map((item) => h("button", {
+                    key: "dir-" + item.name,
+                    type: "button",
+                    style: { ...chipBtn, textAlign: "left" },
+                    onClick: () => readPath(item.path),
+                  }, item.name + " · " + Math.round(Number(item.size || 0) / 1024) + " KB")))
+              : null,
+            dirErr ? h("div", { style: { ...hint, color: "#ff6b6b" } }, dirErr) : null)),
+
+        preview
+          ? h(FoldBox, {
+              title: "这个包里大致有什么",
+              defaultOpen: true,
+              summary: [h(Tag, { color: preview.format === "hybrid" ? "#a855f7" : "#4C7DF0" }, fmt), h(Tag, null, (preview.plugins || 0) + " 个插件")],
+              hint: "展开",
+              collapsedNote: (preview.plugins || 0) + " 个插件" + (sum.configMode === "custom" ? " · " + sum.configCount + " 个带自定义配置" : " · 全部默认配置") + (sum.dataCount ? " · " + sum.dataCount + " 个带数据" : "") + (sum.redacted ? " · 擦除 " + sum.redacted + " 处凭据" : "") + "（点标题展开）",
+            },
+            h("div", { style: { display: "flex", flexDirection: "column", gap: "4px" } },
               h("div", { style: row },
-                h("input", { style: { ...input, flex: "1 1 240px" }, placeholder: "项目主页（可不填）", value: fields.homepage, onChange: (e) => setFields({ ...fields, homepage: e.target.value }) }),
-                h("select", { style: { ...input, maxWidth: "200px" }, value: category, onChange: (e) => setCategory(e.target.value) },
-                  UPLOAD_CATEGORIES.map((name) => h("option", { key: "cat-" + name, value: name }, name)))),
-              changed.length > 0
-                ? h("div", { style: { ...hint, color: "#4C7DF0" } }, "会改：" + changed.map((key) => (({ name: "名称", author: "作者", description: "简介", homepage: "主页" })[key])).join("、"))
-                : h("div", { style: hint }, "没改任何一项：按包里的清单原样提交。"))
+                h(Tag, { color: sum.configMode === "custom" ? "#ffb020" : "#2bb673" }, sum.configMode === "custom" ? "有自定义配置：" + sum.configCount + " 个" : "全部默认配置"),
+                sum.dataCount ? h(Tag, { color: "#2bb673" }, "带数据：" + sum.dataCount + " 个") : h(Tag, null, "不带数据"),
+                sum.redacted ? h(Tag, { color: "#ffb020" }, "擦除凭据：" + sum.redacted + " 处") : null,
+                (sum.groups && sum.groups.length) ? h(Tag, { color: "#4C7DF0" }, "分组：" + sum.groups.join("、")) : null),
+              h("div", { style: { ...hint, marginTop: "4px" } }, "每个插件默认都是「默认配置」；打包时单独选成「自定义配置」或带上了数据/凭据的，会在下面单独标出来。这里只数清单里的顶层插件，插件自己带的组件不算。"),
+              pluginItems.length > 0
+                ? pluginItems.map((item) => h("div", { key: "pv-" + item.name }, pluginRow(item)))
+                : h("div", { style: hint }, "清单里没有插件？这个包可能不是用本插件打的。")))
           : null,
-        h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "8px" } },
-          h("div", { style: { ...strong, fontSize: "13px" } }, "放在哪"),
-          h("div", { style: row },
-            h("button", { type: "button", style: host === "repo" ? btnPrimary : btn, onClick: () => setHost("repo") }, "放进目录仓库"),
-            h("button", { type: "button", style: host === "release" ? btnPrimary : btn, onClick: () => setHost("release") }, "放进我的 Release（真实下载量）")),
-          host === "release"
-            ? h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "6px" } },
-                h("div", { style: hint }, "会传到你自己仓库的 Release 资产里（你必须有这个仓库的写权限）。目录构建时读它的 download_count，列表里就能显示真实下载次数。"),
+
+        preview
+          ? stepCard(3, "改一下词条（可不改）", changed.length > 0 ? h(Tag, { color: "#4C7DF0" }, "将改 " + changed.length + " 项") : h(Tag, null, "不改"),
+              h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
+                h("div", { style: hint }, "名称、作者、简介、主页如果改过，会写回包里的 dsh-modpack.json，再重算 sha256 与条目——目录里显示的、别人装到的都是改后的内容。"),
                 h("div", { style: row },
-                  h("input", { style: { ...input, flex: "1 1 240px" }, placeholder: "你的仓库：owner/name", value: repoInput, onChange: (e) => setRepoInput(e.target.value) }),
-                  h("input", { style: { ...input, maxWidth: "200px" }, placeholder: "tag（默认 packs-<id>）", value: tagInput, onChange: (e) => setTagInput(e.target.value) })))
-            : h("div", { style: hint }, "放进目录仓库最简单：只有这一次 PR，不占你自己的仓库；缺点是没有逐文件下载计数，列表里显示「下载量未统计」。"),
-          h("div", { style: hint }, "只收轻量包（无修改）和混合包（有自定义）；完整包请放到发布页。"),
+                  h("input", { style: { ...input, flex: "1 1 220px" }, placeholder: "名称", value: fields.name, onChange: (e) => setFields({ ...fields, name: e.target.value }) }),
+                  h("input", { style: { ...input, flex: "1 1 160px" }, placeholder: "作者", value: fields.author, onChange: (e) => setFields({ ...fields, author: e.target.value }) })),
+                h("textarea", {
+                  style: { ...input, minHeight: "76px", resize: "vertical", padding: "6px 8px", lineHeight: "18px" },
+                  placeholder: "简介：这包是做什么的、适合谁",
+                  value: fields.description,
+                  onChange: (e) => setFields({ ...fields, description: e.target.value }),
+                }),
+                h("div", { style: row },
+                  h("input", { style: { ...input, flex: "1 1 240px" }, placeholder: "项目主页（可不填）", value: fields.homepage, onChange: (e) => setFields({ ...fields, homepage: e.target.value }) }),
+                  h("select", { style: { ...input, maxWidth: "200px" }, value: category, onChange: (e) => setCategory(e.target.value) },
+                    UPLOAD_CATEGORIES.map((name) => h("option", { key: "cat-" + name, value: name }, name)))),
+                changed.length > 0
+                  ? h("div", { style: { ...hint, color: "#4C7DF0" } }, "会改：" + changed.map((key) => (({ name: "名称", author: "作者", description: "简介", homepage: "主页" })[key])).join("、"))
+                  : h("div", { style: hint }, "没改任何一项：按包里的清单原样提交。")))
+          : null,
+
+        stepCard(4, "放在哪",
+          h(Tag, null, host === "release" ? "Release 资产" : "目录仓库"),
+          h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
+            h("div", { style: row },
+              h("button", { type: "button", style: host === "repo" ? btnPrimary : btn, onClick: () => setHost("repo") }, "放进目录仓库"),
+              h("button", { type: "button", style: host === "release" ? btnPrimary : btn, onClick: () => setHost("release") }, "放进我的 Release（真实下载量）")),
+            host === "release"
+              ? h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "6px" } },
+                  h("div", { style: hint }, "会传到你自己仓库的 Release 资产里（你必须有这个仓库的写权限）。目录构建时读它的 download_count，列表里就能显示真实下载次数。"),
+                  h("div", { style: row },
+                    h("input", { style: { ...input, flex: "1 1 240px" }, placeholder: "你的仓库：owner/name", value: repoInput, onChange: (e) => setRepoInput(e.target.value) }),
+                    h("input", { style: { ...input, maxWidth: "200px" }, placeholder: "tag（默认 packs-<id>）", value: tagInput, onChange: (e) => setTagInput(e.target.value) })))
+              : h("div", { style: hint }, "放进目录仓库最简单：只有这一次 PR，不占你自己的仓库；缺点是没有逐文件下载计数，列表里显示「下载量未统计」。"),
+            h("div", { style: hint }, "只收轻量包（无修改）和混合包（有自定义）；完整包请放到发布页。"))),
+
+        h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "8px", borderColor: "#4C7DF0" } },
           h("div", { style: row },
-            h("button", { type: "button", style: btnPrimary, disabled: busy !== "" || !preview || !configured, onClick: submit }, busy === "submit" ? "提交中…" : "确认上传（开 PR）"),
-            h("span", { style: hint }, configured ? (preview ? "" : "先选一个包") : "先保存凭据"))),
-        msg ? h("div", { style: { ...hint, color: "#2bb673" } }, msg) : null,
-        error ? h("div", { style: { ...hint, color: "#ff6b6b" } }, error) : null)
+            h("button", { type: "button", style: { ...btnPrimary, height: "32px", padding: "0 16px", fontSize: "13px" }, disabled: busy !== "" || !preview || !configured, onClick: submit }, busy === "submit" ? "提交中…" : "确认上传（开 PR）"),
+            h("span", { style: hint }, configured ? (preview ? ("将提交：" + (fields.name || fileName) + " · " + category + " · " + (host === "release" ? "Release" : "目录仓库") + (changed.length ? " · 改 " + changed.length + " 项词条" : " · 词条不改")) : "先选一个包") : "先保存凭据")),
+          h("div", { style: hint }, "提交后进入任务队列：进度显示在左下角悬浮窗，完成给「打开 PR」，卡住给「我已知晓」。")),
+
+        msg ? h("div", { style: { ...box, padding: "10px 12px", borderColor: "#2bb673", color: "#2bb673", fontSize: "12.5px", lineHeight: "19px" } }, msg) : null,
+        error ? h("div", { style: { ...box, padding: "10px 12px", borderColor: "#ff6b6b", color: "#ff6b6b", fontSize: "12.5px", lineHeight: "19px" } }, error) : null)
     }
 
     // ===== [区块] 页签三：社区资源：整合包浏览（列表 / 详情 / 上传规则） =====

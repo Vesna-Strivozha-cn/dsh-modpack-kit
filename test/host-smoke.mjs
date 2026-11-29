@@ -833,6 +833,10 @@ await step('一键上传：先读清单（可改词条）再要凭据', async ()
     assert.ok(preview.data.fields && typeof preview.data.fields.name === 'string', '要把清单里的名称回给界面')
     assert.ok(Number(preview.data.plugins) >= 1, '要带上插件数')
     assert.ok(String(preview.data.sha256 || '').length === 64, '要顺带算好 sha256')
+    assert.ok(Array.isArray(preview.data.pluginList) && preview.data.pluginList.length >= 1, '要把插件逐条回给界面')
+    assert.equal(typeof preview.data.pluginList[0].configMode, 'string', '每个插件要带配置口径')
+    assert.ok(preview.data.summary && typeof preview.data.summary === 'object', '要给一份可以折叠显示的汇总')
+    assert.ok(['preset', 'custom'].includes(preview.data.summary.configMode), '汇总里要说清默认配置还是有自定义')
 
     const withEdits = await call('/dsh-modpack-kit/api/upload/submit', {
       method: 'POST',

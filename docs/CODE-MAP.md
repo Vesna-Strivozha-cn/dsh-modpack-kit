@@ -55,38 +55,38 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 | `upload/status` | 463 |
 | `upload/token` | 480 |
 | `upload/preview` | 506 |
-| `upload/submit` | 561 |
-| `market/download` | 769 |
-| `versions` | 818 |
-| `pack/plan` | 1120 |
-| `plugin/install` | 1132 |
-| `pack` | 1174 |
-| `jobs/ack` | 1198 |
-| `jobs/dismiss` | 1233 |
-| `jobs/clear` | 1246 |
-| `jobs/cancel` | 1265 |
-| `jobs` | 1288 |
-| `download` | 1295 |
-| `save` | 1310 |
-| `packs` | 1349 |
-| `pack/drop` | 1365 |
-| `inspect` | 1430 |
-| `install` | 1615 |
-| `install/replace` | 1628 |
-| `history` | 1654 |
-| `history/clear` | 1660 |
-| `history/remove` | 1666 |
-| `plugin-summary` | 1674 |
+| `upload/submit` | 584 |
+| `market/download` | 792 |
+| `versions` | 841 |
+| `pack/plan` | 1143 |
+| `plugin/install` | 1155 |
+| `pack` | 1197 |
+| `jobs/ack` | 1221 |
+| `jobs/dismiss` | 1256 |
+| `jobs/clear` | 1269 |
+| `jobs/cancel` | 1288 |
+| `jobs` | 1311 |
+| `download` | 1318 |
+| `save` | 1333 |
+| `packs` | 1372 |
+| `pack/drop` | 1388 |
+| `inspect` | 1453 |
+| `install` | 1638 |
+| `install/replace` | 1651 |
+| `history` | 1677 |
+| `history/clear` | 1683 |
+| `history/remove` | 1689 |
+| `plugin-summary` | 1697 |
 
 > 全部挂在 `/dsh-modpack-kit/api/` 下；路由体统一 `if (!needPost(req, res)) return` + `await readJsonBody(req)`，不要再写 `fenced()`。
 
 ## 3. 文件职责与符号
 
-### `index.js`（1763 行）
+### `index.js`（1786 行）
 
 Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度
 
-### `client.js`（3492 行）
+### `client.js`（3549 行）
 
 客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 四块界面 + 悬浮进度窗
 
