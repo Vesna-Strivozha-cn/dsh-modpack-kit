@@ -465,26 +465,24 @@ export default {
         return
       }
       const token = readUploadToken()
-      if (!token) {
-        json(res, 200, { ok: true, configured: false, repo: UPLOAD_REPO, maxBytes: UPLOAD_MAX_BYTES })
-        return
-      }
-      try {
-        if (!uploadWho) uploadWho = await whoAmI(token)
-        json(res, 200, { ok: true, configured: true, login: uploadWho.login, repo: UPLOAD_REPO, maxBytes: UPLOAD_MAX_BYTES })
-      } catch (error) {
-        json(res, 200, { ok: true, configured: true, login: '', repo: UPLOAD_REPO, maxBytes: UPLOAD_MAX_BYTES, error: String((error && error.message) || error) })
-      }
+      json(res, 200, {
+        ok: true,
+        configured: Boolean(token),
+        login: uploadWho ? uploadWho.login : '',
+        repo: UPLOAD_REPO,
+        maxBytes: UPLOAD_MAX_BYTES,
+        memoryOnly: true,
+      })
     })
 
-    // 保存 / 清除 GitHub 凭据：只写本机 ~/.dsh/dsh-modpack/upload-token.json（0600），不进 settings
+    // 保存 / 清除 GitHub 凭据：只放内存，不落盘、不进 settings；上传结束立刻丢
     route('/dsh-modpack-kit/api/upload/token', async (req, res) => {
       if (!needPost(req, res)) return
       const body = (await readJsonBody(req)) || {}
       const token = String(body.token || '').trim()
       if (!token) {
-        writeUploadToken('')
-        json(res, 200, { ok: true, configured: false })
+        setUploadToken('')
+        json(res, 200, { ok: true, configured: false, memoryOnly: true })
         return
       }
       if (!/^[A-Za-z0-9_]{20,}$/u.test(token)) {
@@ -493,10 +491,10 @@ export default {
       }
       try {
         const user = await whoAmI(token)
-        writeUploadToken(token)
+        setUploadToken(token)
         uploadWho = user
-        appendLog('upload token saved for ' + user.login)
-        json(res, 200, { ok: true, configured: true, login: user.login })
+        appendLog('upload token verified for ' + user.login)
+        json(res, 200, { ok: true, configured: true, login: user.login, memoryOnly: true })
       } catch (error) {
         json(res, 400, { ok: false, error: '这个 token 用不了：' + String((error && error.message) || error) })
       }
@@ -588,20 +586,33 @@ export default {
           ? { host: 'release', repo: releaseRepo, tag: releaseTag }
           : { repo: UPLOAD_REPO }),
       }
+      // 上传也走任务队列：进度显示在左下角悬浮窗，出错也停在那一行等你点「我已知晓」
+      const job = createJob('upload', '上传整合包「' + (manifest.name || id) + '」')
       const steps = []
+      const push = (text, pct) => {
+        if (text) steps.push(text)
+        if (typeof pct === 'number') job.pct = pct
+        job.note = steps[steps.length - 1] || job.note
+        job.updatedAt = new Date().toISOString()
+      }
+      push('读取包与清单', 10)
+      ;(async () => {
       try {
         const user = await whoAmI(token)
-        steps.push('登录为 ' + user.login)
+        push('登录为 ' + user.login, 20)
+        if (!uploadWho) uploadWho = user
         if (host === 'release') {
-          const release = await ensureRelease(token, releaseRepo, releaseTag, manifest.name || id, (text) => steps.push(text))
-          const asset = await uploadReleaseAsset(token, releaseRepo, release.id, file, bytes, (text) => steps.push(text))
-          steps.push('下载地址：' + (asset.url || ('https://github.com/' + releaseRepo + '/releases/download/' + releaseTag + '/' + file)))
+          push('准备 Release', 35)
+          const release = await ensureRelease(token, releaseRepo, releaseTag, manifest.name || id, (text) => push(text, 45))
+          const asset = await uploadReleaseAsset(token, releaseRepo, release.id, file, bytes, (text) => push(text, 60))
+          push('下载地址：' + (asset.url || ('https://github.com/' + releaseRepo + '/releases/download/' + releaseTag + '/' + file)), 70)
         }
         const pr = await openPackPullRequest({
           token,
           catalog: UPLOAD_REPO,
           login: user.login,
           branch: 'add-pack-' + id + '-' + Date.now().toString(36).slice(-4),
+          // 条目里的 file 是裸文件名，仓库里落在 packs/ 下
           packPath: host === 'release' ? '' : 'packs/' + file,
           packBase64: host === 'release' ? '' : base64,
           entryPath: entryFileName(id),
@@ -618,13 +629,26 @@ export default {
             '',
             '由 dsh-modpack-kit 的上传页自动生成。',
           ].join('\n'),
-          onStep: (text) => steps.push(text),
+          onStep: (text) => push(text, job.pct < 70 ? 75 : 85),
         })
         appendLog('upload ' + id + ' -> PR #' + pr.number)
-        json(res, 200, { ok: true, pr, entry, steps })
+        job.status = 'done'
+        job.pct = 100
+        job.note = 'PR 开好了：#' + pr.number
+        job.data = { pr, entry, steps }
       } catch (error) {
-        json(res, 500, { ok: false, error: String((error && error.message) || error), steps })
+        job.status = 'failed'
+        job.note = '卡住了'
+        job.error = String((error && error.message) || error)
+        job.data = { steps, entry, id }
+      } finally {
+        // 用后即刻清除：不管成没成，内存里的 token 都不留
+        clearUploadToken()
+        job.finishedAt = new Date().toISOString()
+        job.updatedAt = job.finishedAt
       }
+      })()
+      json(res, 202, { ok: true, async: true, job: publicJob(job), entryId: id })
     })
 
     // 下载一个整合包：只认目录里登记过的条目，sha256 必须对得上，
@@ -1569,31 +1593,19 @@ export default {
     // ---- 一键上传：GitHub 凭据只存本机，不进 settings，也不会被抽进整合包 ----
     const UPLOAD_REPO = 'Vesna-Strivozha-cn/dsh-modpack-catalog'
     const UPLOAD_MAX_BYTES = 32 * 1024 * 1024
+    // 凭据只在内存里活着：不落盘、不进 settings、不进日志。
+    // 每次上传都要重新填一次；上传结束（成功或失败）立刻丢掉。
+    let uploadToken = ''
     let uploadWho = null
-
-    function uploadTokenFile() {
-      return path.join(pathsFor(config).home, 'dsh-modpack', 'upload-token.json')
+    const setUploadToken = (token) => {
+      uploadToken = String(token || '').trim()
+      if (!uploadToken) uploadWho = null
     }
-
-    function readUploadToken() {
-      try {
-        const raw = JSON.parse(fs.readFileSync(uploadTokenFile(), 'utf8'))
-        return String((raw && raw.token) || '')
-      } catch {
-        return ''
-      }
-    }
-
-    function writeUploadToken(token) {
-      const file = uploadTokenFile()
+    const clearUploadToken = () => {
+      uploadToken = ''
       uploadWho = null
-      if (!token) {
-        try { fs.rmSync(file, { force: true }) } catch {}
-        return
-      }
-      fs.mkdirSync(path.dirname(file), { recursive: true })
-      fs.writeFileSync(file, JSON.stringify({ token, savedAt: new Date().toISOString() }, null, 2) + '\n', { mode: 0o600, encoding: 'utf8' })
     }
+    const readUploadToken = () => uploadToken
 
     // 社区资源也照这个套路：启动补一次、过期在后台补、十分钟内失败不重敲
     let marketJob = null

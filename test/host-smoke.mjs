@@ -760,6 +760,7 @@ await step('一键上传：没配凭据时如实说没有，非法 token 与未�
   assert.equal(status.data.ok, true)
   assert.equal(status.data.configured, false, '没配过就是 false')
   assert.equal(status.data.repo, 'Vesna-Strivozha-cn/dsh-modpack-catalog', '默认提到自建目录仓库')
+  assert.equal(status.data.memoryOnly, true, '凭据只在内存里：状态里要如实说')
 
   const bad = await call('/dsh-modpack-kit/api/upload/token', { method: 'POST', body: { token: 'short' } })
   assert.equal(bad.code, 400, '形状不对的 token 直接拒绝')

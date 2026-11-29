@@ -505,7 +505,7 @@ window.__ModuleLoader__.load({
             f.suggestion ? h("div", { style: hint }, "建议：" + f.suggestion) : null)))
     }
 
-    const JOB_KIND_LABEL = { pack: "打包", install: "安装" }
+    const JOB_KIND_LABEL = { pack: "打包", install: "安装", upload: "上传" }
     const JOB_STATUS_TEXT = { running: "进行中", paused: "等决定", acked: "已确认", done: "完成", failed: "失败", cancelled: "已取消" }
 
     function useJobs(intervalMs) {
@@ -881,11 +881,20 @@ window.__ModuleLoader__.load({
                       onClick: () => { if (typeof props.onOpenResult === "function") props.onOpenResult(job) },
                     }, "下载安装包")
                     : null,
+                  job.kind === "upload" && job.status === "done" && job.data && job.data.pr && job.data.pr.url
+                    ? h("a", {
+                      style: { ...chipBtn, color: "#4C7DF0", borderColor: "#4C7DF0", textDecoration: "none" },
+                      href: job.data.pr.url,
+                      target: "_blank",
+                      rel: "noreferrer",
+                      title: "在 GitHub 上打开这个 PR",
+                    }, "打开 PR #" + (job.data.pr.number || ""))
+                    : null,
                   job.canAck
                     ? h("button", { style: { ...chipBtn, color: "#ff6b6b", borderColor: "#ff6b6b" }, title: "忽略风险，在同一个任务里接着跑完", onClick: () => ack(job.id) }, "我知道在干什么")
                     : null,
                   job.status !== "running" && job.status !== "paused"
-                    ? h("button", { style: { ...chipBtn, color: "var(--dsw-alias-label-tertiary, #8b8f99)" }, title: "从列表里删掉这条记录", onClick: () => dismiss(job.id) }, "删除该进程")
+                    ? h("button", { style: { ...chipBtn, color: "var(--dsw-alias-label-tertiary, #8b8f99)" }, title: "从列表里删掉这条记录", onClick: () => dismiss(job.id) }, job.status === "failed" ? "我已知晓" : "删除该进程")
                     : null,
                   job.error && job.status !== "paused" ? h("span", { style: { ...hint, color: "#ff6b6b" } }, job.error) : null)))))
           : h("div", { style: { ...hint, fontSize: "10.5px" } },
@@ -2537,7 +2546,7 @@ window.__ModuleLoader__.load({
           const data = await api("/upload/token", { token: token.trim() })
           if (!data || data.ok !== true) throw new Error((data && data.error) || "没存上")
           setToken("")
-          setMsg(data.configured ? "已保存：登录为 " + data.login + "（只存在本机，不会被抄进整合包）" : "已清除本机的 GitHub 凭据")
+          setMsg(data.configured ? "已放进内存：登录为 " + data.login + "（不写盘，上传结束立刻清除；下次上传要重填）" : "已清掉内存里的凭据")
           await load()
         } catch (e) {
           setError((e && e.message) || String(e))
@@ -2556,11 +2565,11 @@ window.__ModuleLoader__.load({
       const submit = async () => {
         if (!file) { setError("先选一个包"); return }
         if (!category) { setError("选一个类型"); return }
-        setBusy("submit"); setError(""); setDone(null); setSteps(["正在读取文件…"])
+        setBusy("submit"); setError(""); setDone(null); setSteps(["正在读取文件…"]); setMsg("")
         try {
           const buffer = await file.arrayBuffer()
           const base64 = bytesToBase64(buffer)
-          setSteps(["已读入 " + Math.round(buffer.byteLength / 1024) + " KB，正在提交…"])
+          setSteps(["已读入 " + Math.round(buffer.byteLength / 1024) + " KB，已交给后台"])
           const data = await api("/upload/submit", {
             fileName: file.name,
             base64,
@@ -2568,10 +2577,14 @@ window.__ModuleLoader__.load({
             homepage: homepage.trim(),
             host,
             ...(host === "release" ? { repo: repoInput.trim(), tag: tagInput.trim() } : {}),
-          }, 120000)
-          if (Array.isArray(data && data.steps)) setSteps(data.steps)
+          }, 60000)
           if (!data || data.ok !== true) throw new Error((data && data.error) || "没提交成功")
-          setDone(data)
+          const job = (data && data.job) || null
+          setSteps(["已开始：进度显示在左下角悬浮窗（可以先去别的地方，卡住会在那里告诉你）"])
+          setMsg("提交成功" + (job && job.id ? "（任务 " + job.id + "）" : "") + "：进度看左下角悬浮窗；完成后那一行会变成「打开 PR」，出错会出现「我已知晓」。")
+          // 凭据用后即清：客户端不再持有、服务端也在任务结束时清掉
+          setToken("")
+          await load()
         } catch (e) {
           setError((e && e.message) || String(e))
         } finally { setBusy("") }
@@ -2585,10 +2598,10 @@ window.__ModuleLoader__.load({
           h("button", { type: "button", style: chipBtn, onClick: props.onBack }, "← 返回"),
           h("span", { style: { ...strong, fontSize: "14px" } }, "上传我的整合包"),
           h(Tag, null, "一键提 PR")),
-        h("div", { style: hint }, "打包好一份轻量包或混合包，在这里选它：插件会算好 sha256、写进条目，然后用你自己的 GitHub 账号 fork 目录仓库、开一个 PR。全程不发任何东西给模型，不消耗 token；凭据只存在本机 " + "~/.dsh/dsh-modpack/upload-token.json" + "，不会被抄进整合包。"),
+        h("div", { style: hint }, "打包好一份轻量包或混合包，在这里选它：插件会算好 sha256、写进条目，然后用你自己的 GitHub 账号 fork 目录仓库、开一个 PR。全程不发任何东西给模型，不消耗 token。凭据只放在内存里：不落盘、不进设置、上传结束（成功或失败）立刻丢掉，所以每次上传都要重新填一次。"),
         h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "8px" } },
           h("div", { style: { ...strong, fontSize: "13px" } }, "第一步：GitHub 凭据"),
-          h("div", { style: hint }, configured ? ("已配置" + (status && status.login ? "：登录为 " + status.login : "") + " · 目录 " + repo) : "还没有配置：填一个 classic token（勾 repo 就够）或者 fine-grained（contents + pull requests 读写）"),
+          h("div", { style: hint }, configured ? ("本次已放进内存" + (status && status.login ? "：登录为 " + status.login : "") + " · 目录 " + repo + "（上传结束就会清掉）") : "还没有凭据：填一个 classic token（勾 repo 就够）或 fine-grained（contents + pull requests 读写）；只放内存，不写盘"),
           h("div", { style: row },
             h("input", {
               type: "password",
@@ -2635,7 +2648,7 @@ window.__ModuleLoader__.load({
             h("button", { type: "button", style: btnPrimary, disabled: busy !== "" || !file || !configured, onClick: submit }, busy === "submit" ? "提交中…" : "提交 PR"),
             h("span", { style: hint }, configured ? "" : "先保存凭据"))),
         steps.length > 0 ? h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "4px" } },
-          h("div", { style: { ...strong, fontSize: "13px" } }, "进度"),
+          h("div", { style: { ...strong, fontSize: "13px" } }, "提交进度"),
           steps.map((line, index) => h("div", { key: "step-" + index, style: hint }, (index + 1) + ". " + line))) : null,
         done ? h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "6px" } },
           h("div", { style: { ...strong, fontSize: "13px", color: "#2bb673" } }, "PR 开好了"),
