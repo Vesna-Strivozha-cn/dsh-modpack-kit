@@ -18,6 +18,7 @@ import { listInstalled } from '../lib/profile.mjs'
 import { assertAllowedUrl, parseCurlResponse, NET_DEFAULTS } from '../lib/net.mjs'
 import { readMarketGroups, groupViews, applyMarketGroups } from '../lib/groups.mjs'
 import { marketSummary, searchMarket, findMarketPack } from '../lib/modpack-catalog.mjs'
+import { parseMarketText, diffTargets, communityInHeadline } from '../dev/tools/market-text.mjs'
 
 const results = []
 let failed = 0
@@ -152,6 +153,16 @@ test('定位语：默认配置里带那句备注，页面标题与市场描述�
   assert(yml.includes('npmjs.com/package/dsh-modpack-kit'), '市场条目介绍里带 npm 链接')
   const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   assert(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u.test(pkg.version), '版本号要像样子：'+pkg.version)
+})
+
+test('市场介绍文本：以 docs/MARKET.txt 为准，四处副本一致，前 150 字交代社区安装与上传', () => {
+  const text = fs.readFileSync(new URL('../docs/MARKET.txt', import.meta.url), 'utf8')
+  const { zh, en } = parseMarketText(text)
+  const diff = diffTargets(text)
+  assertEqual(diff.length, 0, '副本与 docs/MARKET.txt 不一致：' + diff.map((d) => d.where).join('、') + '（跑 dev/tools/market-text.mjs 同步）')
+  assert(communityInHeadline(zh), '[zh] 前 150 字要说明社区整合包能安装、能上传')
+  assert(zh.length <= 520, '中文介绍别越写越长：' + zh.length)
+  assert(en.length <= 1500, '英文介绍别越写越长：' + en.length)
 })
 
 test('更新日志不收录预发布版本（-1 这类不写进改动汇总）', () => {

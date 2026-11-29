@@ -1,0 +1,19 @@
+# 插件市场介绍文本（唯一来源）
+#
+# 改完同步到四处副本： ELECTRON_RUN_AS_NODE=1 "<DeepSeek Harness.exe>" dev/tools/market-text.mjs
+# 只检查是否一致：    同上，末尾加 --check
+#
+# 会同步到：locale/zh.json 与 locale/en.json 的 meta.description、package.json 的 description、
+#           dev/marketplace-awesome-dsh-plugin.yml 的 description.zh / description.en。
+#
+# 约定：
+# - [zh]、[en] 各一段，整段写在一行里，工具原样同步过去，不要手动折行。
+# - 市场卡片只显示开头一百多字，所以 zh 的前 150 字里要交代清楚社区整合包能安装、能上传。
+# - 市场条目描述必须单行（CI 会查换行），这里写成多行工具也不认，直接报错。
+# - 别把 ${REDACTED} 改成别的写法：安装端是按这个字面量认的。
+
+[zh]
+（你说这几个插件整一块不牛逼坏了） 类似 HMCL / PCL 的 DSH 整合包工具：把插件连同配置与数据打成一个 .dshpack，一次装好，纯净 DSH 也能装；社区资源能浏览、下载和一键上传整合包，装完按市场分组归位。 三种打包策略：懒人包（带本体，离线可装）、轻量包（只记安装码，最省空间）、混合（按插件配置类型选）。 逐插件定制：「插件预设」或「自定义配置」，按条目回填、默认不覆盖本机文件，疑似凭据替换为 ${REDACTED}。 打包前强制扫描风险与敏感信息（只留掩码），高风险先停下等确认；安装前校验 sha256、兼容性与许可证。 和市场同源：分类、搜索、分页、分组、版本都跟插件市场目录走，没装市场也能打包与安装。 取包支持文件/文件夹选择器、任意目录、已导入列表与链接，也支持市场新版 AI 搜索。 建议先装插件市场（dshmarket）。 npm：https://www.npmjs.com/package/dsh-modpack-kit
+
+[en]
+"Put these plugins together and it is genuinely good." A PCL/HMCL-style modpack tool for DSH: bundle plugins with their config and data into one .dshpack and install them in one go; a bare DSH can install it too. Community resources browse, download and one-click upload packs, and market groups are restored after install. Three strategies: lazy pack (payload included, offline), light (install codes only, smallest), hybrid (follows how each plugin is configured). Per-plugin setup: "plugin preset" or "custom config"; entries restored item by item, local files not overwritten by default, suspected credentials become ${REDACTED}; sha256, compatibility and licences are checked before installing. In sync with the market: categories, search, paging, groups and versions follow the plugin market catalog; works without it too. Use it as a backup of your plugin combo: move machines, back up or share config; sources include file and folder pickers, any directory, imported list and links, plus the market's new AI search. Installing the plugin market (dshmarket) is recommended. npm: https://www.npmjs.com/package/dsh-modpack-kit

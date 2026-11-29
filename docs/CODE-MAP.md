@@ -56,40 +56,40 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 | `upload/token` | 494 |
 | `upload/preview` | 520 |
 | `upload/submit` | 598 |
-| `market/preview` | 830 |
-| `market/download` | 873 |
-| `versions` | 960 |
-| `pack/plan` | 1262 |
-| `plugin/install` | 1274 |
-| `pack` | 1316 |
-| `jobs/ack` | 1340 |
-| `jobs/dismiss` | 1375 |
-| `jobs/clear` | 1388 |
-| `jobs/cancel` | 1407 |
-| `jobs` | 1430 |
-| `download` | 1437 |
-| `save` | 1452 |
-| `packs` | 1491 |
-| `packs/open` | 1507 |
-| `packs/remove` | 1522 |
-| `pack/drop` | 1547 |
-| `inspect` | 1612 |
-| `install` | 1809 |
-| `install/replace` | 1822 |
-| `history` | 1848 |
-| `history/clear` | 1854 |
-| `history/remove` | 1860 |
-| `plugin-summary` | 1868 |
+| `market/preview` | 847 |
+| `market/download` | 890 |
+| `versions` | 977 |
+| `pack/plan` | 1279 |
+| `plugin/install` | 1291 |
+| `pack` | 1333 |
+| `jobs/ack` | 1357 |
+| `jobs/dismiss` | 1392 |
+| `jobs/clear` | 1405 |
+| `jobs/cancel` | 1424 |
+| `jobs` | 1447 |
+| `download` | 1454 |
+| `save` | 1469 |
+| `packs` | 1508 |
+| `packs/open` | 1524 |
+| `packs/remove` | 1539 |
+| `pack/drop` | 1564 |
+| `inspect` | 1629 |
+| `install` | 1826 |
+| `install/replace` | 1839 |
+| `history` | 1865 |
+| `history/clear` | 1871 |
+| `history/remove` | 1877 |
+| `plugin-summary` | 1885 |
 
 > 全部挂在 `/dsh-modpack-kit/api/` 下；路由体统一 `if (!needPost(req, res)) return` + `await readJsonBody(req)`，不要再写 `fenced()`。
 
 ## 3. 文件职责与符号
 
-### `index.js`（1957 行）
+### `index.js`（1974 行）
 
 Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度
 
-### `client.js`（3871 行）
+### `client.js`（3873 行）
 
 客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 四块界面 + 悬浮进度窗
 
@@ -414,7 +414,7 @@ YAML 子集：只服务 cordis.patch.yml 的读写
 - **加一条路由**：`index.js` 里 `route("/dsh-modpack-kit/api/…")` → 客户端 `api("/…")` → `dev/tools/verify.cjs` 的路由数 → `test/host-smoke.mjs` 补一条 HTTP 用例。旧宿主没有该路由时会回 404/405，`client.js` 的 `api()` 会提示「重启 DSH」。
 - **加一个社区资源字段**：`_market/modpack-catalog/scripts/build.mjs`（校验 + 输出）→ `lib/modpack-catalog.mjs` 的 `normalizeCatalog` → `client.js` 的 `renderRow` / 详情块 → `_market/modpack-catalog/README.md` 的条目格式表。
 - **加一种打包策略或改策略判定**：`lib/pack.mjs`（`strategy` / `embedded`）→ `lib/manifest.mjs`（`format` 归一化）→ `index.js` 的 `computePlan` 与 `/pack/plan` → `client.js` 的 `STRATEGY_INFO` 与卡片 → `lib/install.mjs`（按 `embedded` 决定走市场版还是包内副本）→ 测试。
-- **改界面文案**：`client.js` 里的中文字面量；`locale/zh.json`、`locale/en.json` 的 `meta.title/description`；`README.md`；`docs/DETAIL.md`；注意测试里有硬断言（例如旧名「整合包市场」不许出现）。
+- **改界面文案**：`client.js` 里的中文字面量；`locale/zh.json`、`locale/en.json` 的 `meta.title/description`；`README.md`；`docs/DETAIL.md`；注意测试里有硬断言（例如旧名「整合包市场」不许出现）；市场介绍那段统一改 `docs/MARKET.txt`，再跑 `dev/tools/market-text.mjs` 同步。
 - **改完固定收尾**：`test/run.mjs`、`DSH_MODPACK_OFFLINE=1 test/host-smoke.mjs`、`dev/tools/sync.cjs`、`dev/tools/verify.cjs`、`dev/tools/map.mjs`（刷新本文件）。
 
 ## 5. 检索示例
