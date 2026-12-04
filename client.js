@@ -2343,7 +2343,6 @@ window.__ModuleLoader__.load({
             }, "保存数值"),
             h("span", { style: hint }, "默认 256 MB，可填 16~4096"),
             saved ? h("span", { style: hint }, saved) : null)),
-        ),
         h("div", { id: "mp-set-net", style: settingsCard },
           h("div", { style: strong }, "网络与请求上限"),
           h("div", { style: row },
@@ -2358,7 +2357,7 @@ window.__ModuleLoader__.load({
               label: "fetch 失败时用系统 curl 兜底",
               onChange: (v) => { setField("curlFallback", v); patch({ curlFallback: v }) },
             })),
-          h("div", { style: hint }, "registry 报 fetch failed / 超时，多半是代理或证书链：调大超时、加一次重试，或让 curl 兜底（走系统证书库）。提示「下载超过上限」时是版本清单太大（billion-context 这类包的清单十几 MB）：把「版本清单上限」调大，或改用确定的版本号（插件会直接取单版本清单，体积最小）。保存后立即生效。"),
+          h("div", { style: hint }, "registry 报 fetch failed / 超时，多半是代理或证书链：调大超时、加一次重试，或让 curl 兜底（走系统证书库）。提示「下载超过上限」时是版本清单太大（billion-context 这类包的清单十几 MB）：把「版本清单上限」调大，或改用确定的版本号（插件会直接取单版本清单，体积最小）。保存后立即生效。")),
         h("div", { id: "mp-set-trust", style: settingsCard },
           h("div", { style: strong }, "信任清单"),
           h("div", { style: hint }, "允许的许可证（一行一个，例如 MIT）："),
@@ -4802,6 +4801,7 @@ window.__ModuleLoader__.load({
     exports.inject = inject
     exports.Page = Page
     exports.Home = Home
+    exports.SettingsPanel = SettingsPanel
     exports.Icon = Icon
 
     return module.exports

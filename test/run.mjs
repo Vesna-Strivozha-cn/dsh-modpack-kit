@@ -2263,6 +2263,57 @@ test('设置页：章节能跳、配色能选、自定义两个颜色留了接�
   assert(source.includes('classicUi'), 'Page 里要按 classic 跳过注入')
 })
 
+test('设置页真的能渲染出「界面风格」与「配色与外观」两块（不是只有源码里有）', () => {
+  // 这一条专门防一类静默事故：return 的括号早闭合一格，JS 用逗号表达式照常跑，
+  // --check 也不报错，但函数实际只返回了后半截——2026-12 就因此出现过「设置里没有 UI 设置」。
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const React = {
+    createElement: (type, props, ...children) => ({ el: true, type, props: props || {}, children: children.flat(Infinity) }),
+    useState: (init) => [typeof init === 'function' ? init() : init, () => {}],
+    useEffect: () => {}, useLayoutEffect: () => {}, useCallback: (fn) => fn,
+    useMemo: (fn) => fn(), useRef: (value) => ({ current: value }), Fragment: 'fragment',
+  }
+  let mod = null
+  const win = { __ModuleLoader__: { load: ({ factory }) => { mod = factory((name) => {
+    if (name === 'react') return React
+    throw new Error('unexpected require: ' + name)
+  }) } } }
+  new Function('window', 'document', source)(win, { createElement: () => ({}), head: { appendChild() {} }, body: {} })
+  assert(typeof mod.SettingsPanel === 'function', 'SettingsPanel 要导出（渲染自测与被别处复用）')
+  const status = {
+    ok: true, profile: 'desktop', uiStyle: 'new',
+    theme: { id: 'mist', primary: '#1B7BE8', accent: '#16C2C8', vars: { '--mp-primary': '#1B7BE8' } },
+    themePresets: [{ id: 'mist', label: '雾蓝（PCL 色系）', primary: '#1B7BE8', accent: '#16C2C8', swatch: ['#1B7BE8', '#16C2C8', '#EEF5FF'], note: '', recommended: true }],
+    config: { showInSettings: true, showInSidebar: true, testMode: false, themeId: 'mist', themePrimary: '', themeAccent: '', catalogPageSize: 20 },
+    placements: { settings: true, sidebar: true, pluginsTab: false },
+    subplugins: [], history: [], paths: {},
+  }
+  const root = mod.SettingsPanel({ status, onOpenTree: () => {} })
+  assert(root && Array.isArray(root.children), '设置页要返回一个容器')
+  assert(root.children.filter(Boolean).length >= 12, '设置页的区块不能少（现在只有 ' + root.children.length + ' 个，说明 return 的括号又早闭合了）')
+  const seen = []
+  const walk = (node, depth = 0) => {
+    if (depth > 200 || node === null || node === undefined || typeof node === 'boolean') return
+    if (typeof node === 'string' || typeof node === 'number') { seen.push(String(node)); return }
+    if (Array.isArray(node)) { for (const child of node) walk(child, depth + 1); return }
+    if (!node.el) return
+    if (typeof node.type === 'function') { walk(node.type({ ...node.props, children: node.children }), depth + 1); return }
+    for (const child of node.children) walk(child, depth + 1)
+  }
+  walk(root)
+  const text = seen.join(' ')
+  for (const word of ['界面风格', '配色与外观', '测试模式', '附属小插件', '显示位置', '最近记录']) {
+    assert(text.includes(word), '设置页渲染里要有「' + word + '」')
+  }
+  assert(text.includes('新版（蓝白）') && text.includes('经典（改版前）'), '界面风格两种都要能选')
+  // 经典模式：配色块整块不出现
+  seen.length = 0
+  walk(mod.SettingsPanel({ status: { ...status, uiStyle: 'classic' }, onOpenTree: () => {} }))
+  const classicText = seen.join(' ')
+  assert(!classicText.includes('套用自定义') && !classicText.includes('只改本插件自己的界面'), '经典模式下不该出现配色块')
+  assert(classicText.includes('界面风格'), '经典模式下仍要能切回新版')
+})
+
 test('插件树右侧：版本要求 / 要求方 / 已装版本 / 树来源 / 是否安装 按这个顺序给', () => {
   const dir = tmpDir('graph-detail')
   const mods = path.join(dir, 'node_modules')
