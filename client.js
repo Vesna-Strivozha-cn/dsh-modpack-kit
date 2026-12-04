@@ -2217,7 +2217,7 @@ window.__ModuleLoader__.load({
           h("span", { style: { flex: "1", background: themeVarsNow["--mp-accent"] || "var(--dsw-alias-bg-l2, #eee)" } }),
           h("span", { style: { flex: "3", background: themeVarsNow["--mp-page"] || "var(--dsw-alias-bg-l1, #fff)" } })),
         h("div", { style: hint }, "主色管重点（主按钮、选中页签），附属色管强调（选中竖条、开关、进度条）。选「跟 DSH 原生」就一个颜色都不注入，完全跟着宿主主题走。"),
-        h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(178px, 1fr))", gap: "8px" } },
+        h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
           presets.map((preset) => {
             const on = theme.id === preset.id
             return h("button", {
@@ -2228,8 +2228,9 @@ window.__ModuleLoader__.load({
               style: {
                 textAlign: "left", cursor: busy ? "default" : "pointer", fontFamily: "inherit", padding: "10px", borderRadius: "10px",
                 display: "flex", flexDirection: "column", gap: "6px",
-                border: on ? "1.5px solid var(--mp-primary, #2f6bf3)" : "0.5px solid var(--dsw-alias-border-l2)",
-                background: on ? "var(--mp-hover, rgba(47,107,243,0.06))" : "transparent",
+                // 用预设自己的颜色画边框与底：不管当前是哪套配色，卡片上看到的就是点下去的样子
+                border: on ? "1.5px solid " + (preset.primary || "var(--dsw-alias-label-tertiary)") : "0.5px solid var(--dsw-alias-border-l2)",
+                background: on ? ((preset.swatch && preset.swatch[2]) || "transparent") : "transparent",
                 color: "inherit",
               },
             },
@@ -2253,14 +2254,45 @@ window.__ModuleLoader__.load({
           h("button", { style: btn, type: "button", disabled: busy, onClick: () => patch({ themeId: "mist", themePrimary: "", themeAccent: "" }) }, "恢复默认")),
         h("div", { style: hint }, "自定义要两个颜色都填成 #RRGGBB；填错会被忽略、退回预设色。暗色模式下用同色系深一点的那版。"))
 
+      // 界面风格：做成跟「打包策略」一样的三选一卡片；每张卡的配色用的是它自己那套（写死的 hex），
+      // 所以不管当前是哪种风格，卡片上看到的就是点下去之后的样子。
+      const UI_CHOICES = [
+        { id: "new", title: "新版（蓝白）", note: "蓝白配色、分区卡片、章节跳转；颜色跟着下面「配色与外观」走。", primary: "#1B7BE8", accent: "#16C2C8", page: "#EEF5FF" },
+        { id: "classic", title: "经典（改版前）", note: "一个颜色都不注入，设置项平铺，完全跟着宿主黑白主题。", primary: "#5B6573", accent: "#9AA4B4", page: "#F7F8FA" },
+      ]
       const styleBox = h("div", { id: "mp-set-style", style: settingsCard },
         h("div", { style: row },
           h("span", { style: strong }, "界面风格"),
           h("span", { style: { ...hint, marginLeft: "auto" } }, classicUiNow ? "现在是改版前的样子" : "现在是新版（蓝白）")),
-        h("div", { style: hint }, "新版：蓝白配色、分区卡片、章节跳转，颜色跟着下面「配色与外观」走。经典：回到改版前的界面——不注入任何颜色，设置项平铺，跟着宿主黑白主题。两边随时能换，不影响已存的配置与整合包。"),
-        h("div", { style: row },
-          h("button", { type: "button", style: classicUiNow ? chipBtn : chipOn, disabled: busy, onClick: () => patch({ uiStyle: "new" }) }, "新版（蓝白）"),
-          h("button", { type: "button", style: classicUiNow ? chipOn : chipBtn, disabled: busy, onClick: () => patch({ uiStyle: "classic" }) }, "经典（改版前）")))
+        h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+          UI_CHOICES.map((choice) => {
+            const on = choice.id === (classicUiNow ? "classic" : "new")
+            const pick = () => { if (!busy) patch({ uiStyle: choice.id }) }
+            return h("div", {
+              key: "ui-" + choice.id,
+              role: "button",
+              tabIndex: 0,
+              "aria-disabled": busy ? "true" : "false",
+              title: on ? "现在用的就是这个" : "点一下换成这个",
+              style: {
+                flex: "1 1 210px", minWidth: "190px", padding: "9px 10px", borderRadius: "8px",
+                cursor: busy ? "default" : "pointer",
+                border: "1px solid " + (on ? choice.primary : "var(--dsw-alias-border-l2)"),
+                background: on ? choice.page : "transparent",
+              },
+              onClick: pick,
+              onKeyDown: (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pick() } },
+            },
+              h("div", { style: { display: "flex", gap: "6px", alignItems: "baseline" } },
+                h("span", { style: { fontWeight: 600, fontSize: "12.5px" } }, choice.title),
+                on ? h("span", { style: { ...chip, color: choice.primary, borderColor: choice.primary } }, "在用") : null),
+              h("div", { style: { display: "flex", height: "18px", borderRadius: "5px", overflow: "hidden", marginTop: "6px", border: "0.5px solid " + choice.page } },
+                h("span", { style: { flex: "2", background: choice.primary } }),
+                h("span", { style: { flex: "1", background: choice.accent } }),
+                h("span", { style: { flex: "3", background: choice.page } })),
+              h("div", { style: { ...hint, marginTop: "5px" } }, choice.note))
+          })),
+        h("div", { style: hint }, "两边随时能换，不影响已存的配置与整合包。"))
 
       return h("div", { style: { display: "flex", flexDirection: "column", gap: classicUiNow ? "14px" : "12px" } },
         styleBox,
@@ -3013,11 +3045,13 @@ window.__ModuleLoader__.load({
       const matches = (item) => !keyword || (item.name + " " + (item.title || "") + " " + (item.description || "") + " " + (item.group || "")).toLowerCase().includes(keyword)
       const byTab = (item) => (tab === "all" ? true : tab === "enabled" ? item.enabled : tab === "disabled" ? !item.enabled : item.hasUpdate)
 
-      // 子包的折叠：默认全展开，点了父项的 ▾ 就把「跟随它的子包」整组藏掉（不是变灰，是不画）。
-      // 顺手把折叠状态按键存进 session 级缓存，切页签回来还保持。
+      // 子包不单独进分组列表：只挂在父项下面那层可折叠区里。默认收起，点父项的「▸ 子包 N」才展开。
+      // 父项自己没命中筛选、但名下有子包命中时，父项也留着当壳，否则在「可更新 / 停用」栏里就看不到它们。
+      // 折叠状态存 session 级缓存，切页签回来还保持。
       const childrenOf = (name) => items.filter((item) => item.transitiveOf === name)
-      const hiddenByFold = (item) => Boolean(item.transitiveOf && subFold[item.transitiveOf])
-      const ordered = items.filter((item) => byTab(item) && matches(item) && !hiddenByFold(item)).sort((a, b) => (a.hasUpdate === b.hasUpdate ? String(a.name).localeCompare(String(b.name)) : a.hasUpdate ? -1 : 1))
+      const childShown = (item) => byTab(item) && matches(item)
+      const parentShown = (item) => !item.transitiveOf && ((byTab(item) && matches(item)) || childrenOf(item.name).some(childShown))
+      const ordered = items.filter(parentShown).sort((a, b) => (a.hasUpdate === b.hasUpdate ? String(a.name).localeCompare(String(b.name)) : a.hasUpdate ? -1 : 1))
       // 一键更新只动「可更新 + 启用中 + 不是按路径装」的：停用的插件不该被批量改
       const bulkReady = items.filter((item) => item.hasUpdate && item.enabled !== false && !item.installSpec)
       const bulkSkipped = items.filter((item) => item.hasUpdate && (item.enabled === false || Boolean(item.installSpec)))
@@ -3048,14 +3082,12 @@ window.__ModuleLoader__.load({
       }, text)
       const chipTag = (text, color) => h("span", { style: { ...chip, ...(color ? { color, borderColor: color } : null) } }, text)
 
-      const managerRow = (item) => h("div", {
-        key: item.name,
+      const managerRow = (item, nested) => h("div", {
+        key: (nested ? "sub-" : "row-") + item.name,
         style: {
           display: "flex", gap: "10px", alignItems: "flex-start",
-          padding: "7px 2px 7px " + (item.transitiveOf ? "26px" : "2px"),
-          borderTop: "0.5px solid var(--dsw-alias-border-l2)",
-          borderLeft: item.transitiveOf ? "2px solid var(--mp-line, rgba(128,128,128,0.25))" : "2px solid transparent",
-          marginLeft: item.transitiveOf ? "10px" : 0,
+          padding: "7px 2px 7px " + (nested ? "9px" : "2px"),
+          borderTop: nested ? "0.5px dashed var(--dsw-alias-border-l2)" : "0.5px solid var(--dsw-alias-border-l2)",
           opacity: item.enabled ? 1 : 0.62,
         },
       },
@@ -3083,10 +3115,10 @@ window.__ModuleLoader__.load({
             childrenOf(item.name).length
               ? h("button", {
                 type: "button",
-                title: subFold[item.name] ? "展开这 " + childrenOf(item.name).length + " 个子包" : "收起这 " + childrenOf(item.name).length + " 个子包",
+                title: subFold[item.name] ? "收起这 " + childrenOf(item.name).length + " 个子包（它们只是随父包装进来的内部组件）" : "展开这 " + childrenOf(item.name).length + " 个子包（它们只是随父包装进来的内部组件）",
                 onClick: () => setSubFold({ ...subFold, [item.name]: !subFold[item.name] }),
                 style: { ...chipBtn, padding: "0 6px", fontSize: "11.5px", color: "var(--mp-primary, #4C7DF0)", borderColor: "var(--mp-line, var(--dsw-alias-border-l2))" },
-              }, (subFold[item.name] ? "▸ " : "▾ ") + "子包 " + childrenOf(item.name).length)
+              }, (subFold[item.name] ? "▾ " : "▸ ") + "子包 " + childrenOf(item.name).length)
               : null),
           h("div", { style: { display: "flex", gap: "5px", flexWrap: "wrap", alignItems: "center" } },
             chipTag(item.enabled ? "启用" : "禁用", item.enabled ? "#2bb673" : "#8b8f99"),
@@ -3101,6 +3133,18 @@ window.__ModuleLoader__.load({
           actionBtn("重装", () => openAsk(item, item.latestVersion && item.hasUpdate ? "latest" : "current"), { disabled: busy !== "", title: "先卸载再安装；可以选要不要保留本机配置" }),
           item.isDirect === false ? null : actionBtn(item.enabled ? "禁用" : "启用", () => toggle(item), { disabled: busy !== "", danger: item.enabled, title: "写下停用状态，下次启动 DSH 生效" }),
           actionBtn("目录", () => reveal(item), { title: "在资源管理器里打开这个插件的目录" })))
+
+      // 父项 + 它名下的子包：子包永远缩进在父项下面这一条虚线框里，收起时整组不画。
+      const managerBlock = (item) => {
+        const kids = childrenOf(item.name).filter(childShown)
+        const open = Boolean(subFold[item.name]) && kids.length > 0
+        return h("div", { key: "blk-" + item.name, style: { display: "flex", flexDirection: "column" } },
+          managerRow(item),
+          open
+            ? h("div", { style: { display: "flex", flexDirection: "column", paddingLeft: "12px", marginLeft: "24px", borderLeft: "2px solid var(--mp-line, rgba(128,128,128,0.25))" } },
+              kids.map((child) => managerRow(child, true)))
+            : null)
+      }
 
       const bulkBox = askBulk ? h("div", {
         style: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.38)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 4000 },
@@ -3209,7 +3253,7 @@ window.__ModuleLoader__.load({
                     onClick: () => setCollapsed({ ...collapsed, [section.key]: !collapsed[section.key] }),
                   }, (collapsed[section.key] ? "▸ " : "▾ ") + section.label + "（" + section.rows.length + "）")
                   : null,
-                section.label && collapsed[section.key] ? null : section.rows.map(managerRow)))),
+                section.label && collapsed[section.key] ? null : section.rows.map(managerBlock)))),
         askBox,
         bulkBox,
         zoomBox)

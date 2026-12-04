@@ -841,8 +841,12 @@ await testAsync('客户端组件在假 React 下能渲染（抓未定义变量�
   assert(managerText.includes('↑ 2.0.0'), '有新版要在版本号后面标出来')
   assert((managerText.match(/↑ /gu) || []).length === 1, '按路径装的插件不标「可更新」，否则重装会把本地版换成市场版')
   assert(managerText.includes('重装') && managerText.includes('目录'), '每一行要有重装与打开目录')
-  assert(managerText.includes('子包 · 跟随 dsh-alpha'), '子包不能当独立插件开关，要标出来跟随谁')
-  assert(managerText.includes('我的组（2）') && managerText.includes('未分组（2）'), '有分组时按组分块，剩下的归未分组')
+  // 子包不再当独立条目挂在分组里：默认收起，只在父项下面那层可折叠区里出现
+  assert(!managerText.includes('子包 · 跟随 dsh-alpha'), '子包默认收起，不该混在分组列表里')
+  assert(managerText.includes('▸ 子包 1'), '父项要报「▸ 子包 1」，点开才展开')
+  assert(managerText.includes('我的组（1）') && managerText.includes('未分组（2）'), '有分组时按组分块，子包不算进分组条目数')
+  const uiSrcNow = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  assert(uiSrcNow.includes('const managerBlock = (item) =>') && uiSrcNow.includes('managerRow(child, true)'), '子包要画在父项下面那层，缩进且带虚线')
   assert(managerNodes.some((n) => n.type === 'input' && n.props.type === 'search'), '插件管理要有搜索框')
   assert(!managerText.includes("一键更新"), '一键更新只待在「可更新」那一栏里，别的栏不该出现')
   const markUpdated = seen.length
@@ -858,8 +862,11 @@ await testAsync('客户端组件在假 React 下能渲染（抓未定义变量�
   // 子包：父项给一个 ▾ 子包 N 的开关，子项缩进在后面
   assert(managerText.includes('子包 1'), '父项要报「子包 1」并带折叠开关')
   const uiSource = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-  assert(uiSource.includes('hiddenByFold(item)'), '折叠后子包要被过滤掉（不是变灰）')
-  assert(uiSource.includes('+ (item.transitiveOf ? "26px" : "2px")'), '子包要缩进两格')
+
+  assert(uiSource.includes('const childShown = (item) => byTab(item) && matches(item)'), '子包是否显示要由父项决定，不混进分组')
+  assert(uiSource.includes('const parentShown = (item) => !item.transitiveOf'), '子包不许当独立条目出现在列表里')
+  assert(uiSource.includes('kids.map((child) => managerRow(child, true))'), '展开后子包画在父项下面那层')
+  assert(uiSource.includes('const open = Boolean(subFold[item.name]) && kids.length > 0'), '默认收起：没点过就不画子包')
   render(mod.PluginManagerPanel({}))
   render(mod.PluginManagerPanel({ snapshot: managerSnapshot, compact: true }))
   // 插件管理是与「社区资源」同级的主页签，不再塞在社区资源左侧
@@ -2247,7 +2254,11 @@ test('设置页：章节能跳、配色能选、自定义两个颜色留了接�
   assert(source.includes('dsh-modpack-theme'), '要有一个专门注入主题变量的 style 节点')
   assert(source.includes('node.remove()'), '跟宿主原生时要能把注入的样式删干净')
   // 界面风格：新版与经典都能切，经典要能整块跳过配色与章节跳转
-  assert(source.includes('uiStyle: "classic"'), '设置里要有切回改版前的入口')
+  assert(source.includes('{ id: "classic", title: "经典（改版前）"'), '设置里要有切回改版前的入口')
+  assert(source.includes('patch({ uiStyle: choice.id })'), '风格切换按钮要真的落库')
+  // 每个切换卡用自己那套写死的 hex 画预览，不受当前配色影响
+  assert(/border: "1px solid " \+ \(on \? choice\.primary/u.test(source), '界面风格卡要按各自配色画边框')
+  assert(/border: on \? "1\.5px solid " \+ \(preset\.primary/u.test(source), '配色预设卡也要用各自预设色画边框')
   assert(source.includes('classicUiNow') && source.includes('classicUiNow ? null : themeBox'), '经典模式不该渲染配色块')
   assert(source.includes('classicUi'), 'Page 里要按 classic 跳过注入')
 })
