@@ -2565,8 +2565,10 @@ test('社区资源是附属小插件：有自己一层代码与接口，关掉�
   const server = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
   assert(server.includes('const communityRoute ='), '要有统一的社区路由包装')
   assert(server.includes('已关闭（附属小插件没启用）'), '关掉时回 404 并说明')
-  assert(server.includes('mountSubRoutes('), '自带接口表的附属小插件要能整表挂上')
-  assert(server.includes("mountSubRoutes('dsh-modpack-annotate'") && server.includes("mountSubRoutes('dsh-modpack-plugin-tree'"), '代码标注与插件树都要挂上')
+  assert(server.includes('const mountLazySub = (id) =>'), '自带接口表的附属小插件要能整表挂上（按需加载）')
+  assert(server.includes("mountLazySub('dsh-modpack-annotate')") && server.includes("mountLazySub('dsh-modpack-plugin-tree')"), '代码标注与插件树都要挂上')
+  assert(server.includes("import('./annotate/index.mjs')") && server.includes("import('./plugin-tree/index.mjs')"), '两棵树的实现要等第一次调接口才加载')
+  assert(!server.includes("from './plugin-tree/index.mjs'"), '插件树不该在启动时静态 import')
   assert(server.includes('community: (() => {'), 'status 要公开 community')
   const wrapped = (server.match(/communityRoute\('/gu) || []).length
   assertEqual(wrapped, 9, '九条社区接口都要走包装')
@@ -2574,6 +2576,23 @@ test('社区资源是附属小插件：有自己一层代码与接口，关掉�
   const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   assert(cli.includes('这是「整合包」的附属小插件'), '设置里要说明它是附属件')
   assert(cli.includes('社区资源小插件：MarketPanel'), '代码里要标出小插件区块')
+})
+testAsync("附属小插件：manifest 里登记的接口和模块实际挂的接口必须一致", async () => {
+  // 懒加载是拿 manifest 的 routes 去注册路由的，两边一旦漂移，接口就会静默 404。
+  const root = new URL('..', import.meta.url)
+  const cases = [
+    ['annotate', './annotate/index.mjs', 'annotateRoutes', (mod) => mod.annotateRoutes({ root: fileURLToPath(root) })],
+    ['plugin-tree', './plugin-tree/index.mjs', 'treeRoutes', (mod) => mod.treeRoutes({ root: fileURLToPath(root), context: () => ({ profileDir: '/nonexistent', config: {} }) })],
+  ]
+  for (const [dir, spec, fn, build] of cases) {
+    const manifest = JSON.parse(fs.readFileSync(new URL('../' + dir + '/manifest.json', import.meta.url), 'utf8'))
+    const mod = await import(new URL('../' + dir + '/index.mjs', import.meta.url).href)
+    assert(typeof mod[fn] === 'function', dir + ' 要导出 ' + fn)
+    const table = build(mod)
+    const live = table.map((item) => '/dsh-modpack-kit/api' + item.path).sort()
+    const listed = [...manifest.routes].sort()
+    assertEqual(live.join(','), listed.join(','), dir + ' 的 manifest.routes 要与模块接口表一致')
+  }
 })
 test("页面状态：离开再回来保留原样，只有上传凭据不保留", () => {
   const src = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')

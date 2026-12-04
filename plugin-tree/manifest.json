@@ -8,12 +8,15 @@
   "since": "0.3.0",
   "note": "按声明拼插件树与兼容树，界面上像 AE2 配方树一样滚轮缩放、拖动平移",
   "routes": [
+    "/dsh-modpack-kit/api/tree/plugins",
     "/dsh-modpack-kit/api/tree/plugin",
     "/dsh-modpack-kit/api/tree/compat"
   ],
   "ui": {
     "title": "插件树",
-    "panels": ["PluginTree"],
+    "panels": [
+      "PluginTree"
+    ],
     "viewport": "canvas-like svg, wheel zoom 0.35~2.5, drag to pan",
     "settingsBox": "插件树（附属小插件）"
   }

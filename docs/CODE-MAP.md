@@ -54,54 +54,54 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 
 | 路由 | 行 |
 | --- | --- |
-| `status` | 377 |
-| `settings` | 383 |
-| `catalog` | 404 |
-| `catalog/status` | 414 |
-| `catalog/lookup` | 426 |
-| `catalog/sync` | 437 |
-| `catalog/search` | 448 |
-| `market` | 483 |
-| `market/search` | 501 |
-| `market/sync` | 525 |
-| `upload/status` | 539 |
-| `upload/token` | 556 |
-| `upload/preview` | 582 |
-| `upload/submit` | 660 |
-| `market/preview` | 910 |
-| `market/download` | 953 |
-| `versions` | 1040 |
-| `pack/plan` | 1350 |
-| `plugin/install` | 1362 |
-| `plugins` | 1410 |
-| `plugins/toggle` | 1419 |
-| `plugins/reveal` | 1441 |
-| `plugins/icon` | 1453 |
-| `plugins/update-all` | 1470 |
-| `plugins/reinstall` | 1556 |
-| `pack` | 1641 |
-| `jobs/ack` | 1669 |
-| `jobs/dismiss` | 1704 |
-| `jobs/clear` | 1717 |
-| `jobs/cancel` | 1736 |
-| `jobs` | 1759 |
-| `download` | 1766 |
-| `save` | 1794 |
-| `packs` | 1838 |
-| `packs/open` | 1854 |
-| `packs/remove` | 1869 |
-| `pack/drop` | 1898 |
-| `inspect` | 1963 |
-| `install` | 2176 |
-| `install/replace` | 2189 |
-| `history` | 2215 |
-| `history/clear` | 2221 |
-| `history/remove` | 2227 |
-| `plugin-summary` | 2235 |
+| `status` | 401 |
+| `settings` | 407 |
+| `catalog` | 428 |
+| `catalog/status` | 438 |
+| `catalog/lookup` | 450 |
+| `catalog/sync` | 461 |
+| `catalog/search` | 472 |
+| `market` | 507 |
+| `market/search` | 525 |
+| `market/sync` | 549 |
+| `upload/status` | 563 |
+| `upload/token` | 580 |
+| `upload/preview` | 606 |
+| `upload/submit` | 684 |
+| `market/preview` | 934 |
+| `market/download` | 977 |
+| `versions` | 1064 |
+| `pack/plan` | 1374 |
+| `plugin/install` | 1386 |
+| `plugins` | 1434 |
+| `plugins/toggle` | 1443 |
+| `plugins/reveal` | 1465 |
+| `plugins/icon` | 1477 |
+| `plugins/update-all` | 1494 |
+| `plugins/reinstall` | 1580 |
+| `pack` | 1665 |
+| `jobs/ack` | 1693 |
+| `jobs/dismiss` | 1728 |
+| `jobs/clear` | 1741 |
+| `jobs/cancel` | 1760 |
+| `jobs` | 1783 |
+| `download` | 1790 |
+| `save` | 1818 |
+| `packs` | 1862 |
+| `packs/open` | 1878 |
+| `packs/remove` | 1893 |
+| `pack/drop` | 1922 |
+| `inspect` | 1987 |
+| `install` | 2200 |
+| `install/replace` | 2213 |
+| `history` | 2239 |
+| `history/clear` | 2245 |
+| `history/remove` | 2251 |
+| `plugin-summary` | 2259 |
 
 > 全部挂在 `/dsh-modpack-kit/api/` 下；路由体统一 `if (!needPost(req, res)) return` + `await readJsonBody(req)`，不要再写 `fenced()`。
 
-### 附属小插件声明的接口（13 条）
+### 附属小插件声明的接口（14 条）
 
 | 附属小插件 | 开关键 | 路由 |
 | --- | --- | --- |
@@ -116,6 +116,7 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 | `dsh-modpack-community` | `常开` | `upload/submit` |
 | `dsh-modpack-annotate` | `showAnnotate` | `annotate/tree` |
 | `dsh-modpack-annotate` | `showAnnotate` | `annotate/check` |
+| `dsh-modpack-plugin-tree` | `showPluginTree` | `tree/plugins` |
 | `dsh-modpack-plugin-tree` | `showPluginTree` | `tree/plugin` |
 | `dsh-modpack-plugin-tree` | `showPluginTree` | `tree/compat` |
 
@@ -124,11 +125,11 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 
 ## 3. 文件职责与符号
 
-### `index.js`（2324 行）
+### `index.js`（2348 行）
 
 Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度
 
-### `client.js`（4628 行）
+### `client.js`（4618 行）
 
 客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 四块界面 + 悬浮进度窗
 
@@ -323,19 +324,19 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `authorOf` L301
 - `buildPack` L314（导出）
 
-### `lib/plugin-graph.mjs`（394 行）
+### `lib/plugin-graph.mjs`（409 行）
 
 插件树与兼容树：按勾选的插件，从 package.json 声明、manifest、路由表构筑相关性节点与边，并给出版本兼容判定
 
 - `SUB_FILES` L18（导出常量）
 - `readJson` L20
 - `readDeclarations` L29（导出）
-- `readInstalledPackages` L48
-- `versionVerdict` L96
-- `listTreeCandidates` L111（导出）
-- `recordOf` L164
-- `buildRelations` L174（导出）
-- `compatOf` L370（导出）
+- `readInstalledPackages` L53
+- `versionVerdict` L111
+- `listTreeCandidates` L126（导出）
+- `recordOf` L179
+- `buildRelations` L189（导出）
+- `compatOf` L385（导出）
 
 ### `lib/plugin-manager.mjs`（558 行）
 

@@ -1191,7 +1191,6 @@ window.__ModuleLoader__.load({
           return next
         })
       }
-      const setSpec = (name, spec) => setSelected((prev) => ({ ...prev, [name]: { ...prev[name], spec } }))
       const setChoice = (name, choice) => setSelected((prev) => ({ ...prev, [name]: { ...prev[name], choice } }))
       // 同名市场版：装出来是上游原版代码 + 插件默认配置
       const switchMarket = (entry, toMarket) => setSelected((prev) => {
@@ -3572,21 +3571,6 @@ window.__ModuleLoader__.load({
           setLocalPack(data.pack)
           if (typeof props.onPreview === "function") props.onPreview(data.pack)
           setMsg("下面就是它在社区里的样子（本地模拟，还没上传）；两个按钮都走真实的下载与安装流程")
-        } catch (e) {
-          setError((e && e.message) || String(e))
-        } finally { setPreviewBusy("") }
-      }
-
-      const previewDownload = async (saveOnly) => {
-        if (!localPack) return
-        setPreviewBusy(saveOnly ? "save" : "install"); setError(""); setMsg("")
-        try {
-          const data = await api("/market/download", saveOnly ? { id: localPack.id, saveOnly: true } : { id: localPack.id }, 180000)
-          if (!data || data.ok !== true) throw new Error((data && data.error) || "下载失败")
-          if (saveOnly) { setMsg("已下到本机：" + (data.savedName || localPack.name)); return }
-          requestInstall({ token: data.token, fileName: data.fileName, packName: localPack.name })
-          setMsg("已下载并读取：" + localPack.name + "，转到安装页")
-          if (typeof props.onGoInstall === "function") props.onGoInstall()
         } catch (e) {
           setError((e && e.message) || String(e))
         } finally { setPreviewBusy("") }

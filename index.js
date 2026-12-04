@@ -28,7 +28,7 @@ import { loadConfig, saveConfig, pathsFor, profileName, readHistory, appendHisto
 import { listInstalled, dshVersion, readProfilePackage, readBundles, runDshPlugin } from './lib/profile.mjs'
 import { downloadPackage, npmMetadata, pickVersion, fetchLimited, relativeTime, probeRegistry } from './lib/registry.mjs'
 import { buildPack, PackRefused } from './lib/pack.mjs'
-import { inspectPackBuffer, installPack, readPackFromUrl, InstallRefused } from './lib/install.mjs'
+import { inspectPackBuffer, installPack, readPackFromUrl } from './lib/install.mjs'
 import { checkCompatibility } from './lib/compat.mjs'
 import { readMarketGroups, groupViews } from './lib/groups.mjs'
 import { classifyPlugin } from './lib/classify.mjs'
@@ -36,9 +36,7 @@ import { groupFindings } from './lib/scan.mjs'
 import { catalogSummary, searchCatalog, syncCatalog, categoryMapFor, lookupPlugins } from './lib/market-catalog.mjs'
 import { CATEGORY_FALLBACK, marketSummary, searchMarket, syncMarket, findMarketPack, fetchMarketPack } from './lib/modpack-catalog.mjs'
 import { resolveCommunity } from './lib/community.mjs'
-import { SUBPLUGINS, findSubplugin, subEnabled, listSubplugins } from './lib/subplugins.mjs'
-import { annotateRoutes } from './annotate/index.mjs'
-import { treeRoutes } from './plugin-tree/index.mjs'
+import { findSubplugin, subEnabled, listSubplugins } from './lib/subplugins.mjs'
 import { listManaged, setPluginEnabled, reinstallPlugin, resolveReinstallVersion, revealPluginDir, isValidPluginName, isValidVersion, pluginIcon, updatableItems, updatePlugins } from './lib/plugin-manager.mjs'
 import { whoAmI, openPackPullRequest, entryFileName, packFileName, ensureRelease, uploadReleaseAsset } from './lib/github.mjs'
 import { parseYaml } from './lib/yamlish.mjs'
@@ -46,7 +44,7 @@ import { readPatch } from './lib/profile.mjs'
 import { buildReadme } from './lib/manifest.mjs'
 import { rewritePackManifest } from './lib/repack.mjs'
 import { testModeOn, playTestJob, testNote, testStepsFor } from './lib/testmode.mjs'
-import { sendJson as json, readBody, readRawBody, readJsonBody, MAX_JSON_BODY, MAX_DROP_BODY } from './lib/http.mjs'
+import { sendJson as json, readRawBody, readJsonBody, MAX_DROP_BODY } from './lib/http.mjs'
 
 const VERSION = (() => {
   try { return JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version || '0.0.0' } catch { return '0.0.0' }
@@ -234,14 +232,40 @@ export default {
 
     const communityRoute = (pathname, handler) => subRoute('dsh-modpack-community', pathname, handler)
 
-    // 代码标注、插件树这两个附属小插件自己带接口表；宿主只负责鉴权、方法校验与 JSON 包装，
-    // 所以它们（以及任何照这个契约写的第三方实现）都能脱离界面单独跑。
-    const mountSubRoutes = (id, table) => {
-      for (const item of table) {
-        route('/dsh-modpack-kit/api' + item.path, async (req, res) => {
-          const manifest = (() => { try { return findSubplugin(ROOT, id) } catch { return null } })()
-          if (manifest && !subEnabled(manifest, config)) {
-            json(res, 404, { ok: false, error: (manifest.label || manifest.name) + '已关闭（附属小插件没启用）：在设置 → 附属小插件里打开' })
+    // 代码标注、插件树这两个附属小插件自己带接口表；宿主只负责鉴权、方法校验与 JSON 包装。
+    // 它们的实现按需加载：启动时只读各自的 manifest（几百字节）来登记路由，
+    // 第一次真的有人调接口时才 import（插件树那条会顺带拉进 lib/plugin-graph.mjs）。
+    const subEngines = new Map()
+    const subTable = (id) => {
+      if (!subEngines.has(id)) {
+        const builders = {
+          'dsh-modpack-annotate': () => import('./annotate/index.mjs').then((mod) => mod.annotateRoutes({ root: ROOT })),
+          'dsh-modpack-plugin-tree': () => import('./plugin-tree/index.mjs').then((mod) => mod.treeRoutes({ root: ROOT, context: () => ({ profileDir: profileDir(), config }) })),
+        }
+        const build = builders[id]
+        if (!build) return null
+        const promise = build().catch((error) => {
+          subEngines.delete(id)
+          throw error
+        })
+        subEngines.set(id, promise)
+      }
+      return subEngines.get(id)
+    }
+    const mountLazySub = (id) => {
+      const manifest = (() => { try { return findSubplugin(ROOT, id) } catch { return null } })()
+      const listed = manifest && Array.isArray(manifest.routes) ? manifest.routes : []
+      for (const fullPath of listed) {
+        route(fullPath, async (req, res) => {
+          const now = (() => { try { return findSubplugin(ROOT, id) } catch { return null } })()
+          if (now && !subEnabled(now, config)) {
+            json(res, 404, { ok: false, error: subLabel(now) + '已关闭（附属小插件没启用）：在设置 → 附属小插件里打开' })
+            return
+          }
+          const table = await subTable(id)
+          const item = (table || []).find((one) => one.path === fullPath || '/dsh-modpack-kit/api' + one.path === fullPath)
+          if (!item) {
+            json(res, 404, { ok: false, error: '这个附属小插件没有登记这条接口：' + fullPath })
             return
           }
           const methods = Array.isArray(item.methods) && item.methods.length ? item.methods : ['GET']
@@ -254,8 +278,8 @@ export default {
         })
       }
     }
-    mountSubRoutes('dsh-modpack-annotate', annotateRoutes({ root: ROOT }))
-    mountSubRoutes('dsh-modpack-plugin-tree', treeRoutes({ root: ROOT, context: () => ({ profileDir: profileDir(), config }) }))
+    mountLazySub('dsh-modpack-annotate')
+    mountLazySub('dsh-modpack-plugin-tree')
 
     function pendingBytes() {
       let total = 0
