@@ -23,6 +23,7 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 
 | 想改什么 | 先看 | 关键符号 | 常用 grep |
 | --- | --- | --- | --- |
+| 测试模式（只走流程） | `lib/testmode.mjs` | `testModeOn`、`playTestJob`、`testStepsFor` | `grep -n "function playTestJob" lib/testmode.mjs` |
 | 打包流程 / 三种策略 | `lib/pack.mjs` | `buildPack`、`strategy`、`embedded`、`tick` | `grep -n "function buildPack" lib/pack.mjs` |
 | 包格式 / 清单字段 | `lib/manifest.mjs` | `buildManifest`、`normalizeManifest`、`normalizePlugin`、`buildReadme` | `grep -n "normalizePlugin" lib/manifest.mjs` |
 | 安装（市场版优先 / 回退） | `lib/install.mjs` | `installPack`、`installSpec`、`preferMarketSpec`、`applyMarketGroups` | `grep -n "preferMarketSpec" lib/install.mjs` |
@@ -53,50 +54,50 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 
 | 路由 | 行 |
 | --- | --- |
-| `status` | 374 |
-| `settings` | 380 |
-| `catalog` | 401 |
-| `catalog/status` | 411 |
-| `catalog/lookup` | 423 |
-| `catalog/sync` | 434 |
-| `catalog/search` | 445 |
-| `market` | 480 |
-| `market/search` | 498 |
-| `market/sync` | 522 |
-| `upload/status` | 536 |
-| `upload/token` | 553 |
-| `upload/preview` | 579 |
-| `upload/submit` | 657 |
-| `market/preview` | 906 |
-| `market/download` | 949 |
-| `versions` | 1036 |
-| `pack/plan` | 1341 |
-| `plugin/install` | 1353 |
-| `plugins` | 1397 |
-| `plugins/toggle` | 1406 |
-| `plugins/reveal` | 1424 |
-| `plugins/icon` | 1436 |
-| `plugins/update-all` | 1453 |
-| `plugins/reinstall` | 1530 |
-| `pack` | 1609 |
-| `jobs/ack` | 1633 |
-| `jobs/dismiss` | 1668 |
-| `jobs/clear` | 1681 |
-| `jobs/cancel` | 1700 |
-| `jobs` | 1723 |
-| `download` | 1730 |
-| `save` | 1745 |
-| `packs` | 1784 |
-| `packs/open` | 1800 |
-| `packs/remove` | 1815 |
-| `pack/drop` | 1840 |
-| `inspect` | 1905 |
-| `install` | 2102 |
-| `install/replace` | 2115 |
-| `history` | 2141 |
-| `history/clear` | 2147 |
-| `history/remove` | 2153 |
-| `plugin-summary` | 2161 |
+| `status` | 377 |
+| `settings` | 383 |
+| `catalog` | 404 |
+| `catalog/status` | 414 |
+| `catalog/lookup` | 426 |
+| `catalog/sync` | 437 |
+| `catalog/search` | 448 |
+| `market` | 483 |
+| `market/search` | 501 |
+| `market/sync` | 525 |
+| `upload/status` | 539 |
+| `upload/token` | 556 |
+| `upload/preview` | 582 |
+| `upload/submit` | 660 |
+| `market/preview` | 910 |
+| `market/download` | 953 |
+| `versions` | 1040 |
+| `pack/plan` | 1350 |
+| `plugin/install` | 1362 |
+| `plugins` | 1410 |
+| `plugins/toggle` | 1419 |
+| `plugins/reveal` | 1441 |
+| `plugins/icon` | 1453 |
+| `plugins/update-all` | 1470 |
+| `plugins/reinstall` | 1556 |
+| `pack` | 1641 |
+| `jobs/ack` | 1669 |
+| `jobs/dismiss` | 1704 |
+| `jobs/clear` | 1717 |
+| `jobs/cancel` | 1736 |
+| `jobs` | 1759 |
+| `download` | 1766 |
+| `save` | 1794 |
+| `packs` | 1838 |
+| `packs/open` | 1854 |
+| `packs/remove` | 1869 |
+| `pack/drop` | 1898 |
+| `inspect` | 1963 |
+| `install` | 2176 |
+| `install/replace` | 2189 |
+| `history` | 2215 |
+| `history/clear` | 2221 |
+| `history/remove` | 2227 |
+| `plugin-summary` | 2235 |
 
 > 全部挂在 `/dsh-modpack-kit/api/` 下；路由体统一 `if (!needPost(req, res)) return` + `await readJsonBody(req)`，不要再写 `fenced()`。
 
@@ -123,11 +124,11 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 
 ## 3. 文件职责与符号
 
-### `index.js`（2250 行）
+### `index.js`（2324 行）
 
 Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度
 
-### `client.js`（4611 行）
+### `client.js`（4628 行）
 
 客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 四块界面 + 悬浮进度窗
 
@@ -322,7 +323,7 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `authorOf` L301
 - `buildPack` L314（导出）
 
-### `lib/plugin-graph.mjs`（398 行）
+### `lib/plugin-graph.mjs`（394 行）
 
 插件树与兼容树：按勾选的插件，从 package.json 声明、manifest、路由表构筑相关性节点与边，并给出版本兼容判定
 
@@ -334,8 +335,7 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `listTreeCandidates` L111（导出）
 - `recordOf` L164
 - `buildRelations` L174（导出）
-- `subIdOf` L369（导出）
-- `compatOf` L374（导出）
+- `compatOf` L370（导出）
 
 ### `lib/plugin-manager.mjs`（558 行）
 
@@ -429,7 +429,7 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `testBounds` L113
 - `satisfies` L129（导出）
 
-### `lib/store.mjs`（267 行）
+### `lib/store.mjs`（270 行）
 
 本地状态：settings.json / history.json / 目录路径 / 默认配置与 clamp
 
@@ -440,18 +440,18 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `HOSTS_VERSION` L48（导出常量）
 - `NET_VERSION` L50（导出常量）
 - `DEFAULT_CONFIG` L52（导出常量）
-- `pathsFor` L120（导出）
-- `clampConfig` L133（导出）
-- `loadConfig` L176（导出）
-- `writeJsonAtomic` L199（导出）
-- `saveConfig` L206（导出）
-- `readHistory` L212（导出）
-- `appendHistory` L221（导出）
-- `clearHistory` L229（导出）
-- `removeHistory` L235（导出）
-- `appendLog` L242（导出）
-- `slugify` L252（导出）
-- `ensureDir` L263（导出）
+- `pathsFor` L122（导出）
+- `clampConfig` L135（导出）
+- `loadConfig` L179（导出）
+- `writeJsonAtomic` L202（导出）
+- `saveConfig` L209（导出）
+- `readHistory` L215（导出）
+- `appendHistory` L224（导出）
+- `clearHistory` L232（导出）
+- `removeHistory` L238（导出）
+- `appendLog` L245（导出）
+- `slugify` L255（导出）
+- `ensureDir` L266（导出）
 
 ### `lib/subplugins.mjs`（142 行）
 
@@ -474,6 +474,19 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `readTarball` L58（导出）
 - `stripPackagePrefix` L108（导出）
 - `tarLimits` L117（导出常量）
+
+### `lib/testmode.mjs`（103 行）
+
+测试模式：开着时把打包/下载/安装/更新/重装/启停/上传都变成只走流程（进度与弹窗照常）
+
+- `TEST_PREFIX` L13（导出常量）
+- `testModeOn` L16（导出）
+- `testNote` L21（导出）
+- `stepDelay` L26
+- `TEST_STEPS` L36（导出常量）
+- `testStepsFor` L57（导出）
+- `playTestJob` L69（导出）
+- `testPayload` L100（导出）
 
 ### `lib/yamlish.mjs`（419 行）
 

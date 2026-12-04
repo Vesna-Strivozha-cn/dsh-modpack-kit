@@ -2175,7 +2175,22 @@ window.__ModuleLoader__.load({
 
       const textList = (key) => (Array.isArray(cfg[key]) ? cfg[key].join("\n") : "")
 
+      // 测试模式：所有会真的下载 / 安装 / 改本机的操作只走流程，进度与弹窗照常（服务端见 lib/testmode.mjs）
+      const testModeBox = h("div", {
+        style: { ...box, display: "flex", flexDirection: "column", gap: "8px", border: cfg.testMode === true ? "1px solid #ff9a3c" : "0.5px solid var(--dsw-alias-border-l2)" },
+      },
+        h("div", { style: { ...strong, color: cfg.testMode === true ? "#ff9a3c" : undefined } }, "测试模式" + (cfg.testMode === true ? "（已开启）" : "")),
+        h(Switch, {
+          checked: cfg.testMode === true,
+          label: "所有操作只走流程，不真下载、不真安装、不改本机",
+          title: "开着时：打包不写文件、下载给占位文件、安装只读包不写 profile、一键更新与重装只演步骤、启停不落盘、上传一律按演练走。进度窗与确认弹窗照常出现。",
+          onChange: (v) => { setField("testMode", v); patch({ testMode: v }) },
+        }),
+        h("div", { style: hint }, "方便试流程：打包 / 下载 / 安装 / 一键更新 / 重装 / 启停 / 上传都只演一遍，进度与弹窗照常；真下载、真写 profile、真改插件市场那份状态都不做。装包时的「读包 + 校验 + 扫描」仍是真的（只读），所以检查结果照常能看。"),
+        cfg.testMode === true ? h("div", { style: { ...hint, color: "#ff9a3c" } }, "注意：现在整台机器看到的都是流程，做完测试记得关掉。") : null)
+      
       return h("div", { style: { display: "flex", flexDirection: "column", gap: "14px" } },
+        testModeBox,
         h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "10px" } },
           h("div", { style: strong }, "扫描与安装策略"),
           h("div", { style: row },
@@ -4422,7 +4437,9 @@ window.__ModuleLoader__.load({
           },
         },
           h("div", { style: { maxWidth: "1020px", margin: "0 auto", width: "100%", display: "flex", flexDirection: "column", gap: "10px" } },
-            h("div", { style: row }, tabs.map(([key, text]) => tabBtn(key, text)), envLine, refreshNote ? h("span", { style: hint }, refreshNote) : null, refreshMsg ? h("span", { style: { ...hint, color: "#ff6b6b" } }, refreshMsg) : null, treeBtn, recallBtn, refreshBtn),
+            h("div", { style: row },
+            status && status.testMode ? h("span", { style: { ...chip, color: "#ff9a3c", border: "1px solid #ff9a3c", fontWeight: 600 }, title: "设置里开着「测试模式」：打包/下载/安装/更新/重装/启停都只走流程，不会真的动本机" }, "测试模式") : null,
+            tabs.map(([key, text]) => tabBtn(key, text)), envLine, refreshNote ? h("span", { style: hint }, refreshNote) : null, refreshMsg ? h("span", { style: { ...hint, color: "#ff6b6b" } }, refreshMsg) : null, treeBtn, recallBtn, refreshBtn),
           eggNode,
           unlagNode,
             treeNode,

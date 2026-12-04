@@ -1000,6 +1000,40 @@ await step('附属小插件：清单、标注自检、两棵树都能读，关�
   assert.equal(back.code, 200, '再打开要能恢复')
 })
 
+await step('测试模式：写本机与联网的入口都只演流程，不真动手', async () => {
+  const dirBefore = (await call('/dsh-modpack-kit/api/packs')).data.items.map((item) => item.name).sort()
+  const on = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { testMode: true } } })
+  assert.equal(on.code, 200, '打开测试模式')
+  const status = await call('/dsh-modpack-kit/api/status')
+  assert.equal(status.data.testMode, true, '状态里要能看出测试模式开着')
+
+  // 打包：走同一套流程，但回 test:true 且 packs 目录里不该多出文件
+  const packed = await call('/dsh-modpack-kit/api/pack', { method: 'POST', body: { selection: [{ name: 'dsh-modpack-kit', choice: 'preset' }], options: { strategy: 'lite', name: '测试模式包' } } })
+  assert.equal(packed.code, 200, '测试模式打包也要 200')
+  assert.equal(packed.data.test, true, '打包结果要标 test')
+  assert.ok(String(packed.data.note || '').includes('测试模式'), 'note 要说清是测试模式')
+  const dirAfter = (await call('/dsh-modpack-kit/api/packs')).data.items.map((item) => item.name).sort()
+  assert.deepEqual(dirAfter, dirBefore, '测试模式打包不该往 packs 目录写文件')
+
+  // 删除安装包：不删
+  const removed = await call('/dsh-modpack-kit/api/packs/remove', { method: 'POST', body: { name: 'never-existed.dshpack' } })
+  assert.equal(removed.code, 200, '测试模式下删除也走流程')
+  assert.equal(removed.data.test, true)
+
+  // 启停：不写插件市场那份状态
+  const toggled = await call('/dsh-modpack-kit/api/plugins/toggle', { method: 'POST', body: { name: 'dsh-modpack-kit', enabled: false } })
+  assert.equal(toggled.code, 200, '测试模式启停 200')
+  assert.equal(toggled.data.test, true, '启停要标 test')
+  const listed = await call('/dsh-modpack-kit/api/plugins')
+  const self = listed.data.items.find((item) => item.name === 'dsh-modpack-kit')
+  assert.ok(!self || self.enabled !== false, '测试模式不该把插件真的停用掉')
+
+  const off = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { testMode: false } } })
+  assert.equal(off.code, 200, '关掉测试模式')
+  const after = await call('/dsh-modpack-kit/api/status')
+  assert.equal(after.data.testMode, false, '关掉后状态要跟着变')
+})
+
 console.log(report.join('\n'))
 if (process.exitCode) console.log('host smoke: 有失败项')
 else console.log('host smoke: 全部通过（' + report.length + ' 项）')

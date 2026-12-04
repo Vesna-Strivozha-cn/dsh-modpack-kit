@@ -20,6 +20,7 @@ import { assertAllowedUrl, parseCurlResponse, NET_DEFAULTS } from '../lib/net.mj
 import { readMarketGroups, groupViews, applyMarketGroups } from '../lib/groups.mjs'
 import { marketSummary, searchMarket, findMarketPack } from '../lib/modpack-catalog.mjs'
 import { parseMarketText, diffTargets, communityInHeadline } from '../dev/tools/market-text.mjs'
+import { testModeOn, playTestJob, testStepsFor, testNote } from '../lib/testmode.mjs'
 
 const results = []
 let failed = 0
@@ -2753,6 +2754,40 @@ test("一键更新：停用的与按路径装的不进批量，图标只从已�
   assert(cli.includes('/plugins/icon?name='), '行首图标要问 /plugins/icon')
   assert(cli.includes('setZoomIcon'), '点图标要看大图')
   assert(cli.includes('objectFit: "cover"'), '图标按原比例裁切显示')
+})
+
+await testAsync('测试模式：所有写本机 / 联网的入口都只演流程，进度照样走', async () => {
+  assert(testModeOn({ testMode: true }), 'config.testMode 为 true 时算开着')
+  assert(!testModeOn({}), '默认关着')
+  assert(!testModeOn({ testMode: 'yes' }), '只认真布尔 true')
+  assert(testNote('打包').includes('测试模式'), 'note 要写明是测试模式')
+  assert(testStepsFor('pack').length >= 3, '打包要有几步可演')
+  assert(testStepsFor('没这个').length >= 1, '不认识的类型也要有兜底步骤')
+
+  const job = { status: 'running', pct: 0, note: '', data: {} }
+  await playTestJob(job, testStepsFor('install'), { action: '安装', data: { manifest: { name: 'x' } } })
+  assertEqual(job.status, 'done', '演完要 done，不能留 running')
+  assertEqual(job.pct, 100, '演完 pct 到 100')
+  assertEqual(job.data.test, true, '结果要标 test')
+  assertEqual(job.data.manifest.name, 'x', '额外数据要并进去')
+  assert(job.steps.every((step) => step.state === 'done'), '每一步都要标 done')
+  assert(job.note.includes('测试模式'), 'finished note 要提测试模式')
+
+  const cancelled = { status: 'running', pct: 0, note: '', data: {}, cancelled: true }
+  await playTestJob(cancelled, testStepsFor('update'), { action: '更新', cancelled: () => true })
+  assertEqual(cancelled.status, 'cancelled', '点取消要能中途停')
+
+  // 源码级：守卫要真的接在写本机 / 联网的入口上
+  const indexText = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const guards = (indexText.match(/testModeOn\(config\)/gu) || []).length
+  assert(guards >= 8, '测试模式守卫至少要覆盖 8 个入口，现在只有 ' + guards)
+  for (const route of ['download', 'save', 'packs/remove', 'plugin/install', 'plugins/toggle', 'plugins/update-all', 'plugins/reinstall']) {
+    assert(indexText.includes("route('/dsh-modpack-kit/api/" + route + "'"), '路由 ' + route + ' 应该在 index.js 里')
+  }
+  const clientText = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  assert(clientText.includes('"测试模式" + (cfg.testMode === true ? "（已开启）" : "")'), '设置页要有测试模式的标题态')
+  assert(clientText.includes('patch({ testMode: v })'), '开关要能写回设置')
+  assert(clientText.includes('所有操作只走流程'), '开关文案要说清是只走流程')
 })
 
 for (const [state, name, detail] of results) {

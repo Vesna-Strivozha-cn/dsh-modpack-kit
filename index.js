@@ -45,6 +45,7 @@ import { parseYaml } from './lib/yamlish.mjs'
 import { readPatch } from './lib/profile.mjs'
 import { buildReadme } from './lib/manifest.mjs'
 import { rewritePackManifest } from './lib/repack.mjs'
+import { testModeOn, playTestJob, testNote, testStepsFor } from './lib/testmode.mjs'
 import { sendJson as json, readBody, readRawBody, readJsonBody, MAX_JSON_BODY, MAX_DROP_BODY } from './lib/http.mjs'
 
 const VERSION = (() => {
@@ -109,6 +110,8 @@ export default {
         electron: process.versions.electron || '',
         dshVersion: version,
         pluginVersion: VERSION,
+        // 测试模式：界面据此在顶部挂一个橙色标记，免得有人以为真装了东西
+        testMode: testModeOn(config),
         profile: profileName(config),
         paths: pathsFor(config),
         catalog,
@@ -676,7 +679,8 @@ export default {
       const host = body.host === 'release' ? 'release' : 'repo'
       // 演练：把整套检查（类型、读包、改词条、封面、条目拼装）真跑一遍，
       // 但不碰 GitHub、不开 PR、不需要凭据。用来验实现，也方便先看条目长什么样。
-      const dryRun = body.dryRun === true
+      // 测试模式：上传一律按「演练」处理，连凭据都不读
+      const dryRun = body.dryRun === true || testModeOn(config)
       const ownerRepo = String(body.repo || '').trim()
       const tag = String(body.tag || '').trim()
 
@@ -1312,6 +1316,11 @@ const COVER_MAX_BYTES = 300 * 1024
     }
     const startPackJob = (body, label) => {
       const job = createJob('pack', label || ('打包「' + String((body.options && body.options.name) || 'DSH 整合包') + '」'))
+      if (testModeOn(config)) {
+        // 测试模式：不打包、不联网、不写文件，只把流程与进度演一遍（见 lib/testmode.mjs）
+        playTestJob(job, testStepsFor('pack'), { action: '打包', cancelled: () => Boolean(job.cancelled), data: { selection: Array.isArray(body.selection) ? body.selection : [] } })
+        return job
+      }
       // 留一份原始请求：风险停下来之后，界面上点「我知道在干什么」要能照原样再跑一次
       try {
         job.body = JSON.parse(JSON.stringify({
@@ -1360,6 +1369,10 @@ const COVER_MAX_BYTES = 300 * 1024
       }
       const version = typeof body.version === 'string' ? body.version.trim() : ''
       const wanted = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/u.test(version) ? name + '@' + version : name
+      if (testModeOn(config)) {
+        json(res, 200, { ok: true, test: true, note: testNote('安装插件'), spec: wanted, application: 'restart-required', restartRequired: true, error: '', output: '' })
+        return
+      }
       const manager = ctx.get('pluginManager')
       try {
         if (manager && typeof manager.installBundle === 'function') {
@@ -1409,6 +1422,10 @@ const COVER_MAX_BYTES = 300 * 1024
       const name = typeof body.name === 'string' ? body.name.trim() : ''
       if (!isValidPluginName(name)) { json(res, 400, { ok: false, error: '插件名不合法' }); return }
       if (typeof body.enabled !== 'boolean') { json(res, 400, { ok: false, error: 'enabled 要给 true 或 false' }); return }
+      if (testModeOn(config)) {
+        json(res, 200, { ok: true, test: true, note: testNote(body.enabled ? '启用插件' : '停用插件'), name, enabled: body.enabled, restartRequired: true })
+        return
+      }
       try {
         json(res, 200, { ok: true, ...setPluginEnabled(profileDir(), name, body.enabled) })
       } catch (error) {
@@ -1471,6 +1488,15 @@ const COVER_MAX_BYTES = 300 * 1024
         return
       }
       const job = createJob('update', '一键更新 ' + targets.length + ' 个插件')
+      if (testModeOn(config)) {
+        const skipped = items.filter((item) => item.hasUpdate && updatableItems([item]).length === 0).map((item) => item.name)
+        playTestJob(job, testStepsFor('update'), {
+          action: '更新',
+          cancelled: () => Boolean(job.cancelled),
+          data: { updated: targets.map((item) => ({ name: item.name, from: item.version, to: item.latest })), failed: [], skipped },
+        })
+        return
+      }
       job.steps = targets.map((item) => ({ key: item.name, label: item.name + (item.latest ? ' → ' + item.latest : ''), state: 'pending', note: '' }))
       job.note = '准备更新 ' + targets.length + ' 个插件'
       job.data = { names: targets.map((item) => item.name), skipped: items.filter((item) => item.hasUpdate && !updatableItems([item]).length).map((item) => item.name) }
@@ -1561,6 +1587,12 @@ const COVER_MAX_BYTES = 300 * 1024
           if (index === at && step.state === 'pending') step.state = 'running'
         })
       }
+      if (testModeOn(config)) {
+        // 测试模式：步骤清单照旧显示，但一条也不执行（不卸载、不安装、不动配置）
+        playTestJob(job, testStepsFor('reinstall'), { action: '重装', cancelled: () => Boolean(job.cancelled), data: { name, target, keepConfig } })
+        json(res, 200, { ok: true, job: publicJob(job), target, test: true })
+        return
+      }
       json(res, 200, { ok: true, job: publicJob(job), target })
       ;(async () => {
         try {
@@ -1623,6 +1655,10 @@ const COVER_MAX_BYTES = 300 * 1024
       if (body.async === true || body.background === true) {
         const job = startPackJob(body)
         json(res, 200, { ok: true, async: true, job: publicJob(job) })
+        return
+      }
+      if (testModeOn(config)) {
+        json(res, 200, { ok: true, test: true, note: testNote('打包'), selection: [], groups: [] })
         return
       }
       const payload = await performPack(body, null)
@@ -1730,6 +1766,19 @@ const COVER_MAX_BYTES = 300 * 1024
     route('/dsh-modpack-kit/api/download', async (req, res) => {
       if (!needPost(req, res)) return
       const body = await readJsonBody(req)
+      const safeName0 = String(body.fileName || 'pack.dshpack').replace(/[^\w.\-]+/gu, '_')
+      if (testModeOn(config)) {
+        // 测试模式：不吐真实包体，给一份能存下来的占位文件，保存对话框、文件名、大小照走
+        const fake = Buffer.from('测试模式：这份「' + safeName0 + '」只是流程占位，里面没有真的整合包数据。\n', 'utf8')
+        res.writeHead(200, {
+          'Content-Type': 'application/octet-stream',
+          'Content-Disposition': 'attachment; filename="' + safeName0 + '"',
+          'Content-Length': fake.length,
+          'Cache-Control': 'no-store',
+        })
+        res.end(fake)
+        return
+      }
       const item = pending.get(String(body.token || ''))
       if (!item) { json(res, 404, { ok: false, error: '打包结果已过期，请重新打包' }); return }
       const safeName = String(body.fileName || item.fileName || 'pack.dshpack').replace(/[^\w.\-]+/gu, '_')
@@ -1745,6 +1794,11 @@ const COVER_MAX_BYTES = 300 * 1024
     route('/dsh-modpack-kit/api/save', async (req, res) => {
       if (!needPost(req, res)) return
       const body = await readJsonBody(req)
+      if (testModeOn(config)) {
+        const fakeName = slugify(body.fileName || 'test-pack', 'pack') + '.dshpack'
+        json(res, 200, { ok: true, test: true, note: testNote('保存'), path: path.join(pathsFor(config).packs, fakeName), size: 0 })
+        return
+      }
       const item = pending.get(String(body.token || ''))
       if (!item) { json(res, 404, { ok: false, error: '打包结果已过期，请重新打包' }); return }
       const paths = pathsFor(config)
@@ -1823,6 +1877,10 @@ const COVER_MAX_BYTES = 300 * 1024
       }
       const name = raw
       const dir = pathsFor(config).packs
+      if (testModeOn(config)) {
+        json(res, 200, { ok: true, test: true, note: testNote('删除安装包'), dir, items: listPacks(dir).items })
+        return
+      }
       const target = path.join(dir, name)
       if (path.dirname(target) !== path.resolve(dir)) { json(res, 400, { ok: false, error: '不在插件自己的 packs 目录里' }); return }
       try {
@@ -2056,6 +2114,22 @@ const COVER_MAX_BYTES = 300 * 1024
         }
         push(4, '读取整合包')
         const inspected = await inspectInput(body)
+        if (testModeOn(config)) {
+          // 测试模式：包是真读的（校验 / 扫描 / 清单都照跑，只读不写），安装这一步只演
+          if (job) {
+            await playTestJob(job, testStepsFor('install'), { action: '安装', cancelled: () => Boolean(job.cancelled), data: { manifest: inspected.manifest && inspected.manifest.name, items: [] } })
+          }
+          return {
+            ok: true,
+            test: true,
+            note: testNote('安装'),
+            actions: [],
+            manifest: inspected.manifest,
+            scan: inspected.scan,
+            integrity: inspected.integrity,
+            report: inspected.report,
+          }
+        }
         const payload = await runInstall(inspected, body, job)
         // 装完按设置把这份安装包清掉：只删插件自己 packs 目录里的文件，别的路径不碰
         if (payload && payload.ok && config.autoClearPack === true) {
