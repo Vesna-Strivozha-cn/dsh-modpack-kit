@@ -2766,7 +2766,8 @@ window.__ModuleLoader__.load({
     function PluginManagerPanel(props) {
       const compact = props && props.compact === true
       const cached = managerUi.value
-      const [tab, setTab] = useState(cached.tab || "all")
+      // props.initialTab：给测试与深链用（默认回到上次那一栏）
+      const [tab, setTab] = useState((props && props.initialTab) || cached.tab || "all")
       const [query, setQuery] = useState(cached.query || "")
       // props.snapshot 可以直接塞一份列表进来（测试 / 预渲染用）；平时走 /plugins
       const [data, setData] = useState(cached.data || (props && props.snapshot) || null)
@@ -3028,18 +3029,7 @@ window.__ModuleLoader__.load({
       return h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
         h("div", { style: row },
           h("div", { style: { ...strong, fontSize: compact ? "13px" : "14px" } }, "插件管理"),
-          data ? h("span", { style: hint }, data.marketPresent ? "与插件市场同一份停用名单 · 共 " + counts.all + " 个" : "没装插件市场：停用写配置层 · 共 " + counts.all + " 个") : h("span", { style: hint }, "读取中…"),
-          h("div", { style: { marginLeft: "auto", display: "flex", gap: "6px", alignItems: "center" } },
-            data
-              ? h("button", {
-                type: "button",
-                style: { ...chipBtn, ...(bulkReady.length ? { color: "#fff", background: "#2f6bf3", borderColor: "#2f6bf3", fontWeight: 600 } : null) },
-                disabled: busy !== "" || !bulkReady.length,
-                title: bulkReady.length ? "更新这 " + bulkReady.length + " 个插件（停用的、按路径装的不在内）" : "没有可更新且启用中的插件",
-                onClick: () => setAskBulk({ names: bulkReady.map((item) => item.name) }),
-              }, "一键更新 (" + bulkReady.length + ")")
-              : null,
-            h("button", { type: "button", style: chipBtn, disabled: busy !== "", onClick: () => load() }, busy === "load" ? "读取中…" : "刷新"))),
+          data ? h("span", { style: hint }, data.marketPresent ? "与插件市场同一份停用名单 · 共 " + counts.all + " 个" : "没装插件市场：停用写配置层 · 共 " + counts.all + " 个") : h("span", { style: hint }, "读取中…")),
         h("input", {
           type: "search",
           style: { ...input, width: "100%" },
@@ -3060,11 +3050,27 @@ window.__ModuleLoader__.load({
               fontWeight: tab === entry.id ? 600 : 400,
             },
           }, entry.label + " (" + tabCount(entry.id) + ")")),
+          // 一键更新只属于「可更新」这一栏：别的栏看这个按钮只会误点，所以只在可更新栏里出现
+          data && tab === "updated"
+            ? h("button", {
+              type: "button",
+              style: {
+                height: "26px", padding: "0 12px", borderRadius: "999px", cursor: bulkReady.length && busy === "" ? "pointer" : "default",
+                fontFamily: "inherit", fontSize: "12.5px", fontWeight: 600,
+                border: "1px solid " + (bulkReady.length ? "#2f6bf3" : "var(--dsw-alias-border-l2)"),
+                background: bulkReady.length ? "#2f6bf3" : "transparent",
+                color: bulkReady.length ? "#fff" : "var(--dsw-alias-label-secondary)",
+              },
+              disabled: busy !== "" || !bulkReady.length,
+              title: bulkReady.length ? "更新这 " + bulkReady.length + " 个插件（停用的、按路径装的不在内）" : "可更新栏里没有「启用中且按版本装」的插件",
+              onClick: () => setAskBulk({ names: bulkReady.map((item) => item.name) }),
+            }, "一键更新 (" + bulkReady.length + ")")
+            : null,
           data && data.marketPresent === false ? h("span", { style: { ...hint, marginLeft: "auto" } }, "没装插件市场也能开关，只是停用写进配置层") : null),
         error ? h(Notice, { tone: "bad" }, error) : null,
         msg ? h(Notice, { tone: "ok" }, msg) : null,
         !data
-          ? h("div", { style: hint }, busy === "load" ? "正在读取本机插件…" : "还没读到插件列表。点右上角「刷新」试试。")
+          ? h("div", { style: hint }, busy === "load" ? "正在读取本机插件…" : "还没读到插件列表。用页签行的「刷新」重来一次。")
           : ordered.length === 0
             ? h("div", { style: hint }, items.length === 0 ? "这个 profile 里还没有装任何插件。" : "没有符合当前筛选的插件。")
             : h("div", { style: { display: "flex", flexDirection: "column", gap: "2px", maxHeight: compact ? "340px" : "none", overflow: compact ? "auto" : "visible" } },

@@ -842,7 +842,11 @@ await testAsync('客户端组件在假 React 下能渲染（抓未定义变量�
   assert(managerText.includes('子包 · 跟随 dsh-alpha'), '子包不能当独立插件开关，要标出来跟随谁')
   assert(managerText.includes('我的组（2）') && managerText.includes('未分组（2）'), '有分组时按组分块，剩下的归未分组')
   assert(managerNodes.some((n) => n.type === 'input' && n.props.type === 'search'), '插件管理要有搜索框')
-  assert(managerText.includes("一键更新 (1)"), '一键更新只数「可更新 + 启用中 + 没按路径装」的（快照里只有 dsh-alpha 符合）')
+  assert(!managerText.includes("一键更新"), '一键更新只待在「可更新」那一栏里，别的栏不该出现')
+  const markUpdated = seen.length
+  render(mod.PluginManagerPanel({ snapshot: managerSnapshot, initialTab: 'updated' }))
+  const updatedText = seen.slice(markUpdated).map((n) => (Array.isArray(n.children) ? n.children.join(' ') : '')).join(' ')
+  assert(updatedText.includes("一键更新 (1)"), '一键更新只数「可更新 + 启用中 + 没按路径装」的（快照里只有 dsh-alpha 符合）')
   render(mod.PluginManagerPanel({}))
   render(mod.PluginManagerPanel({ snapshot: managerSnapshot, compact: true }))
   // 插件管理是与「社区资源」同级的主页签，不再塞在社区资源左侧
