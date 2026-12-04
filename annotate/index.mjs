@@ -9,7 +9,7 @@
  * @writes 不写任何文件
  * @risk 这层只读不写，但仍会读源码：路径来自宿主传入的 root，别改成从请求里取路径
  * @touch 加一条接口 → 同步 annotate/manifest.json 的 routes 与 docs/CODE-MAP.md
- * @since 0.2.6
+ * @since 0.3.0
  */
 import { collectAnnotations, checkAnnotations } from '../lib/annotate.mjs'
 

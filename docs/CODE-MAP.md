@@ -7,7 +7,7 @@
 ## 0. 结构一句话
 
 ```
-index.js            Host 侧：42 条路由 + 打包/安装/社区资源/插件管理编排 + 任务队列
+index.js            Host 侧：44 条路由 + 打包/安装/社区资源/插件管理编排 + 任务队列
 client.js           客户端：打包 / 安装·导入 / 社区资源 / 插件管理 / 设置与记录 + 插件树浮层 + 悬浮进度窗
 lib/*.mjs           纯逻辑（无 Cordis 依赖，可单独 node 跑）
 community/          附属小插件「社区资源」：自己的 manifest.json + index.mjs（9 条接口）
@@ -38,16 +38,18 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 | 进度窗 / 任务队列 | `client.js` + `index.js` | `JobDock`、`clampDockPos`、`useJobs`；`createJob`、`pruneJobs`、`performPack` | `grep -n "function JobDock" client.js` |
 | 打包策略可用性判定 | `index.js` | `computePlan`、`versionOf` | `grep -n "function computePlan" index.js` |
 | 分组读写 / 重名避让 | `lib/groups.mjs` | `readMarketGroups`、`groupViews`、`applyMarketGroups` | `grep -n "applyMarketGroups" lib/groups.mjs` |
-| 插件管理（列表 / 开关 / 重装） | `lib/plugin-manager.mjs` + `client.js` | `listManaged`、`setPluginEnabled`、`reinstallPlugin`；`PluginManagerPanel` | `grep -n "function PluginManagerPanel" client.js` |
+| 插件管理（列表 / 开关 / 更新 / 重装） | `lib/plugin-manager.mjs` + `client.js` | `listManaged`、`setPluginEnabled`、`reinstallPlugin`；`PluginManagerPanel` | `grep -n "function PluginManagerPanel" client.js` |
+| 一键更新（跳过停用与按路径装） | `lib/plugin-manager.mjs` + `index.js` + `client.js` | `updatableItems`、`updatePlugins`；`/plugins/update-all`；`bulkReady`、`askBulk` | `grep -n "plugins/update-all" index.js` |
+| 插件行首图标 / 放大预览 | `lib/plugin-manager.mjs` + `index.js` + `client.js` | `pluginIcon`、`ICON_FILES`；`/plugins/icon`；`icons`、`setZoomIcon` | `grep -n "function pluginIcon" lib/plugin-manager.mjs` |
 | 附属小插件清单（谁属于谁） | `lib/subplugins.mjs` + `client.js` | `SUBPLUGINS`、`listSubplugins`、`subEnabled`；`SubpluginList`、`SubpluginCard` | `grep -n "SUBPLUGINS" lib/subplugins.mjs` |
 | 附属小插件的接口表 | `community/`、`annotate/`、`plugin-tree/` | 各自的 `manifest.json` 与 `index.mjs`（导出 `*Routes()`） | `grep -n "routes" annotate/index.mjs` |
 | 代码标注 / 自检 | `lib/annotate.mjs` | `parseAnnotation`、`collectAnnotations`、`checkAnnotations` | `grep -n "function checkAnnotations" lib/annotate.mjs` |
-| 插件树 / 兼容树 | `lib/plugin-graph.mjs` + `client.js` | `buildPluginTree`、`buildCompatTree`；`PluginTreeOverlay` | `grep -n "function PluginTreeOverlay" client.js` |
+| 插件树 / 兼容树（勾哪个看哪个） | `lib/plugin-graph.mjs` + `plugin-tree/` + `client.js` | `listTreeCandidates`、`buildRelations`、`compatOf`、`versionVerdict`；`PluginTreeOverlay` | `grep -n "function buildRelations" lib/plugin-graph.mjs` |
 | 一键上传（GitHub） | `lib/github.mjs` | `whoAmI`、`ensureRelease`、`uploadReleaseAsset`、`openPackPullRequest` | `grep -n "function openPackPullRequest" lib/github.mjs` |
 | 网络与主机白名单 | `lib/net.mjs` | `requestJson`、`requestBuffer`、`curlOnce` | `grep -n "function requestJson" lib/net.mjs` |
 | 设置项默认值 | `lib/store.mjs` | `DEFAULT_CONFIG`、`clampConfig`、`loadConfig` | `grep -n "DEFAULT_CONFIG" lib/store.mjs` |
 
-## 2. 路由表（`index.js`，共 42 条）
+## 2. 路由表（`index.js`，共 44 条）
 
 | 路由 | 行 |
 | --- | --- |
@@ -73,26 +75,28 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 | `plugins` | 1397 |
 | `plugins/toggle` | 1406 |
 | `plugins/reveal` | 1424 |
-| `plugins/reinstall` | 1435 |
-| `pack` | 1514 |
-| `jobs/ack` | 1538 |
-| `jobs/dismiss` | 1573 |
-| `jobs/clear` | 1586 |
-| `jobs/cancel` | 1605 |
-| `jobs` | 1628 |
-| `download` | 1635 |
-| `save` | 1650 |
-| `packs` | 1689 |
-| `packs/open` | 1705 |
-| `packs/remove` | 1720 |
-| `pack/drop` | 1745 |
-| `inspect` | 1810 |
-| `install` | 2007 |
-| `install/replace` | 2020 |
-| `history` | 2046 |
-| `history/clear` | 2052 |
-| `history/remove` | 2058 |
-| `plugin-summary` | 2066 |
+| `plugins/icon` | 1436 |
+| `plugins/update-all` | 1453 |
+| `plugins/reinstall` | 1530 |
+| `pack` | 1609 |
+| `jobs/ack` | 1633 |
+| `jobs/dismiss` | 1668 |
+| `jobs/clear` | 1681 |
+| `jobs/cancel` | 1700 |
+| `jobs` | 1723 |
+| `download` | 1730 |
+| `save` | 1745 |
+| `packs` | 1784 |
+| `packs/open` | 1800 |
+| `packs/remove` | 1815 |
+| `pack/drop` | 1840 |
+| `inspect` | 1905 |
+| `install` | 2102 |
+| `install/replace` | 2115 |
+| `history` | 2141 |
+| `history/clear` | 2147 |
+| `history/remove` | 2153 |
+| `plugin-summary` | 2161 |
 
 > 全部挂在 `/dsh-modpack-kit/api/` 下；路由体统一 `if (!needPost(req, res)) return` + `await readJsonBody(req)`，不要再写 `fenced()`。
 
@@ -119,11 +123,11 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 
 ## 3. 文件职责与符号
 
-### `index.js`（2155 行）
+### `index.js`（2250 行）
 
 Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度
 
-### `client.js`（4447 行）
+### `client.js`（4611 行）
 
 客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 四块界面 + 悬浮进度窗
 
@@ -318,20 +322,22 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `authorOf` L301
 - `buildPack` L314（导出）
 
-### `lib/plugin-graph.mjs`（284 行）
+### `lib/plugin-graph.mjs`（398 行）
 
-插件树与兼容树：从清单、manifest、路由表与已装 package.json 构筑节点与边
+插件树与兼容树：按勾选的插件，从 package.json 声明、manifest、路由表构筑相关性节点与边，并给出版本兼容判定
 
 - `SUB_FILES` L18（导出常量）
 - `readJson` L20
 - `readDeclarations` L29（导出）
 - `readInstalledPackages` L48
-- `versionVerdict` L95
-- `buildPluginTree` L110（导出）
-- `buildCompatTree` L201（导出）
-- `subIdOf` L281
+- `versionVerdict` L96
+- `listTreeCandidates` L111（导出）
+- `recordOf` L164
+- `buildRelations` L174（导出）
+- `subIdOf` L369（导出）
+- `compatOf` L374（导出）
 
-### `lib/plugin-manager.mjs`（436 行）
+### `lib/plugin-manager.mjs`（558 行）
 
 插件管理：已装列表（含分组/新版）、启用停用、重装（可保留配置）
 
@@ -346,6 +352,9 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `cliTail` L291
 - `reinstallPlugin` L313（导出）
 - `revealPluginDir` L425（导出）
+- `pluginIcon` L463（导出）
+- `updatableItems` L489（导出）
+- `updatePlugins` L498（导出）
 
 ### `lib/profile.mjs`（344 行）
 
@@ -511,14 +520,15 @@ YAML 子集：只服务 cordis.patch.yml 的读写
 - `ANNOTATE_API` L17（导出常量）
 - `annotateRoutes` L23（导出）
 
-### `plugin-tree/index.mjs`（48 行）
+### `plugin-tree/index.mjs`（75 行）
 
 附属小插件「插件树」的路由表（插件树 / 兼容树，带 3 秒缓存）
 
-- `TREE_ID` L16（导出常量）
-- `TREE_API` L17（导出常量）
-- `cacheKey` L25
-- `treeRoutes` L33（导出）
+- `TREE_ID` L17（导出常量）
+- `TREE_API` L18（导出常量）
+- `queryNames` L24
+- `cacheKey` L34
+- `treeRoutes` L50（导出）
 
 ## 4. 常见改动的连锁清单
 

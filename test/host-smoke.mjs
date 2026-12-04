@@ -951,19 +951,43 @@ await step('附属小插件：清单、标注自检、两棵树都能读，关�
   const checkGet = await call('/dsh-modpack-kit/api/annotate/check')
   assert.equal(checkGet.code, 405, '自检只收 POST')
 
-  const pluginTree = await call('/dsh-modpack-kit/api/tree/plugin')
+  // 候选：已装的 + 市场里支持的，本插件自己一定在里面
+  const candidates = await call('/dsh-modpack-kit/api/tree/plugins')
+  assert.equal(candidates.code, 200, '候选清单 200')
+  assert.ok(Array.isArray(candidates.data.items) && candidates.data.items.length >= 1, '候选不能是空的')
+  assert.ok(candidates.data.items.some((item) => item.self === true), '候选里要有本插件自己')
+
+  // 勾哪个插件看哪个：根就是勾中的那个，而不是「整合包」
+  const pluginTree = await call('/dsh-modpack-kit/api/tree/plugin?names=' + encodeURIComponent('dsh-modpack-kit'))
   assert.equal(pluginTree.code, 200, '插件树 200')
+  assert.ok(pluginTree.data.roots.includes('plugin:dsh-modpack-kit'), '勾了谁，根就该是谁')
   assert.ok(pluginTree.data.nodes.length >= 10, '插件树节点太少了')
   assert.ok(pluginTree.data.edges.length >= 8, '插件树连边太少了')
   const hasRoute = pluginTree.data.nodes.some((n) => n.kind === 'route')
   assert.ok(hasRoute, '插件树里要有「接口」这一类节点')
   const hasSub = pluginTree.data.nodes.filter((n) => n.kind === 'subplugin').length
   assert.equal(hasSub, 3, '三个附属小插件都要出现在树里')
+  // 勾一个本机没装的：只有声明可看，要如实标「看不出来」，不能假装兼容
+  const ghost = await call('/dsh-modpack-kit/api/tree/plugin?names=' + encodeURIComponent('dsh-not-installed-xyz'))
+  assert.equal(ghost.code, 200, '没装的插件也要能画出来')
+  assert.equal(ghost.data.nodes[0].compat, 'unknown', '没装就只能标「看不出来」')
 
-  const compat = await call('/dsh-modpack-kit/api/tree/compat')
+  const compat = await call('/dsh-modpack-kit/api/tree/compat?names=' + encodeURIComponent('dsh-modpack-kit'))
   assert.equal(compat.code, 200, '兼容树 200')
   assert.ok(compat.data.nodes.length >= 1)
   assert.equal(typeof compat.data.counts.warn, 'number', '兼容树要报有几个可能不兼容')
+
+  // 图标：名字不合法 400、本机没有 404，都只读
+  const badIcon = await call('/dsh-modpack-kit/api/plugins/icon?name=' + encodeURIComponent('../evil'))
+  assert.equal(badIcon.code, 400, '图标接口要挡下带路径的名字')
+  const noIcon = await call('/dsh-modpack-kit/api/plugins/icon?name=' + encodeURIComponent('dsh-not-installed-xyz'))
+  assert.equal(noIcon.code, 404, '没装的插件没有图标可读')
+
+  // 一键更新：没有命中目标就 400（绝不能在烟测里真的去装东西）
+  const bulkGet = await call('/dsh-modpack-kit/api/plugins/update-all')
+  assert.equal(bulkGet.code, 405, '一键更新只收 POST')
+  const bulkEmpty = await call('/dsh-modpack-kit/api/plugins/update-all', { method: 'POST', body: { names: ['dsh-not-installed-xyz'] } })
+  assert.equal(bulkEmpty.code, 400, '没有可更新的目标要 400')
 
   // 关掉：整层 404，并且话说清楚（附属小插件没启用），不是 405/500
   const off = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { showPluginTree: false } } })

@@ -5,7 +5,7 @@
   "builtin": true,
   "standalone": true,
   "configKey": "showPluginTree",
-  "since": "0.2.6",
+  "since": "0.3.0",
   "note": "按声明拼插件树与兼容树，界面上像 AE2 配方树一样滚轮缩放、拖动平移",
   "routes": [
     "/dsh-modpack-kit/api/tree/plugin",

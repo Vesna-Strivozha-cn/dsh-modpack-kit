@@ -7,7 +7,7 @@
  * @writes 不直接写任何东西：所有写操作都是 POST 给 host
  * @risk 整文件在一个大 IIFE 里，组件间靠闭包顺序取值——把某个 const 挪到 useState 之后就会 TDZ 白屏（历史踩过两次）；--check 抓不到这类错，只能靠 test/run.mjs 的假 React 渲染
  * @touch 改界面文案要同步 docs/MARKET.txt 之外的 README/DETAIL；加组件要在文件末尾加 exports 并补 test/run.mjs 用例；动进度窗时注意「判定与清空」逻辑不要跟着改
- * @since 0.2.6
+ * @since 0.3.0
  */
 
 /**
@@ -528,7 +528,7 @@ window.__ModuleLoader__.load({
             f.suggestion ? h("div", { style: hint }, "建议：" + f.suggestion) : null)))
     }
 
-    const JOB_KIND_LABEL = { pack: "打包", install: "安装", upload: "上传", reinstall: "重装" }
+    const JOB_KIND_LABEL = { pack: "打包", install: "安装", upload: "上传", reinstall: "重装", update: "更新" }
     const JOB_STATUS_TEXT = { running: "进行中", paused: "等决定", acked: "已确认", done: "完成", failed: "失败", cancelled: "已取消" }
 
     function useJobs(intervalMs) {
@@ -2419,19 +2419,20 @@ window.__ModuleLoader__.load({
         subs.map((sub) => h(SubpluginCard, { key: sub.id, sub, onToggle: (v) => props.onToggle(sub, v), onOpenTree: props.onOpenTree })))
     }
 
-    // ===== [区块] 插件树：照我的世界 AE2 的合成树/配方树那种看法 =====
-    // 左中右三列（主体 → 附属小插件 / 依赖 → 每条接口），滚轮围绕鼠标缩放、按住空白拖动，点节点看详情。
+    // 插件树：根不是「整合包」，而是你自己勾的那些插件——看它们的依赖、被依赖、peers 与兼容判定。
+    // 布局照 AE2 的配方树：SVG 分列、滚轮围绕鼠标缩放、按住空白拖动，点节点看详情。
     const TREE_NODE_W = 190
-    const TREE_NODE_H = 54
+    const TREE_NODE_H = 56
     const TREE_COL = 250
     const TREE_ROW = 76
-    const TREE_KIND_COLOR = { main: "#4C7DF0", route: "#3AA675", subplugin: "#8B5CF6", dep: "#B08900", ok: "#3AA675", warn: "#E0771B", unknown: "#8a8f98" }
+    const TREE_KIND_COLOR = { plugin: "#4C7DF0", dep: "#B08900", peer: "#8B5CF6", user: "#3AA675", subplugin: "#8B5CF6", route: "#3AA675", main: "#4C7DF0", ok: "#3AA675", warn: "#E0771B", unknown: "#8a8f98" }
+    const TREE_KIND_TEXT = { plugin: "插件", dep: "依赖", peer: "版本要求", user: "被谁用", subplugin: "附属小插件", route: "接口" }
     const TREE_VERDICT_TEXT = { ok: "兼容", warn: "可能不兼容", unknown: "看不出来" }
 
     function treeLayout(nodes) {
       const byCol = new Map()
       for (const node of nodes || []) {
-        const col = Math.max(0, Math.min(2, Number(node.col) || 0))
+        const col = Math.max(0, Math.min(3, Number(node.col) || 0))
         if (!byCol.has(col)) byCol.set(col, [])
         byCol.get(col).push(node)
       }
@@ -2454,21 +2455,51 @@ window.__ModuleLoader__.load({
       return chars.length > max ? chars.slice(0, max - 1).join("") + "…" : value
     }
 
+    // 勾选哪些插件要看哪棵树：勾选结果留在 managerUi 里，关掉浮层再打开还在
+    const treeUi = { value: { picked: [], query: "", view: "plugin" } }
+
     function PluginTreeOverlay(props) {
-      const [kind, setKind] = useState("plugin")
+      const initial = treeUi.value || { picked: [], query: "", view: "plugin" }
+      const [kind, setKind] = useState(initial.view === "compat" ? "compat" : "plugin")
+      const [picked, setPicked] = useState(Array.isArray(initial.picked) ? initial.picked : [])
+      const [pickQuery, setPickQuery] = useState(initial.query || "")
+      const [candidates, setCandidates] = useState(null)
       const [data, setData] = useState(null)
       const [busy, setBusy] = useState(false)
       const [error, setError] = useState("")
-      const [view, setView] = useState({ x: 120, y: 300, k: 1 })
+      const [view, setView] = useState({ x: 150, y: 320, k: 1 })
       const [active, setActive] = useState("")
       const [query, setQuery] = useState("")
       const holder = useRef(null)
       const drag = useRef(null)
 
-      const load = useCallback(async (which) => {
+      useEffect(() => { treeUi.value = { picked, query: pickQuery, view: kind } }, [picked, pickQuery, kind])
+
+      // 先拿候选：已装的 + 市场里支持的（都是只读声明，不联网）
+      useEffect(() => {
+        let alive = true
+        ;(async () => {
+          try {
+            const next = await api("/tree/plugins")
+            if (!alive) return
+            setCandidates(next)
+            if (!picked.length) {
+              const self = (next.items || []).find((item) => item.self) || (next.items || [])[0]
+              if (self) setPicked([self.name])
+            }
+          } catch (e) {
+            if (alive) setError(String((e && e.message) || e))
+          }
+        })()
+        return () => { alive = false }
+      }, [])
+
+      const load = useCallback(async (which, names) => {
+        if (!names || !names.length) { setData(null); return }
         setBusy(true); setError("")
         try {
-          const next = await api("/tree/" + which)
+          const path = "/tree/" + (which === "compat" ? "compat" : "plugin") + "?names=" + encodeURIComponent(names.join(","))
+          const next = await api(path)
           setData(next)
           setActive("")
         } catch (e) {
@@ -2478,7 +2509,7 @@ window.__ModuleLoader__.load({
         }
       }, [])
 
-      useEffect(() => { load(kind) }, [kind, load])
+      useEffect(() => { load(kind, picked) }, [kind, picked, load])
 
       // wheel 要 preventDefault 才能拦住页面滚动，React 的 onWheel 是 passive，只能自己挂
       useEffect(() => {
@@ -2503,7 +2534,7 @@ window.__ModuleLoader__.load({
       const zoom = (factor) => setView((prev) => {
         const k = Math.min(2.5, Math.max(0.35, prev.k * factor))
         const ratio = k / prev.k
-        const px = 420
+        const px = 460
         const py = 300
         return { k, x: px - (px - prev.x) * ratio, y: py - (py - prev.y) * ratio }
       })
@@ -2523,6 +2554,10 @@ window.__ModuleLoader__.load({
       }
       const onPointerUp = () => { drag.current = null }
 
+      const togglePick = (name) => {
+        setPicked((prev) => (prev.includes(name) ? prev.filter((item) => item !== name) : prev.concat([name]).slice(0, 12)))
+      }
+
       const layout = treeLayout(data ? data.nodes : [])
       const nodes = (data && Array.isArray(data.nodes)) ? data.nodes : []
       const edges = (data && Array.isArray(data.edges)) ? data.edges : []
@@ -2530,22 +2565,47 @@ window.__ModuleLoader__.load({
       const hit = (node) => !needle || String(node.label || "").toLowerCase().indexOf(needle) >= 0 || String(node.id || "").toLowerCase().indexOf(needle) >= 0
       const activeNode = active ? (layout.placed.get(active) || {}).node : null
       const counts = (data && data.counts) || {}
+      const all = (candidates && Array.isArray(candidates.items)) ? candidates.items : []
+      const keyword = pickQuery.trim().toLowerCase()
+      const listHit = (item) => !keyword || (item.name + " " + (item.title || "") + " " + (item.category || "")).toLowerCase().includes(keyword)
+
+      const pickRow = (item) => h("label", {
+        key: "pick-" + item.name,
+        style: { display: "flex", gap: "6px", alignItems: "flex-start", padding: "4px 2px", cursor: "pointer", borderRadius: "6px", background: picked.includes(item.name) ? "rgba(76,125,240,0.10)" : "transparent" },
+      },
+        h("input", { type: "checkbox", checked: picked.includes(item.name), onChange: () => togglePick(item.name), style: { marginTop: "2px" } }),
+        h("span", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "1px" } },
+          h("span", { style: { fontSize: "12.5px", wordBreak: "break-all" } }, item.title || item.name),
+          h("span", { style: { ...hint, fontSize: "11px" } }, (item.self ? "本插件 · " : item.installed ? "已装 · " : "市场 · ") + (item.version || "?") + (item.category ? " · " + item.category : ""))))
 
       return h("div", { style: { position: "fixed", inset: 0, zIndex: 9999, background: "rgba(8, 10, 16, 0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: "24px" } },
-        h("div", { style: { position: "relative", width: "min(1180px, 96vw)", height: "min(760px, 92vh)", background: "var(--dsw-alias-bg-base, #fff)", color: "var(--dsw-alias-label-primary)", borderRadius: "12px", border: "0.5px solid var(--dsw-alias-border-l2)", display: "flex", flexDirection: "column", overflow: "hidden" } },
+        h("div", { style: { position: "relative", width: "min(1320px, 97vw)", height: "min(800px, 93vh)", background: "var(--dsw-alias-bg-base, #fff)", color: "var(--dsw-alias-label-primary)", borderRadius: "12px", border: "0.5px solid var(--dsw-alias-border-l2)", display: "flex", flexDirection: "column", overflow: "hidden" } },
           h("div", { style: { display: "flex", alignItems: "center", gap: "10px", padding: "12px 14px", borderBottom: "0.5px solid var(--dsw-alias-border-l2)", flexWrap: "wrap" } },
             h("span", { style: { fontSize: "14px", fontWeight: 600 } }, "插件树"),
-            h("span", { style: hint }, "点节点看详情 · 滚轮缩放 · 按住空白拖动"),
+            h("span", { style: hint }, "勾插件看它的相关性 · 点节点看详情 · 滚轮缩放 · 按住空白拖动"),
             h("div", { style: { ...row, marginLeft: "10px" } },
-              h("button", { type: "button", style: kind === "plugin" ? chipOn : chipBtn, onClick: () => setKind("plugin") }, "插件树"),
-              h("button", { type: "button", style: kind === "compat" ? chipOn : chipBtn, onClick: () => setKind("compat") }, "兼容树")),
-            h("input", { style: { ...input, width: "180px", marginLeft: "auto" }, placeholder: "搜节点名或 id", value: query, onChange: (e) => setQuery(e.target.value) }),
-            h("button", { type: "button", style: chipBtn, onClick: () => setView({ x: 120, y: 300, k: 1 }) }, "居中"),
+              h("button", { type: "button", style: kind === "plugin" ? chipOn : chipBtn, onClick: () => setKind("plugin") }, "相关性"),
+              h("button", { type: "button", style: kind === "compat" ? chipOn : chipBtn, onClick: () => setKind("compat") }, "兼容性")),
+            h("input", { style: { ...input, width: "170px", marginLeft: "auto" }, placeholder: "搜节点名或 id", value: query, onChange: (e) => setQuery(e.target.value) }),
+            h("button", { type: "button", style: chipBtn, onClick: () => setView({ x: 150, y: 320, k: 1 }) }, "居中"),
             h("button", { type: "button", style: chipBtn, onClick: () => zoom(1.2) }, "放大"),
             h("button", { type: "button", style: chipBtn, onClick: () => zoom(0.8) }, "缩小"),
-            h("button", { type: "button", style: chipBtn, disabled: busy, onClick: () => load(kind) }, busy ? "刷新中…" : "刷新"),
+            h("button", { type: "button", style: chipBtn, disabled: busy, onClick: () => load(kind, picked) }, busy ? "刷新中…" : "刷新"),
             h("button", { type: "button", style: btn, onClick: props.onClose }, "关闭")),
           h("div", { style: { flex: 1, display: "flex", minHeight: 0 } },
+            h("div", { style: { width: "272px", flexShrink: 0, borderRight: "0.5px solid var(--dsw-alias-border-l2)", display: "flex", flexDirection: "column", gap: "6px", padding: "10px" } },
+              h("div", { style: { display: "flex", alignItems: "center", gap: "6px" } },
+                h("span", { style: strong }, "要看的插件"),
+                h("span", { style: hint }, "已勾 " + picked.length + (candidates ? " · 共 " + all.length : ""))),
+              h("input", { type: "search", style: { ...input, width: "100%" }, placeholder: "搜插件名 / 分类", value: pickQuery, onChange: (e) => setPickQuery(e.target.value || "") }),
+              h("div", { style: { display: "flex", gap: "4px", flexWrap: "wrap" } },
+                h("button", { type: "button", style: chipBtn, onClick: () => setPicked(all.filter((item) => item.installed).slice(0, 12).map((item) => item.name)) }, "勾已装（最多 12）"),
+                h("button", { type: "button", style: chipBtn, onClick: () => setPicked([]) }, "清空")),
+              h("div", { style: { flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: "1px" } },
+                !candidates
+                  ? h("div", { style: hint }, "读取候选…")
+                  : all.filter(listHit).slice(0, 300).map(pickRow)),
+              h("div", { style: { ...hint, fontSize: "11px" } }, "列表 = 本机已装的插件 + 插件市场目录里支持的插件（没装的只有声明可看，兼容判定会标「看不出来」）。")),
             h("div", {
               ref: holder,
               style: { flex: 1, minWidth: 0, cursor: "grab", touchAction: "none", backgroundImage: "radial-gradient(circle, rgba(128,128,128,0.18) 1px, transparent 1px)", backgroundSize: "22px 22px" },
@@ -2556,65 +2616,74 @@ window.__ModuleLoader__.load({
             },
             error
               ? h("div", { style: { padding: "16px", color: "#ff6b6b", ...mono } }, error)
-              : h("svg", { style: { width: "100%", height: "100%", display: "block" } },
-                h("g", { transform: "translate(" + view.x + "," + view.y + ") scale(" + view.k + ")" },
-                  edges.map((edge, index) => {
-                    const from = layout.placed.get(edge.from)
-                    const to = layout.placed.get(edge.to)
-                    if (!from || !to) return null
-                    const x1 = from.x + TREE_NODE_W
-                    const y1 = from.y + TREE_NODE_H / 2
-                    const x2 = to.x
-                    const y2 = to.y + TREE_NODE_H / 2
-                    const mid = (x1 + x2) / 2
-                    return h("path", {
-                      key: "e" + index,
-                      d: "M" + x1 + "," + y1 + " C" + mid + "," + y1 + " " + mid + "," + y2 + " " + x2 + "," + y2,
-                      fill: "none",
-                      stroke: edge.kind === "requires" ? "#B08900" : "rgba(128,128,128,0.55)",
-                      strokeWidth: 1.4,
-                      strokeDasharray: edge.kind === "requires" ? "5 4" : undefined,
-                    })
-                  }),
-                  nodes.map((node) => {
-                    const spot = layout.placed.get(node.id)
-                    if (!spot) return null
-                    const color = TREE_KIND_COLOR[node.kind] || "#8a8f98"
-                    const dim = hit(node) ? 1 : 0.25
-                    const chosen = active === node.id
-                    return h("g", {
-                      key: node.id,
-                      transform: "translate(" + spot.x + "," + spot.y + ")",
-                      style: { cursor: "pointer", opacity: dim },
-                      onPointerDown: (event) => event.stopPropagation(),
-                      onClick: () => setActive(chosen ? "" : node.id),
-                    },
-                    h("rect", { width: TREE_NODE_W, height: TREE_NODE_H, rx: 9, fill: "var(--dsw-alias-bg-base, #fff)", stroke: color, strokeWidth: chosen ? 2.4 : 1.4 }),
-                    h("rect", { width: 4, height: TREE_NODE_H, rx: 2, fill: color }),
-                    h("text", { x: 12, y: 21, fontSize: 12.5, fontWeight: 600, fill: "currentColor" }, treeCut(node.label, 20)),
-                    h("text", { x: 12, y: 39, fontSize: 10.5, fill: "rgba(128,128,128,0.95)" }, treeCut(node.sub || node.kind, 26)))
-                  })))),
+              : !picked.length
+                ? h("div", { style: { padding: "18px", ...hint } }, "左边勾一个插件，这里就会出现它跟别人的关系。")
+                : h("svg", { style: { width: "100%", height: "100%", display: "block" } },
+                  h("g", { transform: "translate(" + view.x + "," + view.y + ") scale(" + view.k + ")" },
+                    edges.map((edge, index) => {
+                      const from = layout.placed.get(edge.from)
+                      const to = layout.placed.get(edge.to)
+                      if (!from || !to) return null
+                      const x1 = from.x + TREE_NODE_W
+                      const y1 = from.y + TREE_NODE_H / 2
+                      const x2 = to.x
+                      const y2 = to.y + TREE_NODE_H / 2
+                      const mid = (x1 + x2) / 2
+                      const bad = edge.label === "不满足"
+                      return h("path", {
+                        key: "e" + index,
+                        d: "M" + x1 + "," + y1 + " C" + mid + "," + y1 + " " + mid + "," + y2 + " " + x2 + "," + y2,
+                        fill: "none",
+                        stroke: bad ? "#E0771B" : edge.kind === "requires" ? "#B08900" : "rgba(128,128,128,0.55)",
+                        strokeWidth: bad ? 2 : 1.4,
+                        strokeDasharray: edge.kind === "requires" || edge.kind === "uses" ? "5 4" : undefined,
+                      })
+                    }),
+                    nodes.map((node) => {
+                      const spot = layout.placed.get(node.id)
+                      if (!spot) return null
+                      const color = TREE_KIND_COLOR[node.kind] || "#8a8f98"
+                      const dim = hit(node) ? 1 : 0.25
+                      const chosen = active === node.id
+                      return h("g", {
+                        key: node.id,
+                        transform: "translate(" + spot.x + "," + spot.y + ")",
+                        style: { cursor: "pointer", opacity: dim },
+                        onPointerDown: (event) => event.stopPropagation(),
+                        onClick: () => setActive(chosen ? "" : node.id),
+                      },
+                      h("rect", { width: TREE_NODE_W, height: TREE_NODE_H, rx: 9, fill: "var(--dsw-alias-bg-base, #fff)", stroke: chosen ? color : color, strokeWidth: chosen ? 2.6 : 1.4 }),
+                      h("rect", { width: 4, height: TREE_NODE_H, rx: 2, fill: color }),
+                      h("text", { x: 12, y: 21, fontSize: 12.5, fontWeight: 600, fill: "currentColor" }, treeCut(node.label, 20)),
+                      h("text", { x: 12, y: 39, fontSize: 10.5, fill: "rgba(128,128,128,0.95)" }, treeCut(node.sub || TREE_KIND_TEXT[node.kind] || node.kind, 26)),
+                      node.compat && node.compat !== "ok"
+                        ? h("circle", { cx: TREE_NODE_W - 12, cy: 12, r: 4.5, fill: TREE_KIND_COLOR[node.compat] || "#8a8f98" })
+                        : null)
+                    })))),
             activeNode
-              ? h("div", { style: { width: "264px", borderLeft: "0.5px solid var(--dsw-alias-border-l2)", padding: "12px", display: "flex", flexDirection: "column", gap: "6px", overflowY: "auto" } },
+              ? h("div", { style: { width: "268px", borderLeft: "0.5px solid var(--dsw-alias-border-l2)", padding: "12px", display: "flex", flexDirection: "column", gap: "6px", overflowY: "auto" } },
                 h("div", { style: strong }, activeNode.label || activeNode.id),
                 h("div", { style: { ...mono, color: "var(--dsw-alias-label-tertiary)", wordBreak: "break-all" } }, activeNode.id || ""),
                 h("div", { style: row },
-                  h("span", { style: chip }, activeNode.kind || "node"),
-                  activeNode.verdict ? h("span", { style: { ...chip, borderColor: TREE_KIND_COLOR[activeNode.verdict] || "#8a8f98" } }, TREE_VERDICT_TEXT[activeNode.verdict] || activeNode.verdict) : null,
+                  h("span", { style: chip }, TREE_KIND_TEXT[activeNode.kind] || activeNode.kind || "节点"),
+                  activeNode.compat ? h("span", { style: { ...chip, borderColor: TREE_KIND_COLOR[activeNode.compat] || "#8a8f98", color: TREE_KIND_COLOR[activeNode.compat] || "#8a8f98" } }, TREE_VERDICT_TEXT[activeNode.compat] || activeNode.compat) : null,
                   activeNode.version ? h("span", { style: chip }, String(activeNode.version)) : null),
-                activeNode.note ? h("div", { style: hint }, String(activeNode.note)) : null,
-                activeNode.route ? h("div", { style: mono }, String(activeNode.route)) : null,
+                Object.entries(activeNode.detail || {}).filter(([key, value]) => value !== "" && value !== null && value !== undefined).map(([key, value]) => h("div", { key: "d-" + key, style: { display: "flex", gap: "6px", alignItems: "baseline" } },
+                  h("span", { style: { ...hint, minWidth: "62px", flexShrink: 0 } }, key),
+                  h("span", { style: { fontSize: "12px", wordBreak: "break-all" } }, String(value)))),
                 h("div", { style: { ...hint, borderTop: "0.5px solid var(--dsw-alias-border-l2)", paddingTop: "6px" } },
-                  "连出去的边：" + edges.filter((edge) => edge.from === activeNode.id).length + " 条 · 连进来的边：" + edges.filter((edge) => edge.to === activeNode.id).length + " 条"))
+                  "连出去 " + edges.filter((edge) => edge.from === activeNode.id).length + " 条 · 连进来 " + edges.filter((edge) => edge.to === activeNode.id).length + " 条"))
               : null),
           h("div", { style: { display: "flex", alignItems: "center", gap: "12px", padding: "8px 14px", borderTop: "0.5px solid var(--dsw-alias-border-l2)", flexWrap: "wrap" } },
-            h("span", { style: hint }, "节点 " + nodes.length + " · 边 " + edges.length),
+            h("span", { style: hint }, "插件 " + Number(counts.plugins || picked.length) + " · 节点 " + nodes.length + " · 边 " + edges.length),
             h("span", { style: hint }, "缩放 " + Math.round(view.k * 100) + "%"),
-            Object.keys(TREE_KIND_COLOR).filter((key) => key !== "ok" && key !== "warn" && key !== "unknown").map((key) => h("span", { key, style: { ...hint, display: "inline-flex", alignItems: "center", gap: "5px" } },
+            ["plugin", "dep", "peer", "user", "subplugin", "route"].map((key) => h("span", { key: "lg-" + key, style: { ...hint, display: "inline-flex", alignItems: "center", gap: "5px" } },
               h("span", { style: { width: "9px", height: "9px", borderRadius: "3px", background: TREE_KIND_COLOR[key], display: "inline-block" } }),
-              ({ main: "主体", route: "接口", subplugin: "附属小插件", dep: "依赖" })[key] || key)),
-            kind === "compat" ? h("span", { style: hint }, "完全兼容 " + Number(counts.ok || 0) + " · 可能不兼容 " + Number(counts.warn || 0) + " · 看不出 " + Number(counts.unknown || 0)) : null,
-            h("span", { style: { ...hint, marginLeft: "auto" } }, kind === "compat" ? "来源：各插件的 package.json 声明（dsh 版本、peerDependencies、依赖范围）" : "来源：本插件自己的清单、附属小插件 manifest 与注册的路由表"))))
+              TREE_KIND_TEXT[key])),
+            kind === "compat"
+              ? h("span", { style: hint }, "兼容 " + Number(counts.ok || 0) + " · 可能不兼容 " + Number(counts.warn || 0) + " · 看不出来 " + Number(counts.unknown || 0))
+              : Number(counts.warn || 0) > 0 ? h("span", { style: { ...hint, color: "#E0771B" } }, "有 " + counts.warn + " 处版本要求对不上（点橙色节点看原因）") : null,
+            h("span", { style: { ...hint, marginLeft: "auto" } }, "来源：插件的 package.json 声明（依赖、peerDependencies、engines 与 dsh 清单）"))))
     }
 
     // —— 社区资源 ——
@@ -2664,6 +2733,8 @@ window.__ModuleLoader__.load({
     // 数据是「已装插件 + 插件市场那份状态」：装了市场就与市场同步（停用名单是同一份），
     // 没装市场也能开关（退回配置层的 disabled）。只在下一启动生效，不做热挂载。
     const managerUi = { value: { loaded: false, at: 0, tab: "all", query: "", data: null, collapsed: {} } }
+    // 行首图标按插件名缓存：name -> dataUrl（null = 这个包里没有图，别再问第二次）
+    const pluginIcons = { value: new Map() }
     const MANAGER_TABS = [
       { id: "all", label: "全部" },
       { id: "enabled", label: "启用" },
@@ -2690,6 +2761,11 @@ window.__ModuleLoader__.load({
       const [msg, setMsg] = useState("")
       // 重装前的那次确认：{ item, mode: "latest"|"current", keepConfig }
       const [ask, setAsk] = useState(null)
+      // 一键更新前的那次确认：{ names: [...] }
+      const [askBulk, setAskBulk] = useState(null)
+      // 点图标看大图：{ name, dataUrl }
+      const [zoomIcon, setZoomIcon] = useState(null)
+      const [icons, setIcons] = useState(() => new Map(pluginIcons.value))
 
       // 切页签会把面板整个卸载，列表和页签选择留在模块里，回来不用重拉
       useEffect(() => { managerUi.value = { ...managerUi.value, tab, query, data, collapsed } }, [tab, query, data, collapsed])
@@ -2711,6 +2787,27 @@ window.__ModuleLoader__.load({
         // 刚看过（20 秒内）就直接用缓存，避免每次切回来都打一次请求
         if (!managerUi.value.loaded || Date.now() - (managerUi.value.at || 0) > 20000) load()
       }, [])
+
+      // 图标：先查缓存，再一个个问（每个插件最多问一次；宿主没这个接口时整批静默跳过）
+      useEffect(() => {
+        const list = data && Array.isArray(data.items) ? data.items : []
+        if (!list.length) return undefined
+        let alive = true
+        ;(async () => {
+          for (const item of list.slice(0, 200)) {
+            if (pluginIcons.value.has(item.name)) continue
+            if (!alive) return
+            try {
+              const res = await api("/plugins/icon?name=" + encodeURIComponent(item.name))
+              pluginIcons.value.set(item.name, res && res.dataUrl ? res.dataUrl : null)
+            } catch (e) {
+              pluginIcons.value.set(item.name, null)
+            }
+          }
+          if (alive) setIcons(new Map(pluginIcons.value))
+        })()
+        return () => { alive = false }
+      }, [data])
 
       const toggle = async (item) => {
         setBusy(item.name)
@@ -2747,6 +2844,23 @@ window.__ModuleLoader__.load({
         })
       }
 
+      const startBulk = async () => {
+        if (!askBulk) return
+        setBusy("bulk")
+        setError("")
+        setMsg("")
+        try {
+          const res = await api("/plugins/update-all", { names: askBulk.names })
+          setMsg("已开始一键更新 " + ((res.names || []).length) + " 个插件：进度在悬浮窗里，装完要重启 DSH 生效")
+          setAskBulk(null)
+          await load(true)
+        } catch (e) {
+          setError(String((e && e.message) || e))
+        } finally {
+          setBusy("")
+        }
+      }
+
       const startReinstall = async () => {
         if (!ask) return
         const item = ask.item
@@ -2775,6 +2889,9 @@ window.__ModuleLoader__.load({
       const matches = (item) => !keyword || (item.name + " " + (item.title || "") + " " + (item.description || "") + " " + (item.group || "")).toLowerCase().includes(keyword)
       const byTab = (item) => (tab === "all" ? true : tab === "enabled" ? item.enabled : tab === "disabled" ? !item.enabled : item.hasUpdate)
       const ordered = items.filter((item) => byTab(item) && matches(item)).sort((a, b) => (a.hasUpdate === b.hasUpdate ? String(a.name).localeCompare(String(b.name)) : a.hasUpdate ? -1 : 1))
+      // 一键更新只动「可更新 + 启用中 + 不是按路径装」的：停用的插件不该被批量改
+      const bulkReady = items.filter((item) => item.hasUpdate && item.enabled !== false && !item.installSpec)
+      const bulkSkipped = items.filter((item) => item.hasUpdate && (item.enabled === false || Boolean(item.installSpec)))
       const groupNames = data && Array.isArray(data.groups) ? data.groups : []
       const sections = []
       if (tab === "all" && !keyword && groupNames.length) {
@@ -2806,13 +2923,21 @@ window.__ModuleLoader__.load({
         key: item.name,
         style: { display: "flex", gap: "10px", alignItems: "flex-start", padding: "7px 2px", borderTop: "0.5px solid var(--dsw-alias-border-l2)", opacity: item.enabled ? 1 : 0.62 },
       },
-        h("div", {
-          style: {
-            width: "34px", height: "34px", borderRadius: "8px", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
-            fontSize: "15px", fontWeight: 600, color: "#fff",
-            background: item.hasUpdate ? "linear-gradient(135deg,#ffb36b,#ff7a59)" : item.enabled ? "linear-gradient(135deg,#7FA3F5,#4C7DF0)" : "linear-gradient(135deg,#b9bec9,#8b8f99)",
-          },
-        }, pluginInitial(item)),
+        icons.get(item.name)
+          ? h("img", {
+            src: icons.get(item.name),
+            alt: item.title || item.name,
+            title: "点一下看大图",
+            onClick: () => setZoomIcon({ name: item.title || item.name, dataUrl: icons.get(item.name) }),
+            style: { width: "34px", height: "34px", borderRadius: "8px", flexShrink: 0, objectFit: "cover", cursor: "zoom-in", background: "rgba(128,128,128,0.10)", opacity: item.enabled ? 1 : 0.62 },
+          })
+          : h("div", {
+            style: {
+              width: "34px", height: "34px", borderRadius: "8px", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
+              fontSize: "15px", fontWeight: 600, color: "#fff",
+              background: item.hasUpdate ? "linear-gradient(135deg,#ffb36b,#ff7a59)" : item.enabled ? "linear-gradient(135deg,#7FA3F5,#4C7DF0)" : "linear-gradient(135deg,#b9bec9,#8b8f99)",
+            },
+          }, pluginInitial(item)),
         h("div", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "2px" } },
           h("div", { style: { display: "flex", gap: "6px", alignItems: "baseline", flexWrap: "wrap" } },
             h("span", { style: { ...strong, fontSize: "13.5px" } }, item.title || item.name),
@@ -2832,6 +2957,34 @@ window.__ModuleLoader__.load({
           actionBtn("重装", () => openAsk(item, item.latestVersion && item.hasUpdate ? "latest" : "current"), { disabled: busy !== "", title: "先卸载再安装；可以选要不要保留本机配置" }),
           item.isDirect === false ? null : actionBtn(item.enabled ? "禁用" : "启用", () => toggle(item), { disabled: busy !== "", danger: item.enabled, title: "写下停用状态，下次启动 DSH 生效" }),
           actionBtn("目录", () => reveal(item), { title: "在资源管理器里打开这个插件的目录" })))
+
+      const bulkBox = askBulk ? h("div", {
+        style: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.38)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 4000 },
+        onClick: (event) => { if (event && event.target === event.currentTarget) setAskBulk(null) },
+      },
+        h("div", { style: { width: "min(460px, 92vw)", background: "var(--dsw-alias-bg-layer-1, #fff)", color: "var(--dsw-alias-label-primary)", border: "0.5px solid var(--dsw-alias-border-l2)", borderRadius: "10px", padding: "16px", display: "flex", flexDirection: "column", gap: "10px", boxShadow: "0 12px 32px rgba(0,0,0,0.22)" } },
+          h("div", { style: strong }, "一键更新 " + askBulk.names.length + " 个插件"),
+          h("div", { style: hint }, "只更新启用中且能按市场版本装的那几个；不卸载、不动配置，装完要重启 DSH 才生效。"),
+          h("div", { style: { display: "flex", flexDirection: "column", gap: "2px", maxHeight: "220px", overflowY: "auto" } },
+            items.filter((item) => askBulk.names.includes(item.name)).map((item) => h("div", { key: "bulk-" + item.name, style: { display: "flex", gap: "8px", alignItems: "baseline", fontSize: "12px" } },
+              h("span", { style: { ...mono, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" } }, item.name),
+              h("span", { style: { ...hint, color: "#ff9b52" } }, (item.version || "?") + " → " + (item.latestVersion || "最新"))))),
+          bulkSkipped.length
+            ? h("div", { style: hint }, "这次不动：" + bulkSkipped.map((item) => item.name + (item.installSpec ? "（按路径装）" : "（已停用）")).join("、"))
+            : null,
+          h("div", { style: { ...row, justifyContent: "flex-end" } },
+            actionBtn("取消", () => setAskBulk(null)),
+            actionBtn("开始更新", startBulk, { primary: true, disabled: busy !== "" }))))
+        : null
+
+      const zoomBox = zoomIcon ? h("div", {
+        style: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.62)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 5000 },
+        onClick: () => setZoomIcon(null),
+      },
+        h("div", { style: { display: "flex", flexDirection: "column", gap: "8px", alignItems: "center" } },
+          h("img", { src: zoomIcon.dataUrl, alt: zoomIcon.name, style: { maxWidth: "min(70vw, 560px)", maxHeight: "70vh", borderRadius: "12px", background: "#fff", padding: "8px" } }),
+          h("span", { style: { color: "#fff", fontSize: "12.5px" } }, zoomIcon.name + " · 点任意处关闭")))
+        : null
 
       const askBox = ask ? h("div", {
         style: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.38)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 4000 },
@@ -2862,6 +3015,15 @@ window.__ModuleLoader__.load({
           h("div", { style: { ...strong, fontSize: compact ? "13px" : "14px" } }, "插件管理"),
           data ? h("span", { style: hint }, data.marketPresent ? "与插件市场同一份停用名单 · 共 " + counts.all + " 个" : "没装插件市场：停用写配置层 · 共 " + counts.all + " 个") : h("span", { style: hint }, "读取中…"),
           h("div", { style: { marginLeft: "auto", display: "flex", gap: "6px", alignItems: "center" } },
+            data
+              ? h("button", {
+                type: "button",
+                style: { ...chipBtn, ...(bulkReady.length ? { color: "#fff", background: "#2f6bf3", borderColor: "#2f6bf3", fontWeight: 600 } : null) },
+                disabled: busy !== "" || !bulkReady.length,
+                title: bulkReady.length ? "更新这 " + bulkReady.length + " 个插件（停用的、按路径装的不在内）" : "没有可更新且启用中的插件",
+                onClick: () => setAskBulk({ names: bulkReady.map((item) => item.name) }),
+              }, "一键更新 (" + bulkReady.length + ")")
+              : null,
             h("button", { type: "button", style: chipBtn, disabled: busy !== "", onClick: () => load() }, busy === "load" ? "读取中…" : "刷新"))),
         h("input", {
           type: "search",
@@ -2900,7 +3062,9 @@ window.__ModuleLoader__.load({
                   }, (collapsed[section.key] ? "▸ " : "▾ ") + section.label + "（" + section.rows.length + "）")
                   : null,
                 section.label && collapsed[section.key] ? null : section.rows.map(managerRow)))),
-        askBox)
+        askBox,
+        bulkBox,
+        zoomBox)
     }
 
     function MarketPanel(props) {

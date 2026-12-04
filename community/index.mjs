@@ -5,7 +5,7 @@
  * @reads lib/modpack-catalog.mjs、lib/github.mjs
  * @risk 关掉这一个附属小插件时整层要 404（由 index.js 的 subRoute 保证），这里不要自己再判开关
  * @touch 加路由要同步 community/manifest.json 的路由清单与 client.js 的社区面板
- * @since 0.2.6
+ * @since 0.3.0
  */
 
 /**

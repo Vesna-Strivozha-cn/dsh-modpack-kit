@@ -7,7 +7,7 @@
  * @writes 只写插件自己的状态目录与整合包文件；装插件、改启用态一律交给 lib/install.mjs 与 lib/plugin-manager.mjs
  * @risk 路由名与 client.js 里的 api() 调用必须一一对应，改一个不改另一个就是 404；任务队列的状态机（running/paused/done/failed/cancelled）被悬浮窗与测试同时盯着
  * @touch 改路由要同步 client.js、test/host-smoke.mjs、dev/tools/verify.cjs 的路由清单与 docs/CODE-MAP.md；改任务字段要同步 publicJob 与客户端的 JobDock
- * @since 0.2.6
+ * @since 0.3.0
  */
 
 /**
@@ -39,7 +39,7 @@ import { resolveCommunity } from './lib/community.mjs'
 import { SUBPLUGINS, findSubplugin, subEnabled, listSubplugins } from './lib/subplugins.mjs'
 import { annotateRoutes } from './annotate/index.mjs'
 import { treeRoutes } from './plugin-tree/index.mjs'
-import { listManaged, setPluginEnabled, reinstallPlugin, resolveReinstallVersion, revealPluginDir, isValidPluginName, isValidVersion } from './lib/plugin-manager.mjs'
+import { listManaged, setPluginEnabled, reinstallPlugin, resolveReinstallVersion, revealPluginDir, isValidPluginName, isValidVersion, pluginIcon, updatableItems, updatePlugins } from './lib/plugin-manager.mjs'
 import { whoAmI, openPackPullRequest, entryFileName, packFileName, ensureRelease, uploadReleaseAsset } from './lib/github.mjs'
 import { parseYaml } from './lib/yamlish.mjs'
 import { readPatch } from './lib/profile.mjs'
@@ -1430,6 +1430,101 @@ const COVER_MAX_BYTES = 300 * 1024
       } catch (error) {
         json(res, 400, { ok: false, error: String((error && error.message) || error) })
       }
+    })
+
+    // 行首图标：只从已装插件的包里读（市场装的也是 npm 包），不联网。
+    route('/dsh-modpack-kit/api/plugins/icon', (req, res) => {
+      if (req.method !== 'GET') { json(res, 405, { ok: false, error: '只支持 GET' }); return }
+      let name = ''
+      try {
+        const url = new URL(String(req.url || '/'), 'http://dsh.local')
+        name = String(url.searchParams.get('name') || '').trim()
+      } catch { name = '' }
+      if (!isValidPluginName(name)) { json(res, 400, { ok: false, error: '插件名不合法' }); return }
+      try {
+        const icon = pluginIcon(profileDir(), name)
+        json(res, 200, { ok: true, name: icon.name, mime: icon.mime, file: icon.file, size: icon.size, dataUrl: 'data:' + icon.mime + ';base64,' + icon.base64 })
+      } catch (error) {
+        json(res, 404, { ok: false, name, error: String((error && error.message) || error) })
+      }
+    })
+
+    // 一键更新：可更新 + 启用中 + 不是按路径装的，才算进来；停用的一律不跟着批量动。
+    route('/dsh-modpack-kit/api/plugins/update-all', async (req, res) => {
+      if (!needPost(req, res)) return
+      const body = await readJsonBody(req)
+      const dir = profileDir()
+      let items = []
+      try { items = listManaged(dir, config).items } catch (error) {
+        json(res, 500, { ok: false, error: String((error && error.message) || error) })
+        return
+      }
+      const wanted = Array.isArray(body.names) ? body.names.map((name) => String(name || '').trim()).filter(Boolean) : []
+      let targets = updatableItems(items)
+      if (wanted.length) targets = targets.filter((item) => wanted.includes(item.name))
+      if (!targets.length) {
+        json(res, 400, {
+          ok: false,
+          error: '没有可更新的插件',
+          hint: '停用的插件、按路径装的插件不在一键更新里；要单独更新请用行尾的「更新」。',
+        })
+        return
+      }
+      const job = createJob('update', '一键更新 ' + targets.length + ' 个插件')
+      job.steps = targets.map((item) => ({ key: item.name, label: item.name + (item.latest ? ' → ' + item.latest : ''), state: 'pending', note: '' }))
+      job.note = '准备更新 ' + targets.length + ' 个插件'
+      job.data = { names: targets.map((item) => item.name), skipped: items.filter((item) => item.hasUpdate && !updatableItems([item]).length).map((item) => item.name) }
+      json(res, 200, { ok: true, job: publicJob(job), names: targets.map((item) => item.name) })
+      ;(async () => {
+        let current = ''
+        try {
+          const result = await updatePlugins({
+            profileDir: dir,
+            profile: profileName(config),
+            config,
+            targets: targets.map((item) => ({ name: item.name, latest: item.latest })),
+            isCancelled: () => Boolean(job.cancelled),
+            onProgress: (info) => {
+              if (job.cancelled) return
+              job.pct = Math.max(job.pct || 0, Number(info.pct) || 0)
+              job.note = String(info.note || job.note)
+              job.updatedAt = new Date().toISOString()
+              if (info.step && info.step !== current) {
+                const at = job.steps.findIndex((step) => step.key === info.step)
+                if (at >= 0) {
+                  job.steps.forEach((step, index) => {
+                    if (index < at && step.state !== 'done' && step.state !== 'failed') step.state = 'done'
+                  })
+                  const row = job.steps[at]
+                  if (row.state === 'pending') row.state = 'running'
+                }
+                current = info.step
+              }
+            },
+          })
+          const failedNames = new Set((result.results || []).filter((row) => !row.ok).map((row) => row.name))
+          job.steps = job.steps.map((step) => (
+            failedNames.has(step.key)
+              ? { ...step, state: 'failed', note: ((result.results || []).find((row) => row.name === step.key) || {}).error || '' }
+              : { ...step, state: 'done' }
+          ))
+          job.cancelled = false
+          job.status = 'done'
+          job.pct = 100
+          job.note = result.failed ? '更新完成，' + result.failed + ' 个没成功（点开看原因）' : '全部更新完成（' + result.updated + ' 个）'
+          job.data = { ...result, skipped: (job.data && job.data.skipped) || [] }
+        } catch (error) {
+          const message = String((error && error.message) || error)
+          const running = job.steps.find((step) => step.state === 'running')
+          if (running) { running.state = 'failed'; running.note = message.slice(0, 200) }
+          job.status = job.cancelled ? 'cancelled' : 'failed'
+          job.error = message
+          job.note = job.cancelled ? '已取消' : message.slice(0, 160)
+        } finally {
+          job.finishedAt = new Date().toISOString()
+          job.updatedAt = job.finishedAt
+        }
+      })()
     })
 
     route('/dsh-modpack-kit/api/plugins/reinstall', async (req, res) => {

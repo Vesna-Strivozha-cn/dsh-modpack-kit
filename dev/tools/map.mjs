@@ -29,7 +29,7 @@ const PURPOSE = {
   'lib/zip.mjs': '最小 ZIP 读写（node:zlib，无依赖）',
   'lib/annotate.mjs': '代码标注协议：解析每个源文件头部的 @file/@role/… 块，跑全仓自检',
   'lib/subplugins.mjs': '附属小插件登记表（社区资源 / 代码标注 / 插件树）：id、目录、开关键、清单与启用判定',
-  'lib/plugin-graph.mjs': '插件树与兼容树：从清单、manifest、路由表与已装 package.json 构筑节点与边',
+  'lib/plugin-graph.mjs': '插件树与兼容树：按勾选的插件，从 package.json 声明、manifest、路由表构筑相关性节点与边，并给出版本兼容判定',
   'lib/community.mjs': '附属小插件「社区资源」的登记与开关解析（内置清单 / 外部实现 / 是否启用）',
   'lib/github.mjs': 'GitHub 写接口：fork、Release 资产、改词条、开 PR（一键上传）',
   'lib/repack.mjs': '轻量重打包：只改清单里几个字段，其余字节原样保留',
@@ -98,11 +98,13 @@ md.push('| 设置与记录 | `client.js` + `lib/store.mjs` | `SettingsPanel`、`
 md.push('| 进度窗 / 任务队列 | `client.js` + `index.js` | `JobDock`、`clampDockPos`、`useJobs`；`createJob`、`pruneJobs`、`performPack` | `grep -n "function JobDock" client.js` |')
 md.push('| 打包策略可用性判定 | `index.js` | `computePlan`、`versionOf` | `grep -n "function computePlan" index.js` |')
 md.push('| 分组读写 / 重名避让 | `lib/groups.mjs` | `readMarketGroups`、`groupViews`、`applyMarketGroups` | `grep -n "applyMarketGroups" lib/groups.mjs` |')
-md.push('| 插件管理（列表 / 开关 / 重装） | `lib/plugin-manager.mjs` + `client.js` | `listManaged`、`setPluginEnabled`、`reinstallPlugin`；`PluginManagerPanel` | `grep -n "function PluginManagerPanel" client.js` |')
+md.push('| 插件管理（列表 / 开关 / 更新 / 重装） | `lib/plugin-manager.mjs` + `client.js` | `listManaged`、`setPluginEnabled`、`reinstallPlugin`；`PluginManagerPanel` | `grep -n "function PluginManagerPanel" client.js` |')
+md.push('| 一键更新（跳过停用与按路径装） | `lib/plugin-manager.mjs` + `index.js` + `client.js` | `updatableItems`、`updatePlugins`；`/plugins/update-all`；`bulkReady`、`askBulk` | `grep -n "plugins/update-all" index.js` |')
+md.push('| 插件行首图标 / 放大预览 | `lib/plugin-manager.mjs` + `index.js` + `client.js` | `pluginIcon`、`ICON_FILES`；`/plugins/icon`；`icons`、`setZoomIcon` | `grep -n "function pluginIcon" lib/plugin-manager.mjs` |')
 md.push('| 附属小插件清单（谁属于谁） | `lib/subplugins.mjs` + `client.js` | `SUBPLUGINS`、`listSubplugins`、`subEnabled`；`SubpluginList`、`SubpluginCard` | `grep -n "SUBPLUGINS" lib/subplugins.mjs` |')
 md.push('| 附属小插件的接口表 | `community/`、`annotate/`、`plugin-tree/` | 各自的 `manifest.json` 与 `index.mjs`（导出 `*Routes()`） | `grep -n "routes" annotate/index.mjs` |')
 md.push('| 代码标注 / 自检 | `lib/annotate.mjs` | `parseAnnotation`、`collectAnnotations`、`checkAnnotations` | `grep -n "function checkAnnotations" lib/annotate.mjs` |')
-md.push('| 插件树 / 兼容树 | `lib/plugin-graph.mjs` + `client.js` | `buildPluginTree`、`buildCompatTree`；`PluginTreeOverlay` | `grep -n "function PluginTreeOverlay" client.js` |')
+md.push('| 插件树 / 兼容树（勾哪个看哪个） | `lib/plugin-graph.mjs` + `plugin-tree/` + `client.js` | `listTreeCandidates`、`buildRelations`、`compatOf`、`versionVerdict`；`PluginTreeOverlay` | `grep -n "function buildRelations" lib/plugin-graph.mjs` |')
 md.push('| 一键上传（GitHub） | `lib/github.mjs` | `whoAmI`、`ensureRelease`、`uploadReleaseAsset`、`openPackPullRequest` | `grep -n "function openPackPullRequest" lib/github.mjs` |')
 md.push('| 网络与主机白名单 | `lib/net.mjs` | `requestJson`、`requestBuffer`、`curlOnce` | `grep -n "function requestJson" lib/net.mjs` |')
 md.push('| 设置项默认值 | `lib/store.mjs` | `DEFAULT_CONFIG`、`clampConfig`、`loadConfig` | `grep -n "DEFAULT_CONFIG" lib/store.mjs` |')

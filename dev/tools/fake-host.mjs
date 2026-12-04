@@ -34,10 +34,13 @@ export function mountFakeHost(plugin, options = {}) {
   })
 
   async function invoke(pathname, buffer, { method = 'GET', contentType = null, headers = {} } = {}) {
-    const handler = routes.get(pathname)
+    // 路由是按 path 注册的，查询串（?names=a,b）只给 req.url，不参与匹配
+    const [routePath, query] = String(pathname).split('?')
+    const handler = routes.get(routePath)
     assert.ok(handler, 'route missing: ' + pathname)
     const req = Readable.from(buffer === null ? [] : [buffer])
     req.method = method
+    req.url = routePath + (query ? '?' + query : '')
     req.headers = { host, ...(contentType ? { 'content-type': contentType } : {}), ...headers }
     const res = fakeRes()
     await handler(req, res)

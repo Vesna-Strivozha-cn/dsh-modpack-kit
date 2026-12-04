@@ -5,7 +5,7 @@
   "builtin": true,
   "standalone": true,
   "configKey": "showAnnotate",
-  "since": "0.2.6",
+  "since": "0.3.0",
   "note": "读每个源文件头部的标注块，列出职责、依赖、被谁调用、改它要注意什么",
   "routes": [
     "/dsh-modpack-kit/api/annotate/tree",

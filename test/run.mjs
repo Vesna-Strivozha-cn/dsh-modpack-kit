@@ -5,6 +5,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { writeZip, readZip } from '../lib/zip.mjs'
 import { satisfies, compareVersions } from '../lib/semver.mjs'
 import { scanEntries, scanFile, groupFindings } from '../lib/scan.mjs'
@@ -840,6 +841,7 @@ await testAsync('客户端组件在假 React 下能渲染（抓未定义变量�
   assert(managerText.includes('子包 · 跟随 dsh-alpha'), '子包不能当独立插件开关，要标出来跟随谁')
   assert(managerText.includes('我的组（2）') && managerText.includes('未分组（2）'), '有分组时按组分块，剩下的归未分组')
   assert(managerNodes.some((n) => n.type === 'input' && n.props.type === 'search'), '插件管理要有搜索框')
+  assert(managerText.includes("一键更新 (1)"), '一键更新只数「可更新 + 启用中 + 没按路径装」的（快照里只有 dsh-alpha 符合）')
   render(mod.PluginManagerPanel({}))
   render(mod.PluginManagerPanel({ snapshot: managerSnapshot, compact: true }))
   // 插件管理是与「社区资源」同级的主页签，不再塞在社区资源左侧
@@ -851,9 +853,9 @@ await testAsync('客户端组件在假 React 下能渲染（抓未定义变量�
     ...status,
     config: { ...status.config, showSubplugins: true, showModpackMarket: true, showAnnotate: true, showPluginTree: true },
     subplugins: [
-      { id: 'dsh-modpack-community', name: '社区资源（整合包的附属小插件）', label: '社区资源', note: '浏览、下载、上传整合包', dir: 'community', apiVersion: 1, enabled: true, standalone: false, mode: 'builtin', version: '0.2.6', routes: ['/market', '/market/search', '/upload/status'], routeCount: 3, configKey: 'showModpackMarket', since: '0.2.3', ui: {} },
-      { id: 'dsh-modpack-annotate', label: '代码标注', dir: 'annotate', apiVersion: 1, enabled: false, standalone: true, mode: 'builtin', routes: ['/annotate/tree', '/annotate/check'], routeCount: 2, configKey: 'showAnnotate', since: '0.2.6', ui: {} },
-      { id: 'dsh-modpack-plugin-tree', label: '插件树', dir: 'plugin-tree', apiVersion: 1, enabled: true, standalone: false, mode: 'builtin', routes: ['/tree/plugin', '/tree/compat'], routeCount: 2, configKey: 'showPluginTree', since: '0.2.6', ui: {} },
+      { id: 'dsh-modpack-community', name: '社区资源（整合包的附属小插件）', label: '社区资源', note: '浏览、下载、上传整合包', dir: 'community', apiVersion: 1, enabled: true, standalone: false, mode: 'builtin', version: '0.3.0', routes: ['/market', '/market/search', '/upload/status'], routeCount: 3, configKey: 'showModpackMarket', since: '0.2.3', ui: {} },
+      { id: 'dsh-modpack-annotate', label: '代码标注', dir: 'annotate', apiVersion: 1, enabled: false, standalone: true, mode: 'builtin', routes: ['/annotate/tree', '/annotate/check'], routeCount: 2, configKey: 'showAnnotate', since: '0.3.0', ui: {} },
+      { id: 'dsh-modpack-plugin-tree', label: '插件树', dir: 'plugin-tree', apiVersion: 1, enabled: true, standalone: false, mode: 'builtin', routes: ['/tree/plugin', '/tree/compat'], routeCount: 2, configKey: 'showPluginTree', since: '0.3.0', ui: {} },
     ],
   }
   const markBeforeSubs = seen.length
@@ -2688,6 +2690,69 @@ await testAsync("插件管理：按路径装的插件不参与「可更新」，
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
+})
+
+await testAsync("插件树：勾哪个插件看哪个——依赖、版本要求、被谁用都按声明摆出来", async () => {
+  const { buildRelations, compatOf, listTreeCandidates } = await import('../lib/plugin-graph.mjs')
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-tree-'))
+  try {
+    const mk = (name, version, extra = {}) => {
+      const p = path.join(dir, 'node_modules', name)
+      fs.mkdirSync(p, { recursive: true })
+      fs.writeFileSync(path.join(p, 'package.json'), JSON.stringify({ name, version, ...extra }))
+    }
+    mk('dsh-a', '1.0.0', { dsh: { client: 'client.js' }, dependencies: { 'dsh-b': '^2.0.0' }, peerDependencies: { '@deepseek-ai/dsh': '^9.0.0' } })
+    mk('dsh-b', '1.0.0', { dsh: { client: 'client.js' } })
+    mk('not-a-plugin', '3.0.0', {})
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'dsh-profile-tree', dependencies: { 'dsh-a': '^1.0.0', 'dsh-b': '^1.0.0' } }))
+
+    const view = buildRelations(root, dir, {}, ['dsh-a'])
+    const byId = Object.fromEntries(view.nodes.map((node) => [node.id, node]))
+    assert(byId['plugin:dsh-a'], '勾中的插件就是根')
+    assert(view.roots[0] === 'plugin:dsh-a', '根列表要跟勾选一致')
+    assert(byId['dep:dsh-b'], '声明的依赖要作为节点出现')
+    assert(byId['dep:dsh-b'].compat === 'warn', '声明 ^2.0.0 但装的是 1.0.0，要标可能不兼容')
+    assert(byId['peer:@deepseek-ai/dsh'], 'peerDependencies 也要展开')
+    assert(byId['peer:@deepseek-ai/dsh'].compat === 'unknown', '本机没装 @deepseek-ai/dsh 就标「看不出来」，不能装懂')
+    assert(!byId['plugin:not-a-plugin'], '不带 dsh 声明的普通包不该混进插件树')
+
+    const reverse = buildRelations(root, dir, {}, ['dsh-b'])
+    const back = Object.fromEntries(reverse.nodes.map((node) => [node.id, node]))
+    assert(back['user:dsh-a'], '谁在用它（被依赖）也要能看见')
+    assert(back['user:dsh-a'].compat === 'warn', '用它的那个插件要求 ^2.0.0，本机是 1.0.0，要标出来')
+
+    const compat = compatOf(view)
+    assert(compat.counts.warn >= 1, '兼容视图要统计出可能不兼容的条目')
+    assert(compat.nodes.every((node) => ['plugin', 'dep', 'peer', 'user'].includes(node.kind)), '兼容视图只留带判定的节点')
+
+    const market = { plugins: [{ name: 'dsh-market-x', title: '市场里的 X', version: '1.0.0', category: '实用功能' }, { name: 'dsh-a', version: '1.0.0' }] }
+    const cand = listTreeCandidates(root, dir, {}, market)
+    const names = cand.items.map((item) => item.name)
+    assert(names.includes('dsh-market-x'), '市场里支持的插件要能被勾选')
+    assert(names.filter((name) => name === 'dsh-a').length === 1, '已装的不该在候选里重复出现')
+    assert(cand.items.find((item) => item.name === 'dsh-market-x').installed === false, '没装的要标成没装')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("一键更新：停用的与按路径装的不进批量，图标只从已装插件的包里读", () => {
+  const srv = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const lib = fs.readFileSync(new URL('../lib/plugin-manager.mjs', import.meta.url), 'utf8')
+  assert(lib.includes('export function updatableItems'), '要有一个「谁能进一键更新」的判定')
+  assert(lib.includes('item.hasUpdate && !item.installSpec && item.enabled !== false'), '可更新 + 没按路径装 + 启用中，三条缺一不可')
+  assert(lib.includes('export function pluginIcon'), '图标要从插件的包里读')
+  assert(lib.includes('ICON_MAX'), '图标要有体积上限')
+  assert(srv.includes("route('/dsh-modpack-kit/api/plugins/icon'"), '要有图标接口')
+  assert(srv.includes("route('/dsh-modpack-kit/api/plugins/update-all'"), '要有一键更新接口')
+  assert(srv.includes("createJob('update'"), '一键更新要进任务队列（进度走悬浮窗）')
+  assert(cli.includes('一键更新 (" + bulkReady.length + ")'), '界面上要有一键更新与数量')
+  assert(cli.includes('bulkSkipped'), '要说明这次不动哪些（停用 / 按路径装）')
+  assert(cli.includes('/plugins/icon?name='), '行首图标要问 /plugins/icon')
+  assert(cli.includes('setZoomIcon'), '点图标要看大图')
+  assert(cli.includes('objectFit: "cover"'), '图标按原比例裁切显示')
 })
 
 for (const [state, name, detail] of results) {
