@@ -816,6 +816,36 @@ await testAsync('客户端组件在假 React 下能渲染（抓未定义变量�
   render(mod.Home({ status: grouped }))
   render(mod.Icon({ size: 16 }))
   render(mod.Page({}))
+  // 插件管理：没数据、有数据（分组 + 可更新 + 停用）两种首屏都要画得出来
+  const managerSnapshot = {
+    items: [
+      { name: 'dsh-alpha', title: '阿尔法', version: '1.0.0', latestVersion: '2.0.0', hasUpdate: true, enabled: true, isBundle: true, isDirect: true, hasConfig: true, group: '我的组', description: '整一块的插件', source: 'market' },
+      { name: 'dsh-beta', version: '0.3.0', latestVersion: '', hasUpdate: false, enabled: false, isBundle: true, isDirect: true, hasConfig: false, group: '', description: '', source: 'local' },
+      { name: 'dsh-inner', version: '0.0.1', latestVersion: '', hasUpdate: false, enabled: true, isBundle: false, isDirect: false, transitiveOf: 'dsh-alpha', group: '我的组', source: 'local' },
+      { name: 'dsh-local-dev', version: '0.1.0', latestVersion: '0.2.0', hasUpdate: false, installSpec: 'file:D:/dev/local-plug', enabled: true, isBundle: true, isDirect: true, group: '', source: 'local' },
+    ],
+    counts: { all: 4, enabled: 3, disabled: 1, updatable: 1 },
+    marketPresent: true,
+    groups: ['我的组'],
+  }
+  const markBeforeManager = seen.length
+  render(mod.PluginManagerPanel({ snapshot: managerSnapshot }))
+  const managerNodes = seen.slice(markBeforeManager)
+  const managerText = managerNodes.map((n) => (Array.isArray(n.children) ? n.children.join(' ') : '')).join(' ')
+  assert(managerText.includes('插件管理'), '面板标题要写「插件管理」')
+  assert(managerText.includes('全部 (4)') && managerText.includes('启用 (3)') && managerText.includes('禁用 (1)') && managerText.includes('可更新 (1)'), '页签要带数量：全部 / 启用 / 禁用 / 可更新')
+  assert(managerText.includes('↑ 2.0.0'), '有新版要在版本号后面标出来')
+  assert((managerText.match(/↑ /gu) || []).length === 1, '按路径装的插件不标「可更新」，否则重装会把本地版换成市场版')
+  assert(managerText.includes('重装') && managerText.includes('目录'), '每一行要有重装与打开目录')
+  assert(managerText.includes('子包 · 跟随 dsh-alpha'), '子包不能当独立插件开关，要标出来跟随谁')
+  assert(managerText.includes('我的组（2）') && managerText.includes('未分组（2）'), '有分组时按组分块，剩下的归未分组')
+  assert(managerNodes.some((n) => n.type === 'input' && n.props.type === 'search'), '插件管理要有搜索框')
+  render(mod.PluginManagerPanel({}))
+  render(mod.PluginManagerPanel({ snapshot: managerSnapshot, compact: true }))
+  // 社区资源左侧大类里要有入口
+  const markBeforeRail = seen.length
+  render(mod.MarketPanel({ status, onGoInstall: () => {} }))
+  assert(seen.slice(markBeforeRail).map((n) => (Array.isArray(n.children) ? n.children.join(' ') : '')).join(' ').includes('插件管理'), '社区资源左侧要有「插件管理」大类')
   // 整合包市场：首屏（loading、空目录）也要能画出来，别在没目录时白屏
   render(mod.MarketPanel({ status, onGoInstall: () => {} }))
   const marketText = seen.map((n) => (Array.isArray(n.children) ? n.children.join(' ') : '')).join(' ')
@@ -2570,6 +2600,61 @@ test("上传改词条：作者改名要在预览与最终清单里都生效", ()
   assert(cli.includes('edits: fields'), '提交要把改过的词条带上')
   // 预览条与列表里都显示作者
   assert(cli.includes('"作者 " + (pack.author'), '列表行要显示作者')
+})
+
+await testAsync("插件管理：按路径装的插件不参与「可更新」，开关状态市场在就写市场那份", async () => {
+  const { listManaged, setPluginEnabled, dropPatchEntries, isValidPluginName, isValidVersion } = await import('../lib/plugin-manager.mjs')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-pm-'))
+  try {
+    // 一个临时 profile：一个从市场按版本装的、一个按本地路径装的、一个子包
+    const mk = (name, version, extra = {}) => {
+      const p = path.join(dir, 'node_modules', name)
+      fs.mkdirSync(p, { recursive: true })
+      fs.writeFileSync(path.join(p, 'package.json'), JSON.stringify({ name, version, ...extra }))
+    }
+    mk('dsh-market-one', '1.0.0', { dsh: { client: 'client.js' } })
+    mk('dsh-local-dev', '0.1.0', { dsh: { client: 'client.js' } })
+    mk('dsh-inner-sub', '0.0.1')
+    fs.mkdirSync(path.join(dir, '.dsh-market'), { recursive: true })
+    fs.writeFileSync(path.join(dir, '.dsh-market', 'state.json'), JSON.stringify({ groups: { 我的组: ['dsh-market-one'] }, groupOrder: ['我的组'], disabled: ['dsh-local-dev'] }))
+    fs.writeFileSync(path.join(dir, 'cordis.patch.yml'), "- id: dsh-local-dev\n  config:\n    a: 1\n")
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-test',
+      dependencies: { 'dsh-market-one': '^1.0.0', 'dsh-local-dev': 'file:D:/dev/local-plug' },
+      dsh: { profile: { bundles: ['dsh-market-one', 'dsh-local-dev'] } },
+    }))
+
+    const eq = (actual, expect, msg) => assert(Object.is(actual, expect) || JSON.stringify(actual) === JSON.stringify(expect), msg + '（实际：' + JSON.stringify(actual) + '，期望：' + JSON.stringify(expect) + '）')
+    const view = listManaged(dir, {})
+    const byName = Object.fromEntries(view.items.map((item) => [item.name, item]))
+    eq(view.marketPresent, true, '有 .dsh-market 就算装了市场')
+    eq(byName['dsh-local-dev'].installSpec, 'file:D:/dev/local-plug', '要认出「按路径装」的写法')
+    eq(byName['dsh-market-one'].installSpec, '', '市场版没有本地路径')
+    eq(byName['dsh-local-dev'].hasUpdate, false, '本地路径装的插件不算可更新')
+    eq(byName['dsh-local-dev'].enabled, false, '市场停用名单里在，就算停用')
+    eq(byName['dsh-market-one'].group, '我的组', '分组取市场那份')
+    eq(view.counts.all, 3, '三个都列出来（含子包）')
+
+    // 开关：市场在 → 只改市场那份名单，其它键原样留着
+    const on = setPluginEnabled(dir, 'dsh-local-dev', true)
+    const state = JSON.parse(fs.readFileSync(path.join(dir, '.dsh-market', 'state.json'), 'utf8'))
+    eq(state.disabled, [], '启用要从停用名单里去掉')
+    eq(state.groups['我的组'], ['dsh-market-one'], '分组不能被写坏')
+    eq(on.restartRequired, true, '开关都要重启才生效')
+
+    // 清配置：删掉配置层里这个插件的条目
+    const dropped = dropPatchEntries(dir, 'dsh-local-dev')
+    eq(dropped.removed, 1, '要删掉一条')
+    assert(!fs.readFileSync(path.join(dir, 'cordis.patch.yml'), 'utf8').includes('dsh-local-dev'), '删完不该再出现')
+
+    // 名字/版本白名单
+    eq(isValidPluginName('../evil'), false, '带路径的名字不合法')
+    eq(isValidPluginName('@scope/name'), true, 'scoped 包要认')
+    eq(isValidVersion('1.2.3'), true, '完整 semver 才算')
+    eq(isValidVersion('latest'), false, 'latest 不当作版本号')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 for (const [state, name, detail] of results) {

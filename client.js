@@ -106,7 +106,7 @@ window.__ModuleLoader__.load({
       marketUi.value = { ...cur, [slice]: { ...(cur[slice] || {}), ...next } }
     }
     function saveMarketKind(kind) {
-      marketUi.value = { ...readMarketUi(), kind: kind === "plugin" ? "plugin" : "modpack" }
+      marketUi.value = { ...readMarketUi(), kind: kind === "plugin" || kind === "manager" ? kind : "modpack" }
     }
 
     // 最近一次确认过的配置：设置页来回切时会重新挂载，只读 props.status 会退回旧值
@@ -516,7 +516,7 @@ window.__ModuleLoader__.load({
             f.suggestion ? h("div", { style: hint }, "建议：" + f.suggestion) : null)))
     }
 
-    const JOB_KIND_LABEL = { pack: "打包", install: "安装", upload: "上传" }
+    const JOB_KIND_LABEL = { pack: "打包", install: "安装", upload: "上传", reinstall: "重装" }
     const JOB_STATUS_TEXT = { running: "进行中", paused: "等决定", acked: "已确认", done: "完成", failed: "失败", cancelled: "已取消" }
 
     function useJobs(intervalMs) {
@@ -873,6 +873,15 @@ window.__ModuleLoader__.load({
                   h("span", { style: { ...label, fontSize: "12.5px" } }, job.label || JOB_KIND_LABEL[job.kind] || "任务"),
                   h("span", { style: { ...hint, marginLeft: "auto" } }, (JOB_STATUS_TEXT[job.status] || job.status) + " · " + Math.round(job.pct || 0) + "%")),
                 h("div", { style: hint }, job.note || ""),
+                // 分步骤的任务（重装插件）把每一步摊开：只加显示，判定与清空逻辑不动
+                job.steps && job.steps.length
+                  ? h("div", { style: { display: "flex", flexDirection: "column", gap: "1px" } },
+                    job.steps.map((step) => {
+                      const mark = step.state === "done" ? "✓" : step.state === "running" ? "◐" : step.state === "failed" ? "✗" : step.state === "cancelled" ? "–" : "·"
+                      const tone = step.state === "done" ? "#2bb673" : step.state === "running" ? "#4C7DF0" : step.state === "failed" ? "#ff6b6b" : "#8b8f99"
+                      return h("div", { key: step.key || step.label, style: { ...hint, fontSize: "11px", color: tone } }, mark + " " + (step.label || "") + (step.note ? "：" + step.note : ""))
+                    }))
+                  : null,
                 job.risk && job.status === "paused"
                   ? h("div", { style: { ...hint, color: "#ff9b9b", display: "flex", flexDirection: "column", gap: "2px" } },
                     h("div", null, "检测到风险：高 " + (job.risk.high || 0) + " · 中 " + (job.risk.medium || 0) + " · 低 " + (job.risk.low || 0)),
@@ -2010,7 +2019,13 @@ window.__ModuleLoader__.load({
           (done.lines || []).length ? h("details", null, h("summary", { style: hint }, "命令输出（" + done.lines.length + " 行）"),
             h("pre", { style: { ...mono, maxHeight: "200px", overflow: "auto", whiteSpace: "pre-wrap" } }, done.lines.join("\n"))) : null,
           done.scan ? h(ScanReport, { scan: done.scan, groups: done.scanGroups }) : null)
-          : null)
+          : null,
+        // 装完之后顺手能管：开关、更新、重装都在这一块（和「社区资源 → 插件管理」是同一个组件）
+        h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "8px" } },
+          h("div", { style: row },
+            h("div", { style: strong }, "插件管理"),
+            h("span", { style: hint }, "装好的插件在这里开关、更新、重装")),
+          h(PluginManagerPanel, { compact: true })))
     }
 
     // —— 设置与记录 ——
@@ -2349,8 +2364,254 @@ window.__ModuleLoader__.load({
     // 两层：外层管左侧「插件 / 整合包」两个大类，里层各自是独立的浏览面板。
     // 整合包这层就是原来的整包浏览（列表 / 详情 / 上传规则）。
     // ===== [区块] 社区资源小插件：MarketPanel =====
+    // ===== [区块] 插件管理：本机已装插件的列表 / 启用禁用 / 更新 / 重装 =====
+    // 数据是「已装插件 + 插件市场那份状态」：装了市场就与市场同步（停用名单是同一份），
+    // 没装市场也能开关（退回配置层的 disabled）。只在下一启动生效，不做热挂载。
+    const managerUi = { value: { loaded: false, at: 0, tab: "all", query: "", data: null, collapsed: {} } }
+    const MANAGER_TABS = [
+      { id: "all", label: "全部" },
+      { id: "enabled", label: "启用" },
+      { id: "disabled", label: "禁用" },
+      { id: "update", label: "可更新" },
+    ]
+
+    function pluginInitial(item) {
+      const text = String((item && (item.title || item.name)) || "?").trim()
+      const char = text.slice(0, 1).toUpperCase()
+      return /[A-Z0-9\u4e00-\u9fff]/u.test(char) ? char : "•"
+    }
+
+    function PluginManagerPanel(props) {
+      const compact = props && props.compact === true
+      const cached = managerUi.value
+      const [tab, setTab] = useState(cached.tab || "all")
+      const [query, setQuery] = useState(cached.query || "")
+      // props.snapshot 可以直接塞一份列表进来（测试 / 预渲染用）；平时走 /plugins
+      const [data, setData] = useState(cached.data || (props && props.snapshot) || null)
+      const [collapsed, setCollapsed] = useState(cached.collapsed || {})
+      const [busy, setBusy] = useState("")
+      const [error, setError] = useState("")
+      const [msg, setMsg] = useState("")
+      // 重装前的那次确认：{ item, mode: "latest"|"current", keepConfig }
+      const [ask, setAsk] = useState(null)
+
+      // 切页签会把面板整个卸载，列表和页签选择留在模块里，回来不用重拉
+      useEffect(() => { managerUi.value = { ...managerUi.value, tab, query, data, collapsed } }, [tab, query, data, collapsed])
+
+      const load = async (silent) => {
+        if (!silent) setBusy("load")
+        try {
+          const next = await api("/plugins")
+          setData(next)
+          managerUi.value = { ...managerUi.value, data: next, at: Date.now(), loaded: true }
+        } catch (e) {
+          setError(String((e && e.message) || e))
+        } finally {
+          if (!silent) setBusy("")
+        }
+      }
+
+      useEffect(() => {
+        // 刚看过（20 秒内）就直接用缓存，避免每次切回来都打一次请求
+        if (!managerUi.value.loaded || Date.now() - (managerUi.value.at || 0) > 20000) load()
+      }, [])
+
+      const toggle = async (item) => {
+        setBusy(item.name)
+        setError("")
+        setMsg("")
+        try {
+          const res = await api("/plugins/toggle", { name: item.name, enabled: !item.enabled })
+          const notes = Array.isArray(res.notes) && res.notes.length ? "（" + res.notes.join("；") + "）" : ""
+          setMsg(item.name + " 已" + (item.enabled ? "停用" : "启用") + notes + " · 重启 DSH 后生效")
+          await load(true)
+        } catch (e) {
+          setError(String((e && e.message) || e))
+        } finally {
+          setBusy("")
+        }
+      }
+
+      const reveal = async (item) => {
+        try {
+          await api("/plugins/reveal", { name: item.name })
+        } catch (e) {
+          setError(String((e && e.message) || e))
+        }
+      }
+
+      const openAsk = (item, mode) => {
+        // 按路径装的插件没有「最新版」可选，默认就是当前版本重装
+        const hasLatest = Boolean(item.latestVersion) && !item.installSpec
+        setAsk({
+          item,
+          // 默认：有新版就装新版，没新版就原版本再装一遍
+          mode: item.installSpec ? "current" : mode || (hasLatest ? "latest" : "current"),
+          keepConfig: true,
+        })
+      }
+
+      const startReinstall = async () => {
+        if (!ask) return
+        const item = ask.item
+        // 按路径装的插件没有「市场版」这一说：重装就是重读那份目录
+        const version = item.installSpec ? "" : ask.mode === "current" ? item.version : (item.latestVersion || item.version)
+        setBusy(item.name)
+        setError("")
+        setMsg("")
+        try {
+          const res = await api("/plugins/reinstall", { name: item.name, version: version || undefined, keepConfig: ask.keepConfig })
+          const label = (res.job && res.job.label) || ("重装 " + item.name)
+          setMsg("已开始" + label + "：进度在悬浮窗里，装完要重启 DSH 生效")
+          setAsk(null)
+          await load(true)
+        } catch (e) {
+          setError(String((e && e.message) || e))
+        } finally {
+          setBusy("")
+        }
+      }
+
+      const items = data && Array.isArray(data.items) ? data.items : []
+      const counts = (data && data.counts) || { all: 0, enabled: 0, disabled: 0, updatable: 0 }
+      const tabCount = (id) => (id === "all" ? counts.all : id === "enabled" ? counts.enabled : id === "disabled" ? counts.disabled : counts.updatable)
+      const keyword = query.trim().toLowerCase()
+      const matches = (item) => !keyword || (item.name + " " + (item.title || "") + " " + (item.description || "") + " " + (item.group || "")).toLowerCase().includes(keyword)
+      const byTab = (item) => (tab === "all" ? true : tab === "enabled" ? item.enabled : tab === "disabled" ? !item.enabled : item.hasUpdate)
+      const ordered = items.filter((item) => byTab(item) && matches(item)).sort((a, b) => (a.hasUpdate === b.hasUpdate ? String(a.name).localeCompare(String(b.name)) : a.hasUpdate ? -1 : 1))
+      const groupNames = data && Array.isArray(data.groups) ? data.groups : []
+      const sections = []
+      if (tab === "all" && !keyword && groupNames.length) {
+        for (const name of groupNames) {
+          const rows = ordered.filter((item) => item.group === name)
+          if (rows.length) sections.push({ key: name, label: name, rows })
+        }
+        const rest = ordered.filter((item) => !item.group)
+        if (rest.length) sections.push({ key: "__ungrouped", label: "未分组", rows: rest })
+      } else {
+        sections.push({ key: "__all", label: "", rows: ordered })
+      }
+
+      const actionBtn = (text, onClick, opts) => h("button", {
+        type: "button",
+        style: {
+          ...chipBtn,
+          padding: "2px 8px",
+          ...(opts && opts.primary ? { color: "#4C7DF0", borderColor: "#4C7DF0" } : null),
+          ...(opts && opts.danger ? { color: "#ff6b6b", borderColor: "#ff6b6b" } : null),
+        },
+        title: (opts && opts.title) || "",
+        disabled: Boolean(opts && opts.disabled),
+        onClick,
+      }, text)
+      const chipTag = (text, color) => h("span", { style: { ...chip, ...(color ? { color, borderColor: color } : null) } }, text)
+
+      const managerRow = (item) => h("div", {
+        key: item.name,
+        style: { display: "flex", gap: "10px", alignItems: "flex-start", padding: "7px 2px", borderTop: "0.5px solid var(--dsw-alias-border-l2)", opacity: item.enabled ? 1 : 0.62 },
+      },
+        h("div", {
+          style: {
+            width: "34px", height: "34px", borderRadius: "8px", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
+            fontSize: "15px", fontWeight: 600, color: "#fff",
+            background: item.hasUpdate ? "linear-gradient(135deg,#ffb36b,#ff7a59)" : item.enabled ? "linear-gradient(135deg,#7FA3F5,#4C7DF0)" : "linear-gradient(135deg,#b9bec9,#8b8f99)",
+          },
+        }, pluginInitial(item)),
+        h("div", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "2px" } },
+          h("div", { style: { display: "flex", gap: "6px", alignItems: "baseline", flexWrap: "wrap" } },
+            h("span", { style: { ...strong, fontSize: "13.5px" } }, item.title || item.name),
+            item.title ? h("span", { style: hint }, "| " + item.name) : null,
+            h("span", { style: { ...mono, color: item.hasUpdate ? "#ff9b52" : "var(--dsw-alias-label-tertiary)" } }, item.version || "?"),
+            item.hasUpdate ? h("span", { style: { color: "#ff9b52", fontSize: "12px" }, title: "插件市场目录里的最新版" }, "↑ " + item.latestVersion) : null),
+          h("div", { style: { display: "flex", gap: "5px", flexWrap: "wrap", alignItems: "center" } },
+            chipTag(item.enabled ? "启用" : "禁用", item.enabled ? "#2bb673" : "#8b8f99"),
+            item.source === "market" ? chipTag("市场", "#4C7DF0") : chipTag("本地", "#8b8f99"),
+            item.group ? chipTag(item.group, "") : null,
+            item.isDirect === false ? chipTag("子包 · 跟随 " + (item.transitiveOf || "父插件"), "#ffb020") : null,
+            item.isOrphan ? chipTag("残留包", "#ffb020") : null,
+            item.hasConfig ? chipTag("有配置", "") : null),
+          item.description ? h("div", { style: { ...hint, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, item.description) : null),
+        h("div", { style: { display: "flex", gap: "4px", flexWrap: "wrap", justifyContent: "flex-end", maxWidth: compact ? "150px" : "240px" } },
+          item.hasUpdate ? actionBtn("更新", () => openAsk(item, "latest"), { primary: true, disabled: busy !== "", title: "按插件市场的版本重装一次（" + item.latestVersion + "）" }) : null,
+          actionBtn("重装", () => openAsk(item, item.latestVersion && item.hasUpdate ? "latest" : "current"), { disabled: busy !== "", title: "先卸载再安装；可以选要不要保留本机配置" }),
+          item.isDirect === false ? null : actionBtn(item.enabled ? "禁用" : "启用", () => toggle(item), { disabled: busy !== "", danger: item.enabled, title: "写下停用状态，下次启动 DSH 生效" }),
+          actionBtn("目录", () => reveal(item), { title: "在资源管理器里打开这个插件的目录" })))
+
+      const askBox = ask ? h("div", {
+        style: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.38)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 4000 },
+        onClick: (event) => { if (event && event.target === event.currentTarget) setAsk(null) },
+      },
+        h("div", { style: { width: "min(440px, 92vw)", background: "var(--dsw-alias-bg-layer-1, #fff)", color: "var(--dsw-alias-label-primary)", border: "0.5px solid var(--dsw-alias-border-l2)", borderRadius: "10px", padding: "16px", display: "flex", flexDirection: "column", gap: "10px", boxShadow: "0 12px 32px rgba(0,0,0,0.22)" } },
+          h("div", { style: strong }, "重装 " + (ask.item.title || ask.item.name)),
+          h("div", { style: hint }, "会先卸载再安装（和插件市场装的是同一条路），做完要重启 DSH 才生效。"),
+          h("div", { style: row },
+            h("span", { style: label }, "装哪个版本"),
+            actionBtn("最新版 " + (ask.item.latestVersion || "（目录里没有）"), () => setAsk({ ...ask, mode: "latest" }), { primary: ask.mode === "latest", disabled: Boolean(ask.item.installSpec) || !ask.item.latestVersion, title: "插件市场目录里的最新版" }),
+            actionBtn("当前版本 " + (ask.item.version || "?"), () => setAsk({ ...ask, mode: "current" }), { primary: ask.mode === "current" })),
+          ask.item.installSpec
+            ? h("div", { style: hint }, "这个插件是按路径装的（" + ask.item.installSpec + "），重装只会重读这份目录，不会换成市场版。")
+            : null,
+          h("div", { style: row },
+            h("span", { style: label }, "本机配置"),
+            actionBtn("保留本机配置", () => setAsk({ ...ask, keepConfig: true }), { primary: ask.keepConfig, title: "重装后照旧用你现在这份设置" }),
+            actionBtn("清掉配置，用默认值", () => setAsk({ ...ask, keepConfig: false }), { primary: !ask.keepConfig, danger: !ask.keepConfig, title: "把 cordis.patch.yml 里这个插件的条目一起删掉" })),
+          h("div", { style: hint }, ask.keepConfig ? "保留配置：只换插件本体，设置不动。" : "不保留配置：插件在 cordis.patch.yml 里的条目会被删掉，回到默认设置。"),
+          h("div", { style: { ...row, justifyContent: "flex-end" } },
+            actionBtn("取消", () => setAsk(null)),
+            actionBtn("开始重装", startReinstall, { primary: true, disabled: busy !== "" }))))
+        : null
+
+      return h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
+        h("div", { style: row },
+          h("div", { style: { ...strong, fontSize: compact ? "13px" : "14px" } }, "插件管理"),
+          data ? h("span", { style: hint }, data.marketPresent ? "与插件市场同一份停用名单 · 共 " + counts.all + " 个" : "没装插件市场：停用写配置层 · 共 " + counts.all + " 个") : h("span", { style: hint }, "读取中…"),
+          h("div", { style: { marginLeft: "auto", display: "flex", gap: "6px", alignItems: "center" } },
+            h("button", { type: "button", style: chipBtn, disabled: busy !== "", onClick: () => load() }, busy === "load" ? "读取中…" : "刷新"))),
+        h("input", {
+          type: "search",
+          style: { ...input, width: "100%" },
+          placeholder: "搜索插件名称 / 描述 / 分组",
+          value: query,
+          onChange: (event) => setQuery(event.target.value || ""),
+        }),
+        h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" } },
+          MANAGER_TABS.map((entry) => h("button", {
+            type: "button",
+            key: "mtab-" + entry.id,
+            onClick: () => setTab(entry.id),
+            style: {
+              height: "26px", padding: "0 12px", borderRadius: "999px", cursor: "pointer", fontFamily: "inherit", fontSize: "12.5px",
+              border: tab === entry.id ? "1px solid transparent" : "0.5px solid var(--dsw-alias-border-l2)",
+              background: tab === entry.id ? "#2f6bf3" : "transparent",
+              color: tab === entry.id ? "#fff" : "var(--dsw-alias-label-secondary)",
+              fontWeight: tab === entry.id ? 600 : 400,
+            },
+          }, entry.label + " (" + tabCount(entry.id) + ")")),
+          data && data.marketPresent === false ? h("span", { style: { ...hint, marginLeft: "auto" } }, "没装插件市场也能开关，只是停用写进配置层") : null),
+        error ? h(Notice, { tone: "bad" }, error) : null,
+        msg ? h(Notice, { tone: "ok" }, msg) : null,
+        !data
+          ? h("div", { style: hint }, busy === "load" ? "正在读取本机插件…" : "还没读到插件列表。点右上角「刷新」试试。")
+          : ordered.length === 0
+            ? h("div", { style: hint }, items.length === 0 ? "这个 profile 里还没有装任何插件。" : "没有符合当前筛选的插件。")
+            : h("div", { style: { display: "flex", flexDirection: "column", gap: "2px", maxHeight: compact ? "340px" : "none", overflow: compact ? "auto" : "visible" } },
+              sections.map((section) => h("div", { key: "sec-" + section.key, style: { display: "flex", flexDirection: "column", gap: "2px", marginTop: section.label ? "6px" : 0 } },
+                section.label
+                  ? h("button", {
+                    type: "button",
+                    style: { display: "flex", gap: "6px", alignItems: "center", background: "transparent", border: "none", padding: "2px 0", cursor: "pointer", color: "inherit", fontSize: "12px", fontWeight: 600, fontFamily: "inherit" },
+                    onClick: () => setCollapsed({ ...collapsed, [section.key]: !collapsed[section.key] }),
+                  }, (collapsed[section.key] ? "▸ " : "▾ ") + section.label + "（" + section.rows.length + "）")
+                  : null,
+                section.label && collapsed[section.key] ? null : section.rows.map(managerRow)))),
+        askBox)
+    }
+
     function MarketPanel(props) {
-      const [kind, setKind] = useState(() => (readMarketUi().kind === "plugin" ? "plugin" : "modpack"))
+      const [kind, setKind] = useState(() => {
+        const saved = readMarketUi().kind
+        return saved === "plugin" || saved === "manager" ? saved : "modpack"
+      })
       useEffect(() => { saveMarketKind(kind) }, [kind])
       const market = (props.status && props.status.market) || null
       const installed = Boolean(market && market.installed)
@@ -2392,11 +2653,12 @@ window.__ModuleLoader__.load({
       },
         h("span", { style: { ...hint, padding: "0 2px 4px" } }, "大类"),
         railBtn("modpack", "整合包", "打包好的插件组合"),
-        railBtn("plugin", "插件", installed ? "接入插件市场" : "需要插件市场"))
+        railBtn("plugin", "插件", installed ? "接入插件市场" : "需要插件市场"),
+        railBtn("manager", "插件管理", "本机已装的插件"))
       return h("div", { style: { display: "flex", gap: "14px", alignItems: "flex-start" } },
         rail,
         h("div", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "10px" } },
-          kind === "plugin" ? h(PluginBrowser, { status: props.status }) : h(ModpackBrowser, props)))
+          kind === "manager" ? h(PluginManagerPanel, { className: "market-manager" }) : kind === "plugin" ? h(PluginBrowser, { status: props.status }) : h(ModpackBrowser, props)))
     }
 
     // 「插件」这一类不自己造目录：直接用插件市场的目录与检索（dsh-plugin-catalog），
@@ -3861,6 +4123,7 @@ window.__ModuleLoader__.load({
     // 自测用：社区资源那层「切页签也保留」的状态存在模块里，测试要能塞一份进去看恢复得对不对
     exports.__marketUi = marketUi
     exports.PluginBrowser = PluginBrowser
+    exports.PluginManagerPanel = PluginManagerPanel
     exports.ModpackBrowser = ModpackBrowser
     exports.inject = inject
     exports.Page = Page

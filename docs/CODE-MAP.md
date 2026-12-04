@@ -7,7 +7,7 @@
 ## 0. 结构一句话
 
 ```
-index.js            Host 侧：30 条路由 + 打包/安装/社区资源编排 + 任务队列
+index.js            Host 侧：42 条路由 + 打包/安装/社区资源/插件管理编排 + 任务队列
 client.js           客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 + 悬浮进度窗
 lib/*.mjs           纯逻辑（无 Cordis 依赖，可单独 node 跑）
 assets/install-stub.mjs  打进包里的独立安装器（裸 DSH 用）
@@ -35,61 +35,66 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 | 进度窗 / 任务队列 | `client.js` + `index.js` | `JobDock`、`clampDockPos`、`useJobs`；`createJob`、`pruneJobs`、`performPack` | `grep -n "function JobDock" client.js` |
 | 打包策略可用性判定 | `index.js` | `computePlan`、`versionOf` | `grep -n "function computePlan" index.js` |
 | 分组读写 / 重名避让 | `lib/groups.mjs` | `readMarketGroups`、`groupViews`、`applyMarketGroups` | `grep -n "applyMarketGroups" lib/groups.mjs` |
+| 插件管理（列表 / 开关 / 重装） | `lib/plugin-manager.mjs` + `client.js` | `listManaged`、`setPluginEnabled`、`reinstallPlugin`；`PluginManagerPanel` | `grep -n "function PluginManagerPanel" client.js` |
 | 网络与主机白名单 | `lib/net.mjs` | `requestJson`、`requestBuffer`、`curlOnce` | `grep -n "function requestJson" lib/net.mjs` |
 | 设置项默认值 | `lib/store.mjs` | `DEFAULT_CONFIG`、`clampConfig`、`loadConfig` | `grep -n "DEFAULT_CONFIG" lib/store.mjs` |
 
-## 2. 路由表（`index.js`，共 38 条）
+## 2. 路由表（`index.js`，共 42 条）
 
 | 路由 | 行 |
 | --- | --- |
-| `status` | 315 |
-| `settings` | 321 |
-| `catalog` | 342 |
-| `catalog/status` | 352 |
-| `catalog/lookup` | 364 |
-| `catalog/sync` | 375 |
-| `catalog/search` | 386 |
-| `market` | 421 |
-| `market/search` | 439 |
-| `market/sync` | 463 |
-| `upload/status` | 477 |
-| `upload/token` | 494 |
-| `upload/preview` | 520 |
-| `upload/submit` | 598 |
-| `market/preview` | 847 |
-| `market/download` | 890 |
-| `versions` | 977 |
-| `pack/plan` | 1279 |
-| `plugin/install` | 1291 |
-| `pack` | 1333 |
-| `jobs/ack` | 1357 |
-| `jobs/dismiss` | 1392 |
-| `jobs/clear` | 1405 |
-| `jobs/cancel` | 1424 |
-| `jobs` | 1447 |
-| `download` | 1454 |
-| `save` | 1469 |
-| `packs` | 1508 |
-| `packs/open` | 1524 |
-| `packs/remove` | 1539 |
-| `pack/drop` | 1564 |
-| `inspect` | 1629 |
-| `install` | 1826 |
-| `install/replace` | 1839 |
-| `history` | 1865 |
-| `history/clear` | 1871 |
-| `history/remove` | 1877 |
-| `plugin-summary` | 1885 |
+| `status` | 316 |
+| `settings` | 322 |
+| `catalog` | 343 |
+| `catalog/status` | 353 |
+| `catalog/lookup` | 365 |
+| `catalog/sync` | 376 |
+| `catalog/search` | 387 |
+| `market` | 422 |
+| `market/search` | 440 |
+| `market/sync` | 464 |
+| `upload/status` | 478 |
+| `upload/token` | 495 |
+| `upload/preview` | 521 |
+| `upload/submit` | 599 |
+| `market/preview` | 848 |
+| `market/download` | 891 |
+| `versions` | 978 |
+| `pack/plan` | 1283 |
+| `plugin/install` | 1295 |
+| `plugins` | 1339 |
+| `plugins/toggle` | 1348 |
+| `plugins/reveal` | 1366 |
+| `plugins/reinstall` | 1377 |
+| `pack` | 1456 |
+| `jobs/ack` | 1480 |
+| `jobs/dismiss` | 1515 |
+| `jobs/clear` | 1528 |
+| `jobs/cancel` | 1547 |
+| `jobs` | 1570 |
+| `download` | 1577 |
+| `save` | 1592 |
+| `packs` | 1631 |
+| `packs/open` | 1647 |
+| `packs/remove` | 1662 |
+| `pack/drop` | 1687 |
+| `inspect` | 1752 |
+| `install` | 1949 |
+| `install/replace` | 1962 |
+| `history` | 1988 |
+| `history/clear` | 1994 |
+| `history/remove` | 2000 |
+| `plugin-summary` | 2008 |
 
 > 全部挂在 `/dsh-modpack-kit/api/` 下；路由体统一 `if (!needPost(req, res)) return` + `await readJsonBody(req)`，不要再写 `fenced()`。
 
 ## 3. 文件职责与符号
 
-### `index.js`（1974 行）
+### `index.js`（2097 行）
 
 Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度
 
-### `client.js`（3873 行）
+### `client.js`（4136 行）
 
 客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 四块界面 + 悬浮进度窗
 
@@ -269,6 +274,22 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `licenseId` L282
 - `authorOf` L289
 - `buildPack` L302（导出）
+
+### `lib/plugin-manager.mjs`（424 行）
+
+插件管理：已装列表（含分组/新版）、启用停用、重装（可保留配置）
+
+- `isValidPluginName` L39（导出）
+- `isValidVersion` L44（导出）
+- `patchEntries` L49
+- `writeMarketDisabled` L65（导出）
+- `listManaged` L94（导出）
+- `setPluginEnabled` L183（导出）
+- `resolveReinstallVersion` L231（导出）
+- `dropPatchEntries` L244（导出）
+- `cliTail` L279
+- `reinstallPlugin` L301（导出）
+- `revealPluginDir` L413（导出）
 
 ### `lib/profile.mjs`（332 行）
 

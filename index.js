@@ -23,6 +23,7 @@ import { groupFindings } from './lib/scan.mjs'
 import { catalogSummary, searchCatalog, syncCatalog, categoryMapFor, lookupPlugins } from './lib/market-catalog.mjs'
 import { CATEGORY_FALLBACK, marketSummary, searchMarket, syncMarket, findMarketPack, fetchMarketPack } from './lib/modpack-catalog.mjs'
 import { resolveCommunity } from './lib/community.mjs'
+import { listManaged, setPluginEnabled, reinstallPlugin, resolveReinstallVersion, revealPluginDir, isValidPluginName, isValidVersion } from './lib/plugin-manager.mjs'
 import { whoAmI, openPackPullRequest, entryFileName, packFileName, ensureRelease, uploadReleaseAsset } from './lib/github.mjs'
 import { parseYaml } from './lib/yamlish.mjs'
 import { readPatch } from './lib/profile.mjs'
@@ -1049,6 +1050,8 @@ const COVER_MAX_BYTES = 300 * 1024
         finishedAt: '',
         error: '',
         data: null,
+        // 分步骤的任务（重装插件）用它显示「做到哪一步了」；别的任务留空数组
+        steps: [],
         // 风险停下来的任务：保留原始请求，等你选「立即停止」还是「我知道在干什么」
         risk: null,
         body: null,
@@ -1068,6 +1071,7 @@ const COVER_MAX_BYTES = 300 * 1024
       finishedAt: job.finishedAt,
       error: job.error,
       data: job.data,
+      steps: Array.isArray(job.steps) ? job.steps : [],
       risk: job.risk,
       // 只有「可确认继续」的风险任务才给「我知道在干什么」；停下来的任务都能删
       canAck: Boolean(job.risk && job.risk.needsAck && job.status === 'paused'),
@@ -1328,6 +1332,125 @@ const COVER_MAX_BYTES = 300 * 1024
       } catch (error) {
         json(res, 500, { ok: false, spec: wanted, error: String((error && error.message) || error), hint: '命令行这条路失败时，也可以在插件市场里装；两边来源一样。' })
       }
+    })
+
+    // —— 插件管理：列表 / 启用禁用 / 重装 ——
+    // 数据是「已装插件 + 插件市场那份状态」，市场不在也能用（停用退回配置层）。
+    route('/dsh-modpack-kit/api/plugins', (req, res) => {
+      if (req.method !== 'GET') { json(res, 405, { ok: false, error: '只支持 GET' }); return }
+      try {
+        json(res, 200, { ok: true, ...listManaged(profileDir(), config), profile: profileName(config) })
+      } catch (error) {
+        json(res, 500, { ok: false, error: String((error && error.message) || error) })
+      }
+    })
+
+    route('/dsh-modpack-kit/api/plugins/toggle', async (req, res) => {
+      if (!needPost(req, res)) return
+      const body = await readJsonBody(req)
+      const name = typeof body.name === 'string' ? body.name.trim() : ''
+      if (!isValidPluginName(name)) { json(res, 400, { ok: false, error: '插件名不合法' }); return }
+      if (typeof body.enabled !== 'boolean') { json(res, 400, { ok: false, error: 'enabled 要给 true 或 false' }); return }
+      try {
+        json(res, 200, { ok: true, ...setPluginEnabled(profileDir(), name, body.enabled) })
+      } catch (error) {
+        json(res, 400, {
+          ok: false,
+          name,
+          error: String((error && error.message) || error),
+          hint: '停用状态写在插件市场那份名单里（没装市场就写配置层），下次启动 DSH 才生效。',
+        })
+      }
+    })
+
+    route('/dsh-modpack-kit/api/plugins/reveal', async (req, res) => {
+      if (!needPost(req, res)) return
+      const body = await readJsonBody(req)
+      const name = typeof body.name === 'string' ? body.name.trim() : ''
+      try {
+        json(res, 200, { ok: true, ...revealPluginDir(profileDir(), name) })
+      } catch (error) {
+        json(res, 400, { ok: false, error: String((error && error.message) || error) })
+      }
+    })
+
+    route('/dsh-modpack-kit/api/plugins/reinstall', async (req, res) => {
+      if (!needPost(req, res)) return
+      const body = await readJsonBody(req)
+      const name = typeof body.name === 'string' ? body.name.trim() : ''
+      if (!isValidPluginName(name)) { json(res, 400, { ok: false, error: '插件名不合法' }); return }
+      const wanted = typeof body.version === 'string' ? body.version.trim() : ''
+      if (wanted && !isValidVersion(wanted)) { json(res, 400, { ok: false, error: '版本号要给完整 semver（例如 1.2.3）' }); return }
+      const keepConfig = body.keepConfig !== false
+      const dir = profileDir()
+      let current = null
+      try {
+        current = listManaged(dir, config).items.find((item) => item.name === name) || null
+      } catch { current = null }
+      if (!current) { json(res, 404, { ok: false, error: '本机没有这个插件：' + name }); return }
+      const target = wanted || resolveReinstallVersion(current)
+      const job = createJob('reinstall', '重装 ' + name + (target ? '@' + target : ''))
+      const plan = [
+        ['read', '读取当前状态'],
+        ['config', keepConfig ? '保留本机配置' : '清掉本机配置'],
+        ['remove', '卸载旧版本'],
+        ['install', '安装' + (target ? ' ' + target : ' 最新版')],
+        ['restore', '恢复启用状态'],
+        ['done', '收尾'],
+      ]
+      job.steps = plan.map(([key, label]) => ({ key, label, state: 'pending', note: '' }))
+      job.note = '准备重装 ' + name
+      const markStep = (key) => {
+        const at = job.steps.findIndex((step) => step.key === key)
+        if (at < 0) return
+        job.steps.forEach((step, index) => {
+          if (index < at && step.state !== 'done') step.state = 'done'
+          if (index === at && step.state === 'pending') step.state = 'running'
+        })
+      }
+      json(res, 200, { ok: true, job: publicJob(job), target })
+      ;(async () => {
+        try {
+          const result = await reinstallPlugin({
+            profileDir: dir,
+            profile: profileName(config),
+            name,
+            version: target || undefined,
+            keepConfig,
+            config,
+            isCancelled: () => Boolean(job.cancelled),
+            onProgress: (info) => {
+              if (job.cancelled) return
+              job.pct = Math.max(job.pct || 0, Number(info.pct) || 0)
+              job.note = String(info.note || job.note)
+              job.updatedAt = new Date().toISOString()
+              if (info.step) markStep(info.step)
+            },
+          })
+          // 插件已经装回来了：这时候即便点过取消也不能报取消，不然人会以为没装
+          const wasCancelled = Boolean(job.cancelled)
+          job.cancelled = false
+          job.steps = job.steps.map((step) => ({ ...step, state: step.state === 'pending' || step.state === 'running' ? 'done' : step.state }))
+          job.status = 'done'
+          job.pct = 100
+          job.note = '已重装 ' + name + (result.toVersion ? ' → ' + result.toVersion : '') + (wasCancelled ? '（中途点了取消，但已经装回来了）' : '')
+          job.data = result
+        } catch (error) {
+          const message = String((error && error.message) || error)
+          const cancelled = Boolean(job.cancelled) || /已取消/u.test(message)
+          const running = job.steps.find((step) => step.state === 'running')
+          if (running) {
+            running.state = cancelled ? 'cancelled' : 'failed'
+            running.note = message.slice(0, 200)
+          }
+          job.status = cancelled ? 'cancelled' : 'failed'
+          job.error = message
+          job.note = cancelled ? '已取消' : message.slice(0, 160)
+        } finally {
+          job.finishedAt = new Date().toISOString()
+          job.updatedAt = job.finishedAt
+        }
+      })()
     })
 
     route('/dsh-modpack-kit/api/pack', async (req, res) => {

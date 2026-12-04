@@ -897,6 +897,32 @@ await step('社区资源是附属小插件：关掉后接口整层下线，打�
   if (!wasOn) await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { showModpackMarket: false } })
 })
 
+await step('插件管理：只读列表可用，危险输入一律拦掉', async () => {
+  const r = await call('/dsh-modpack-kit/api/plugins')
+  assert.equal(r.code, 200, '列表 200')
+  assert.equal(r.data.ok, true)
+  assert.ok(Array.isArray(r.data.items) && r.data.items.length > 0, '本机装了插件，列表不该是空的')
+  assert.ok(r.data.items.every((p) => typeof p.name === 'string' && p.name), '每项都要有名字')
+  assert.ok(r.data.items.every((p) => typeof p.enabled === 'boolean'), '每项都要有启用态')
+  assert.ok(r.data.items.every((p) => typeof p.hasUpdate === 'boolean'), '每项都要有「能不能更新」')
+  const c = r.data.counts
+  assert.equal(c.all, r.data.items.length, '计数要和列表对得上')
+  assert.equal(c.enabled + c.disabled, c.all, '启用 + 停用 = 全部')
+  assert.equal(typeof r.data.marketPresent, 'boolean', '要报插件市场在不在')
+
+  // 只读之外一律拒绝非法输入：不做白名单校验就等于给本机开了个任意包名安装口
+  const badName = await call('/dsh-modpack-kit/api/plugins/toggle', { method: 'POST', body: { name: '../evil', enabled: false } })
+  assert.equal(badName.code, 400, '带路径的名字要 400')
+  const badToggle = await call('/dsh-modpack-kit/api/plugins/toggle', { method: 'GET' })
+  assert.equal(badToggle.code, 405, 'GET 不收')
+  const missing = await call('/dsh-modpack-kit/api/plugins/toggle', { method: 'POST', body: { name: 'dsh-not-installed-xyz', enabled: false } })
+  assert.equal(missing.code, 400, '没装的插件不能开关，并说明原因')
+  const badReveal = await call('/dsh-modpack-kit/api/plugins/reveal', { method: 'POST', body: { name: 'dsh-not-installed-xyz' } })
+  assert.equal(badReveal.code, 400, '没装的插件没有目录可开')
+  const badReinstall = await call('/dsh-modpack-kit/api/plugins/reinstall', { method: 'POST', body: { name: 'dsh-not-installed-xyz' } })
+  assert.notEqual(badReinstall.code, 200, '没装的插件不能重装')
+})
+
 console.log(report.join('\n'))
 if (process.exitCode) console.log('host smoke: 有失败项')
 else console.log('host smoke: 全部通过（' + report.length + ' 项）')

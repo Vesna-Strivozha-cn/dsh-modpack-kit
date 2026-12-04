@@ -10,7 +10,7 @@
 宿主在 `GET /dsh-modpack-kit/api/status` 的 `community` 字段里公开：
 
 ```json
-{ "id": "dsh-modpack-community", "mode": "builtin", "apiVersion": 1, "version": "0.2.4", "enabled": true }
+{ "id": "dsh-modpack-community", "mode": "builtin", "apiVersion": 1, "version": "0.2.5", "enabled": true }
 ```
 
 - `mode: "builtin"`：用插件内置的实现（当前情况）。
