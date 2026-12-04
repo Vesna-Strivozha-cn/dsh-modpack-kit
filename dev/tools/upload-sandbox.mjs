@@ -11,7 +11,9 @@ import os from 'node:os'
 import path from 'node:path'
 
 let tempHome = null
-if (!process.env.DSH_HOME) {
+// 默认永远用临时目录：宿主跑命令时通常已经把 DSH_HOME 指向真实 ~/.dsh，
+// 「有 DSH_HOME 就复用」会把这个工具写进使用者的状态目录。要复用得显式 DSH_MODPACK_KEEP_HOME=1。
+if (process.env.DSH_MODPACK_KEEP_HOME !== '1') {
   tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-modpack-upload-'))
   process.env.DSH_HOME = tempHome
   process.on('exit', () => {

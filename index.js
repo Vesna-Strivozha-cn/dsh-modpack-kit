@@ -1,4 +1,16 @@
 /**
+ * @file index.js
+ * @role 宿主半边：注册所有 /dsh-modpack-kit/api/* 路由、跑打包/安装/重装任务队列、给悬浮窗供数据、挂载三个附属小插件的路由表
+ * @sub 打包、安装、插件管理、社区资源、代码标注、插件树、任务队列、悬浮窗数据
+ * @exports api:route / api:createJob / api:publicJob / api:pruneJobs / api:mountSubRoutes / api:subRoute
+ * @reads profile（.dsh/profiles/<名字>）、插件自己的 config.json 与 packs/、各附属小插件的 manifest.json
+ * @writes 只写插件自己的状态目录与整合包文件；装插件、改启用态一律交给 lib/install.mjs 与 lib/plugin-manager.mjs
+ * @risk 路由名与 client.js 里的 api() 调用必须一一对应，改一个不改另一个就是 404；任务队列的状态机（running/paused/done/failed/cancelled）被悬浮窗与测试同时盯着
+ * @touch 改路由要同步 client.js、test/host-smoke.mjs、dev/tools/verify.cjs 的路由清单与 docs/CODE-MAP.md；改任务字段要同步 publicJob 与客户端的 JobDock
+ * @since 0.2.6
+ */
+
+/**
  * dsh-modpack-kit —— Host 侧。
  *
  * 改之前先看 docs/CODE-MAP.md（功能 → 符号 → grep 示例；路由表也在那里自动生成）。
@@ -9,6 +21,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 import { randomBytes, createHash } from 'node:crypto'
 import { loadConfig, saveConfig, pathsFor, profileName, readHistory, appendHistory, clearHistory, removeHistory, appendLog, ensureDir, slugify, DEFAULT_CONFIG } from './lib/store.mjs'
@@ -23,6 +36,9 @@ import { groupFindings } from './lib/scan.mjs'
 import { catalogSummary, searchCatalog, syncCatalog, categoryMapFor, lookupPlugins } from './lib/market-catalog.mjs'
 import { CATEGORY_FALLBACK, marketSummary, searchMarket, syncMarket, findMarketPack, fetchMarketPack } from './lib/modpack-catalog.mjs'
 import { resolveCommunity } from './lib/community.mjs'
+import { SUBPLUGINS, findSubplugin, subEnabled, listSubplugins } from './lib/subplugins.mjs'
+import { annotateRoutes } from './annotate/index.mjs'
+import { treeRoutes } from './plugin-tree/index.mjs'
 import { listManaged, setPluginEnabled, reinstallPlugin, resolveReinstallVersion, revealPluginDir, isValidPluginName, isValidVersion } from './lib/plugin-manager.mjs'
 import { whoAmI, openPackPullRequest, entryFileName, packFileName, ensureRelease, uploadReleaseAsset } from './lib/github.mjs'
 import { parseYaml } from './lib/yamlish.mjs'
@@ -34,6 +50,8 @@ import { sendJson as json, readBody, readRawBody, readJsonBody, MAX_JSON_BODY, M
 const VERSION = (() => {
   try { return JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version || '0.0.0' } catch { return '0.0.0' }
 })()
+// 插件自己的根目录：附属小插件读源码标注、读清单都从这里出发（不许由请求决定）
+const ROOT = path.dirname(fileURLToPath(import.meta.url))
 const PENDING_TTL = 30 * 60 * 1000
 const PENDING_MAX = 4
 const PENDING_BYTES = 512 * 1024 * 1024
@@ -101,6 +119,10 @@ export default {
         // 附属小插件：mode=builtin 表示用插件内置实现；profile 里装了声明兼容的外部实现时是 external
         community: (() => {
           try { return resolveCommunity(dir, config) } catch { return null }
+        })(),
+        // 附属小插件清单：本插件下面挂着谁、各自几个接口、是内置还是外部实现、开没开
+        subplugins: (() => {
+          try { return listSubplugins(ROOT, dir, config) } catch { return [] }
         })(),
         placements: {
           settings: config.showInSettings !== false,
@@ -190,11 +212,47 @@ export default {
 
     // 社区资源是「整合包」的附属小插件：关掉它的时候，那几条接口统一回 404
     // （不是 405/500），界面据此提示「去设置里打开」，主体照常。
-    const COMMUNITY_OFF = { ok: false, error: '社区资源已关闭（小插件没启用）：在设置里打开「显示『社区资源』这一栏」' }
-    const communityRoute = (pathname, handler) => route(pathname, async (req, res) => {
-      if (config.showModpackMarket === false) { json(res, 404, COMMUNITY_OFF); return }
+    // 附属小插件统一走这里：谁被关掉，谁的接口就统一回 404（不是 405/500），
+    // 界面据此提示「去设置 → 附属小插件里打开」，主体照常跑。
+    // 名字里的括注（「社区资源（整合包的附属小插件）」）是给人看的全名，报错里只留短名。
+    const subLabel = (manifest) => {
+      const raw = String((manifest && (manifest.label || manifest.name)) || '这个附属小插件')
+      return raw.replace(/（[^）]*）/gu, '').replace(/\([^)]*\)/gu, '').trim() || '这个附属小插件'
+    }
+    const subRoute = (id, pathname, handler) => route(pathname, async (req, res) => {
+      let manifest = null
+      try { manifest = findSubplugin(ROOT, id) } catch { manifest = null }
+      if (manifest && !subEnabled(manifest, config)) {
+        json(res, 404, { ok: false, error: subLabel(manifest) + '已关闭（附属小插件没启用）：在设置 → 附属小插件里打开' })
+        return
+      }
       await handler(req, res)
     })
+
+    const communityRoute = (pathname, handler) => subRoute('dsh-modpack-community', pathname, handler)
+
+    // 代码标注、插件树这两个附属小插件自己带接口表；宿主只负责鉴权、方法校验与 JSON 包装，
+    // 所以它们（以及任何照这个契约写的第三方实现）都能脱离界面单独跑。
+    const mountSubRoutes = (id, table) => {
+      for (const item of table) {
+        route('/dsh-modpack-kit/api' + item.path, async (req, res) => {
+          const manifest = (() => { try { return findSubplugin(ROOT, id) } catch { return null } })()
+          if (manifest && !subEnabled(manifest, config)) {
+            json(res, 404, { ok: false, error: (manifest.label || manifest.name) + '已关闭（附属小插件没启用）：在设置 → 附属小插件里打开' })
+            return
+          }
+          const methods = Array.isArray(item.methods) && item.methods.length ? item.methods : ['GET']
+          if (!methods.includes(req.method)) {
+            json(res, 405, { ok: false, error: '只接受 ' + methods.join(' / ') })
+            return
+          }
+          const data = await item.run(req, res)
+          if (!res.writableEnded) json(res, 200, { ok: true, ...(data && typeof data === 'object' ? data : { data }) })
+        })
+      }
+    }
+    mountSubRoutes('dsh-modpack-annotate', annotateRoutes({ root: ROOT }))
+    mountSubRoutes('dsh-modpack-plugin-tree', treeRoutes({ root: ROOT, context: () => ({ profileDir: profileDir(), config }) }))
 
     function pendingBytes() {
       let total = 0

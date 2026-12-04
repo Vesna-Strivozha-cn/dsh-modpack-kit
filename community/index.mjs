@@ -1,4 +1,14 @@
 /**
+ * @file community/index.mjs
+ * @role 附属小插件「社区资源」的路由表：浏览目录、看详情、下载、一键上传、封面
+ * @sub 社区资源、下载、上传
+ * @reads lib/modpack-catalog.mjs、lib/github.mjs
+ * @risk 关掉这一个附属小插件时整层要 404（由 index.js 的 subRoute 保证），这里不要自己再判开关
+ * @touch 加路由要同步 community/manifest.json 的路由清单与 client.js 的社区面板
+ * @since 0.2.6
+ */
+
+/**
  * 社区资源：作为「整合包」这个大插件的附属小插件运行。
  *
  * 为什么要单独一层：

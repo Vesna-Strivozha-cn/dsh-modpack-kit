@@ -1,0 +1,18 @@
+{
+  "id": "dsh-modpack-annotate",
+  "name": "代码标注（整合包的附属小插件）",
+  "apiVersion": 1,
+  "builtin": true,
+  "standalone": true,
+  "configKey": "showAnnotate",
+  "since": "0.2.6",
+  "note": "读每个源文件头部的标注块，列出职责、依赖、被谁调用、改它要注意什么",
+  "routes": [
+    "/dsh-modpack-kit/api/annotate/tree",
+    "/dsh-modpack-kit/api/annotate/check"
+  ],
+  "ui": {
+    "settingsBox": "代码标注（附属小插件）",
+    "standalone": "可以不带整合包界面单独调用接口，读的就是插件自己的源码标注"
+  }
+}

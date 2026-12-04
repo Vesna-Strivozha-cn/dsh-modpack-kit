@@ -2,7 +2,7 @@ import fs from 'node:fs'
 
 const root = 'D:/桌面/danika/dsh-dev/整合包'
 const libFiles = fs.readdirSync(root + '/lib').filter((f) => f.endsWith('.mjs')).sort()
-const files = ['index.js', 'client.js', 'assets/install-stub.mjs', ...libFiles.map((f) => 'lib/' + f)]
+const files = ['index.js', 'client.js', 'assets/install-stub.mjs', ...libFiles.map((f) => 'lib/' + f), 'community/index.mjs', 'annotate/index.mjs', 'plugin-tree/index.mjs']
 
 const PURPOSE = {
   'index.js': 'Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度',
@@ -27,6 +27,15 @@ const PURPOSE = {
   'lib/tar.mjs': '读 .tgz（npm 包）',
   'lib/yamlish.mjs': 'YAML 子集：只服务 cordis.patch.yml 的读写',
   'lib/zip.mjs': '最小 ZIP 读写（node:zlib，无依赖）',
+  'lib/annotate.mjs': '代码标注协议：解析每个源文件头部的 @file/@role/… 块，跑全仓自检',
+  'lib/subplugins.mjs': '附属小插件登记表（社区资源 / 代码标注 / 插件树）：id、目录、开关键、清单与启用判定',
+  'lib/plugin-graph.mjs': '插件树与兼容树：从清单、manifest、路由表与已装 package.json 构筑节点与边',
+  'lib/community.mjs': '附属小插件「社区资源」的登记与开关解析（内置清单 / 外部实现 / 是否启用）',
+  'lib/github.mjs': 'GitHub 写接口：fork、Release 资产、改词条、开 PR（一键上传）',
+  'lib/repack.mjs': '轻量重打包：只改清单里几个字段，其余字节原样保留',
+  'community/index.mjs': '附属小插件「社区资源」的路由表（浏览 / 详情 / 下载 / 上传 / 封面）',
+  'annotate/index.mjs': '附属小插件「代码标注」的路由表（读全仓标注 / 跑自检）',
+  'plugin-tree/index.mjs': '附属小插件「插件树」的路由表（插件树 / 兼容树，带 3 秒缓存）',
 }
 
 const collect = (rel) => {
@@ -59,8 +68,11 @@ md.push('## 0. 结构一句话')
 md.push('')
 md.push('```')
 md.push('index.js            Host 侧：' + routes.length + ' 条路由 + 打包/安装/社区资源/插件管理编排 + 任务队列')
-md.push('client.js           客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 + 悬浮进度窗')
+md.push('client.js           客户端：打包 / 安装·导入 / 社区资源 / 插件管理 / 设置与记录 + 插件树浮层 + 悬浮进度窗')
 md.push('lib/*.mjs           纯逻辑（无 Cordis 依赖，可单独 node 跑）')
+md.push('community/          附属小插件「社区资源」：自己的 manifest.json + index.mjs（9 条接口）')
+md.push('annotate/           附属小插件「代码标注」：读全仓 @file 标注、跑自检（2 条接口）')
+md.push('plugin-tree/        附属小插件「插件树」：插件树与兼容树（2 条接口）')
 md.push('assets/install-stub.mjs  打进包里的独立安装器（裸 DSH 用）')
 md.push('test/*.mjs          单元 / 宿主集成 / 联网 / 假 React 渲染')
 md.push('dev/tools/*.mjs     一次性验证工具（基准、矩阵、沙箱、同步、校验、代码地图）')
@@ -87,6 +99,11 @@ md.push('| 进度窗 / 任务队列 | `client.js` + `index.js` | `JobDock`、`cl
 md.push('| 打包策略可用性判定 | `index.js` | `computePlan`、`versionOf` | `grep -n "function computePlan" index.js` |')
 md.push('| 分组读写 / 重名避让 | `lib/groups.mjs` | `readMarketGroups`、`groupViews`、`applyMarketGroups` | `grep -n "applyMarketGroups" lib/groups.mjs` |')
 md.push('| 插件管理（列表 / 开关 / 重装） | `lib/plugin-manager.mjs` + `client.js` | `listManaged`、`setPluginEnabled`、`reinstallPlugin`；`PluginManagerPanel` | `grep -n "function PluginManagerPanel" client.js` |')
+md.push('| 附属小插件清单（谁属于谁） | `lib/subplugins.mjs` + `client.js` | `SUBPLUGINS`、`listSubplugins`、`subEnabled`；`SubpluginList`、`SubpluginCard` | `grep -n "SUBPLUGINS" lib/subplugins.mjs` |')
+md.push('| 附属小插件的接口表 | `community/`、`annotate/`、`plugin-tree/` | 各自的 `manifest.json` 与 `index.mjs`（导出 `*Routes()`） | `grep -n "routes" annotate/index.mjs` |')
+md.push('| 代码标注 / 自检 | `lib/annotate.mjs` | `parseAnnotation`、`collectAnnotations`、`checkAnnotations` | `grep -n "function checkAnnotations" lib/annotate.mjs` |')
+md.push('| 插件树 / 兼容树 | `lib/plugin-graph.mjs` + `client.js` | `buildPluginTree`、`buildCompatTree`；`PluginTreeOverlay` | `grep -n "function PluginTreeOverlay" client.js` |')
+md.push('| 一键上传（GitHub） | `lib/github.mjs` | `whoAmI`、`ensureRelease`、`uploadReleaseAsset`、`openPackPullRequest` | `grep -n "function openPackPullRequest" lib/github.mjs` |')
 md.push('| 网络与主机白名单 | `lib/net.mjs` | `requestJson`、`requestBuffer`、`curlOnce` | `grep -n "function requestJson" lib/net.mjs` |')
 md.push('| 设置项默认值 | `lib/store.mjs` | `DEFAULT_CONFIG`、`clampConfig`、`loadConfig` | `grep -n "DEFAULT_CONFIG" lib/store.mjs` |')
 md.push('')
@@ -97,6 +114,25 @@ md.push('| --- | --- |')
 for (const r of routes) md.push(`| \`${r.path.replace('/dsh-modpack-kit/api/', '')}\` | ${r.line} |`)
 md.push('')
 md.push('> 全部挂在 `/dsh-modpack-kit/api/` 下；路由体统一 `if (!needPost(req, res)) return` + `await readJsonBody(req)`，不要再写 `fenced()`。')
+md.push('')
+// 附属小插件的接口不在 index.js 里逐条写 route()，而是各自目录的 manifest.json 声明、由 mountSubRoutes 挂上
+const subRoutes = []
+for (const rel of ['community/manifest.json', 'annotate/manifest.json', 'plugin-tree/manifest.json']) {
+  try {
+    const manifest = JSON.parse(fs.readFileSync(root + '/' + rel, 'utf8'))
+    for (const item of manifest.routes || []) subRoutes.push({ id: manifest.id, path: item, configKey: manifest.configKey })
+  } catch { /* 没有 manifest 就跳过 */ }
+}
+if (subRoutes.length) {
+  md.push('### 附属小插件声明的接口（' + subRoutes.length + ' 条）')
+  md.push('')
+  md.push('| 附属小插件 | 开关键 | 路由 |')
+  md.push('| --- | --- | --- |')
+  for (const item of subRoutes) md.push(`| \`${item.id}\` | \`${item.configKey || '常开'}\` | \`${String(item.path).replace('/dsh-modpack-kit/api/', '')}\` |`)
+  md.push('')
+  md.push('> 关掉某个附属小插件时，它这几条统一回 404（`subRoute` / `mountSubRoutes` 保证），主体照常。')
+  md.push('')
+}
 md.push('')
 md.push('## 3. 文件职责与符号')
 md.push('')
@@ -118,6 +154,8 @@ md.push('- **加一条路由**：`index.js` 里 `route("/dsh-modpack-kit/api/…
 md.push('- **加一个社区资源字段**：`_market/modpack-catalog/scripts/build.mjs`（校验 + 输出）→ `lib/modpack-catalog.mjs` 的 `normalizeCatalog` → `client.js` 的 `renderRow` / 详情块 → `_market/modpack-catalog/README.md` 的条目格式表。')
 md.push('- **加一种打包策略或改策略判定**：`lib/pack.mjs`（`strategy` / `embedded`）→ `lib/manifest.mjs`（`format` 归一化）→ `index.js` 的 `computePlan` 与 `/pack/plan` → `client.js` 的 `STRATEGY_INFO` 与卡片 → `lib/install.mjs`（按 `embedded` 决定走市场版还是包内副本）→ 测试。')
 md.push('- **改界面文案**：`client.js` 里的中文字面量；`locale/zh.json`、`locale/en.json` 的 `meta.title/description`；`README.md`；`docs/DETAIL.md`；注意测试里有硬断言（例如旧名「整合包市场」不许出现）；市场介绍那段统一改 `docs/MARKET.txt`，再跑 `dev/tools/market-text.mjs` 同步。')
+md.push('- **加一个附属小插件**：`lib/subplugins.mjs` 的 `SUBPLUGINS` → 新目录的 `manifest.json`（id/apiVersion/configKey/routes）与 `index.mjs`（导出 `*Routes()`）→ `index.js` 的 `mountSubRoutes(...)` → `lib/store.mjs` 的 `DEFAULT_CONFIG` 加开关键 → `lib/plugin-graph.mjs` 的 `SUB_FILES` → `package.json` 的 `files` → `client.js` 的卡片与设置页。')
+md.push('- **给源文件加/改代码标注**：标注块在文件最上面的 `/** … */`（`@file` 必须等于相对路径，`@role/@risk/@touch` 必需），改完跑 `POST /api/annotate/check` 或 `lib/annotate.mjs` 的 `checkAnnotations()` 自检；新文件加进 `runtimeFiles` 的扫描范围即可。')
 md.push('- **改完固定收尾**：`test/run.mjs`、`DSH_MODPACK_OFFLINE=1 test/host-smoke.mjs`、`dev/tools/sync.cjs`、`dev/tools/verify.cjs`、`dev/tools/map.mjs`（刷新本文件）。')
 md.push('')
 md.push('## 5. 检索示例')

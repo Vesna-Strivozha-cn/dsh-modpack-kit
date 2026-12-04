@@ -842,10 +842,41 @@ await testAsync('客户端组件在假 React 下能渲染（抓未定义变量�
   assert(managerNodes.some((n) => n.type === 'input' && n.props.type === 'search'), '插件管理要有搜索框')
   render(mod.PluginManagerPanel({}))
   render(mod.PluginManagerPanel({ snapshot: managerSnapshot, compact: true }))
-  // 社区资源左侧大类里要有入口
-  const markBeforeRail = seen.length
-  render(mod.MarketPanel({ status, onGoInstall: () => {} }))
-  assert(seen.slice(markBeforeRail).map((n) => (Array.isArray(n.children) ? n.children.join(' ') : '')).join(' ').includes('插件管理'), '社区资源左侧要有「插件管理」大类')
+  // 插件管理是与「社区资源」同级的主页签，不再塞在社区资源左侧
+  const cliSource = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  assert(cliSource.includes('const PAGE_TABS = ["pack", "install", "settings", "market", "manager"]'), '插件管理要是与社区资源同级的主页签')
+  assert(!cliSource.includes('railBtn("manager"'), '社区资源左侧不该再有「插件管理」入口')
+  // 附属小插件：卡片要一眼看清「谁属于谁、几条接口、能不能单独跑、怎么关」
+  const subStatus = {
+    ...status,
+    config: { ...status.config, showSubplugins: true, showModpackMarket: true, showAnnotate: true, showPluginTree: true },
+    subplugins: [
+      { id: 'dsh-modpack-community', name: '社区资源（整合包的附属小插件）', label: '社区资源', note: '浏览、下载、上传整合包', dir: 'community', apiVersion: 1, enabled: true, standalone: false, mode: 'builtin', version: '0.2.6', routes: ['/market', '/market/search', '/upload/status'], routeCount: 3, configKey: 'showModpackMarket', since: '0.2.3', ui: {} },
+      { id: 'dsh-modpack-annotate', label: '代码标注', dir: 'annotate', apiVersion: 1, enabled: false, standalone: true, mode: 'builtin', routes: ['/annotate/tree', '/annotate/check'], routeCount: 2, configKey: 'showAnnotate', since: '0.2.6', ui: {} },
+      { id: 'dsh-modpack-plugin-tree', label: '插件树', dir: 'plugin-tree', apiVersion: 1, enabled: true, standalone: false, mode: 'builtin', routes: ['/tree/plugin', '/tree/compat'], routeCount: 2, configKey: 'showPluginTree', since: '0.2.6', ui: {} },
+    ],
+  }
+  const markBeforeSubs = seen.length
+  render(mod.SubpluginList({ status: subStatus, onToggle: () => {}, onOpenTree: () => {} }))
+  const subNodes = seen.slice(markBeforeSubs)
+  const subText = subNodes.map((n) => (Array.isArray(n.children) ? n.children.join(' ') : '')).join(' ')
+  assert(subText.includes('代码标注') && subText.includes('插件树') && subText.includes('社区资源'), '三个附属小插件都要列出来')
+  assert(subText.includes('属于 dsh-modpack-kit › 插件树'), '每张卡要写清它属于谁')
+  assert(subText.includes('apiVersion 1'), '要报接口契约版本')
+  assert(subText.includes('3 条接口') && subText.includes('2 条接口'), '要报每个小插件有几条接口')
+  assert(subText.includes('可独立运行') && subText.includes('随主体运行'), '要区分能不能单独跑')
+  assert(subText.includes('已关闭'), '关掉的要显示已关闭，而不是当它不存在')
+  const btnText = (n) => (Array.isArray(n.children) ? n.children.map((c) => (typeof c === 'string' ? c : '')).join('') : String(n.children || ''))
+  assert(subNodes.some((n) => n.type === 'button' && btnText(n) === '自检标注'), '代码标注那张卡要有自检按钮')
+  assert(subNodes.some((n) => n.type === 'button' && btnText(n) === '打开插件树'), '插件树那张卡要有打开入口')
+  render(mod.SubpluginList({ status }))
+  const emptyText = seen.map((n) => (Array.isArray(n.children) ? n.children.join(' ') : '')).join(' ')
+  assert(emptyText.includes('重启一次 DSH'), '老宿主没这份清单时要说明重启，而不是白屏')
+  // 插件树：缩放范围、拖动、wheel 非 passive 这几条是「能不能用」的关键，源码级守住
+  assert(cliSource.includes('Math.min(2.5, Math.max(0.35'), '缩放要夹在 0.35~2.5')
+  assert(cliSource.includes('{ passive: false }'), '滚轮缩放必须自己挂非 passive 监听，否则拦不住页面滚动')
+  assert(cliSource.includes('const onPointerDown') && cliSource.includes('setPointerCapture'), '要能按住拖动平移')
+  assert(cliSource.includes('function treeLayout') && cliSource.includes('function treeCut'), '插件树要有分列与连边裁剪')
   // 整合包市场：首屏（loading、空目录）也要能画出来，别在没目录时白屏
   render(mod.MarketPanel({ status, onGoInstall: () => {} }))
   const marketText = seen.map((n) => (Array.isArray(n.children) ? n.children.join(' ') : '')).join(' ')
@@ -2526,7 +2557,9 @@ test('社区资源是附属小插件：有自己一层代码与接口，关掉�
 
   const server = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
   assert(server.includes('const communityRoute ='), '要有统一的社区路由包装')
-  assert(server.includes('社区资源已关闭（小插件没启用）'), '关掉时回 404 并说明')
+  assert(server.includes('已关闭（附属小插件没启用）'), '关掉时回 404 并说明')
+  assert(server.includes('mountSubRoutes('), '自带接口表的附属小插件要能整表挂上')
+  assert(server.includes("mountSubRoutes('dsh-modpack-annotate'") && server.includes("mountSubRoutes('dsh-modpack-plugin-tree'"), '代码标注与插件树都要挂上')
   assert(server.includes('community: (() => {'), 'status 要公开 community')
   const wrapped = (server.match(/communityRoute\('/gu) || []).length
   assertEqual(wrapped, 9, '九条社区接口都要走包装')
@@ -2541,7 +2574,7 @@ test("页面状态：离开再回来保留原样，只有上传凭据不保留",
   assert(src.includes('stepCard(3, "改一下词条"'), '第三步标题应为「改一下词条」')
   // 页签 + 安装页草稿：模块级快照，离开插件页再回来还在
   assert(src.includes('const pageUi = { tab: "pack"'), '应有页面级快照')
-  assert(src.includes('const PAGE_TABS = ["pack", "install", "settings", "market"]'), '页签白名单')
+  assert(src.includes('const PAGE_TABS = ["pack", "install", "settings", "market", "manager"]'), '页签白名单')
   assert(src.includes('useEffect(() => { setPageUi("tab", tab) }, [tab])'), '切页签要记下来')
   assert(src.includes('const installDraft = { source:'), '安装页草稿')
   assert(src.includes('installDraft.options = options'), '安装选项要落快照')

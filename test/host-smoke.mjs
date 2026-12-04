@@ -9,12 +9,16 @@ import path from 'node:path'
 
 
 // 烟测会真的打几个包、写 history.json 和 modpack.log。
-// 这些是「使用者自己的记录」，测试不能往里灌：没显式给 DSH_HOME 时，
-// 自己开一个临时目录当状态目录，跑完删掉。
+// 这些是「使用者自己的记录」，测试不能往里灌：
+// 状态目录（settings/history/packs/log）指到临时目录，profile 仍读真实的那份——
+// 只有这样做，/status 里的「本机已装插件」才不是空的，测试才有意义。
+// 以前是「环境里没有 DSH_HOME 才开临时目录」，而宿主跑命令时通常已经把 DSH_HOME
+// 指向真实的 ~/.dsh，于是设置被写脏过（showModpackMarket 被改成 false）。
+// 想反过来用真实状态目录排查，给 DSH_MODPACK_KEEP_HOME=1。
 let tempHome = null
-if (!process.env.DSH_HOME) {
+if (process.env.DSH_MODPACK_KEEP_HOME !== '1') {
   tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-modpack-smoke-'))
-  process.env.DSH_HOME = tempHome
+  process.env.DSH_MODPACK_STATE_DIR = tempHome
   process.on('exit', () => {
     try {
       fs.rmSync(tempHome, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
@@ -22,7 +26,7 @@ if (!process.env.DSH_HOME) {
   })
 }
 
-// 注意：必须在上面把 DSH_HOME 设好之后再 import 插件——静态 import 会被提升到模块体之前执行，
+// 注意：必须在上面把状态目录设好之后再 import 插件——静态 import 会被提升到模块体之前执行，
 // 那样插件会把使用者真实的 settings.json 读进缓存（曾经因此让「默认开启」这条断言在真实配置关掉时红掉）。
 const { default: plugin } = await import('../index.js')
 const { mountFakeHost } = await import('../dev/tools/fake-host.mjs')
@@ -158,7 +162,9 @@ await step('打包策略：判定随所选插件变，不可选的策略连打�
 })
 
 await step('最近记录：删一条 / 清空 都落盘，测完还原', async () => {
-  const file = path.join(process.env.DSH_HOME || path.join(os.homedir(), '.dsh'), 'dsh-modpack', 'history.json')
+  // 记录文件跟着状态目录走（可能是临时的），别按 ~/.dsh 猜路径
+  const stateDir = process.env.DSH_MODPACK_STATE_DIR || path.join(process.env.DSH_HOME || path.join(os.homedir(), '.dsh'), 'dsh-modpack')
+  const file = path.join(stateDir, 'history.json')
   const backup = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null
   try {
     const list = await call('/dsh-modpack-kit/api/history')
@@ -921,6 +927,53 @@ await step('插件管理：只读列表可用，危险输入一律拦掉', async
   assert.equal(badReveal.code, 400, '没装的插件没有目录可开')
   const badReinstall = await call('/dsh-modpack-kit/api/plugins/reinstall', { method: 'POST', body: { name: 'dsh-not-installed-xyz' } })
   assert.notEqual(badReinstall.code, 200, '没装的插件不能重装')
+})
+
+await step('附属小插件：清单、标注自检、两棵树都能读，关掉就整层 404', async () => {
+  const st = await call('/dsh-modpack-kit/api/status')
+  const subs = st.data.subplugins
+  assert.ok(Array.isArray(subs) && subs.length === 3, 'status 要报三个附属小插件')
+  assert.deepEqual(subs.map((s) => s.id).sort(), ['dsh-modpack-annotate', 'dsh-modpack-community', 'dsh-modpack-plugin-tree'])
+  assert.ok(subs.every((s) => typeof s.enabled === 'boolean' && s.apiVersion === 1), '每个都要报启用态与契约版本')
+  assert.ok(subs.every((s) => Array.isArray(s.routes) && s.routes.length >= 2), '每个都要报自己的接口清单')
+
+  const tree = await call('/dsh-modpack-kit/api/annotate/tree')
+  assert.equal(tree.code, 200, '标注清单 200')
+  assert.equal(tree.data.ok, true)
+  assert.ok(tree.data.counts.annotated >= 25, '有标注的文件数应不少于 25（实际 ' + tree.data.counts.annotated + '）')
+  assert.deepEqual(tree.data.missing, [], '源码里不该有缺标注的文件')
+  assert.deepEqual(tree.data.problems, [], '标注块不该有问题')
+
+  const check = await call('/dsh-modpack-kit/api/annotate/check', { method: 'POST', body: {} })
+  assert.equal(check.code, 200)
+  assert.equal(check.data.passed, true, '自检要过')
+  assert.equal(typeof check.data.checked, 'number')
+  const checkGet = await call('/dsh-modpack-kit/api/annotate/check')
+  assert.equal(checkGet.code, 405, '自检只收 POST')
+
+  const pluginTree = await call('/dsh-modpack-kit/api/tree/plugin')
+  assert.equal(pluginTree.code, 200, '插件树 200')
+  assert.ok(pluginTree.data.nodes.length >= 10, '插件树节点太少了')
+  assert.ok(pluginTree.data.edges.length >= 8, '插件树连边太少了')
+  const hasRoute = pluginTree.data.nodes.some((n) => n.kind === 'route')
+  assert.ok(hasRoute, '插件树里要有「接口」这一类节点')
+  const hasSub = pluginTree.data.nodes.filter((n) => n.kind === 'subplugin').length
+  assert.equal(hasSub, 3, '三个附属小插件都要出现在树里')
+
+  const compat = await call('/dsh-modpack-kit/api/tree/compat')
+  assert.equal(compat.code, 200, '兼容树 200')
+  assert.ok(compat.data.nodes.length >= 1)
+  assert.equal(typeof compat.data.counts.warn, 'number', '兼容树要报有几个可能不兼容')
+
+  // 关掉：整层 404，并且话说清楚（附属小插件没启用），不是 405/500
+  const off = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { showPluginTree: false } } })
+  assert.equal(off.code, 200)
+  const hidden = await call('/dsh-modpack-kit/api/tree/plugin')
+  assert.equal(hidden.code, 404, '关掉插件树后要 404')
+  assert.ok(String(hidden.data.error || '').includes('附属小插件没启用'), '关掉时要说明是附属小插件没启用')
+  await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { showPluginTree: true } } })
+  const back = await call('/dsh-modpack-kit/api/tree/plugin')
+  assert.equal(back.code, 200, '再打开要能恢复')
 })
 
 console.log(report.join('\n'))
