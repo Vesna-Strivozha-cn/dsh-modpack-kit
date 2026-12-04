@@ -39,6 +39,7 @@ import { resolveCommunity } from './lib/community.mjs'
 import { findSubplugin, subEnabled, listSubplugins } from './lib/subplugins.mjs'
 import { listManaged, setPluginEnabled, reinstallPlugin, resolveReinstallVersion, revealPluginDir, isValidPluginName, isValidVersion, pluginIcon, updatableItems, updatePlugins } from './lib/plugin-manager.mjs'
 import { whoAmI, openPackPullRequest, entryFileName, packFileName, ensureRelease, uploadReleaseAsset } from './lib/github.mjs'
+import { themeOf, themeVars, themeOptions } from './lib/theme.mjs'
 import { parseYaml } from './lib/yamlish.mjs'
 import { readPatch } from './lib/profile.mjs'
 import { buildReadme } from './lib/manifest.mjs'
@@ -110,6 +111,16 @@ export default {
         pluginVersion: VERSION,
         // 测试模式：界面据此在顶部挂一个橙色标记，免得有人以为真装了东西
         testMode: testModeOn(config),
+        // 配色：id + 两个实色 + 算好的 CSS 变量，界面直接挂到 :root 上。
+        // native（跟宿主黑白）时 vars 是空的，界面据此什么都不注入。
+        theme: (() => {
+          const theme = themeOf(config)
+          // 界面风格选「经典（改版前）」时干脆不给变量：客户端就算漏判也注入不了颜色
+          return { ...theme, vars: config.uiStyle === 'classic' ? {} : themeVars(theme) }
+        })(),
+        themePresets: themeOptions(),
+        // 界面风格：classic = 改版前的界面（客户端据此不注入配色、设置页回平铺列表）
+        uiStyle: config.uiStyle === 'classic' ? 'classic' : 'new',
         profile: profileName(config),
         paths: pathsFor(config),
         catalog,

@@ -21,6 +21,8 @@ import { readMarketGroups, groupViews, applyMarketGroups } from '../lib/groups.m
 import { marketSummary, searchMarket, findMarketPack } from '../lib/modpack-catalog.mjs'
 import { parseMarketText, diffTargets, communityInHeadline } from '../dev/tools/market-text.mjs'
 import { testModeOn, playTestJob, testStepsFor, testNote } from '../lib/testmode.mjs'
+import { THEME_PRESETS, themeOf, themeVars, themeCss, isHexColor, themeOptions } from '../lib/theme.mjs'
+import { buildRelations } from '../lib/plugin-graph.mjs'
 
 const results = []
 let failed = 0
@@ -847,6 +849,17 @@ await testAsync('客户端组件在假 React 下能渲染（抓未定义变量�
   render(mod.PluginManagerPanel({ snapshot: managerSnapshot, initialTab: 'updated' }))
   const updatedText = seen.slice(markUpdated).map((n) => (Array.isArray(n.children) ? n.children.join(' ') : '')).join(' ')
   assert(updatedText.includes("一键更新 (1)"), '一键更新只数「可更新 + 启用中 + 没按路径装」的（快照里只有 dsh-alpha 符合）')
+  // 没有可更新的插件时：可更新栏里也不该出现一个灰按钮（主人要求：不是变灰，是根本没有）
+  const noUpdateSnapshot = { ...managerSnapshot, items: managerSnapshot.items.map((item) => ({ ...item, hasUpdate: false, latestVersion: '' })) }
+  const markNoUpdate = seen.length
+  render(mod.PluginManagerPanel({ snapshot: noUpdateSnapshot, initialTab: 'updated' }))
+  const noUpdateText = seen.slice(markNoUpdate).map((n) => (Array.isArray(n.children) ? n.children.join(' ') : '')).join(' ')
+  assert(!noUpdateText.includes('一键更新'), '没有可更新项时不该出现一键更新按钮（连灰的都不要）')
+  // 子包：父项给一个 ▾ 子包 N 的开关，子项缩进在后面
+  assert(managerText.includes('子包 1'), '父项要报「子包 1」并带折叠开关')
+  const uiSource = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  assert(uiSource.includes('hiddenByFold(item)'), '折叠后子包要被过滤掉（不是变灰）')
+  assert(uiSource.includes('+ (item.transitiveOf ? "26px" : "2px")'), '子包要缩进两格')
   render(mod.PluginManagerPanel({}))
   render(mod.PluginManagerPanel({ snapshot: managerSnapshot, compact: true }))
   // 插件管理是与「社区资源」同级的主页签，不再塞在社区资源左侧
@@ -2193,6 +2206,73 @@ test('体量词条与水槽：按插件总数自动分档，类型太杂归到�
     assert(cli.includes(piece), '缺少：' + piece)
   }
   // 语言按钮高亮跟当前语言走：切页回来不能停在中文
+})
+
+test('配色：四套预设 + 自定义两个颜色，看不懂的颜色退回默认而不是把界面弄花', () => {
+  assert(THEME_PRESETS.length === 4, '预设应该有四套')
+  assertEqual(themeOptions().map((item) => item.id), ['mist', 'forest', 'dusk', 'native'], '预设顺序照界面来')
+  assert(themeOptions()[0].recommended === true, '第一套是推荐（PCL 色系）')
+  assert(!isHexColor('red') && !isHexColor('#12345') && isHexColor('#1B7BE8'), '只认 #rrggbb')
+  const mist = themeOf({})
+  assertEqual([mist.id, mist.primary, mist.accent], ['mist', '#1B7BE8', '#16C2C8'], '默认是雾蓝')
+  const custom = themeOf({ themeId: 'custom', themePrimary: '#112233', themeAccent: '#445566' })
+  assertEqual([custom.primary, custom.accent], ['#112233', '#445566'], '自定义色照配置走')
+  const broken = themeOf({ themeId: 'custom', themePrimary: 'nope', themeAccent: '#445566' })
+  assertEqual(broken.primary, '#1B7BE8', '坏掉的主色退回预设色，不把界面弄透明')
+  const unknown = themeOf({ themeId: 'nonsense' })
+  assertEqual(unknown.id, 'mist', '不认识的预设 id 退回默认')
+  const native = themeVars(themeOf({ themeId: 'native' }))
+  assertEqual(Object.keys(native), [], '跟 DSH 原生时一个变量都不注入')
+  const vars = themeVars(mist)
+  assert(vars['--mp-primary'] === '#1B7BE8' && vars['--mp-accent'] === '#16C2C8', '主色与附属色要落在变量上')
+  assert(Object.keys(vars).length >= 10, '变量要成组给：主/附属/描边/悬停/正文/卡片/页底')
+  assert(themeCss(mist).startsWith(':root{') && themeCss(themeOf({ themeId: 'native' })) === '', 'native 不产出 CSS')
+  // 落库要 clamp：clampConfig 不认识的 id 与坏颜色都要清掉
+  const clamped = clampConfig({ themeId: 'nonsense', themePrimary: '#zzzzzz', themeAccent: '#16C2C8' })
+  assertEqual([clamped.themeId, clamped.themePrimary, clamped.themeAccent], ['mist', '', '#16C2C8'], '设置层要把不合法值洗干净')
+  // 服务端必须把 theme 与 themePresets 带进 status
+  const source = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  assert(source.includes('themePresets: themeOptions()'), 'status 要带预设清单')
+  assert(source.includes('themeVars(theme)'), 'status 要带算好的变量（经典界面时会换成空对象）')
+})
+
+test('设置页：章节能跳、配色能选、自定义两个颜色留了接口', () => {
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  assert(source.includes('const SETTINGS_NAV = [["theme", "配色"]'), '设置页要有一排能跳的章节')
+  assert(source.includes('doc.getElementById("mp-set-" + id)'), '跳转要按 id 找锚点')
+  const anchors = (source.match(/id: "mp-set-/gu) || []).length
+  assert(anchors >= 8, '每个章节都要挂 id 才能跳，实际只有 ' + anchors + ' 个')
+  assert(source.includes('套用自定义') && source.includes('恢复默认'), '自定义颜色要有套用与恢复')
+  assert(/patch\(\{ themeId: ["']custom["'], themePrimary:/u.test(source), '套用自定义要真的把 themeId 切成 custom')
+  assert(source.includes('dsh-modpack-theme'), '要有一个专门注入主题变量的 style 节点')
+  assert(source.includes('node.remove()'), '跟宿主原生时要能把注入的样式删干净')
+  // 界面风格：新版与经典都能切，经典要能整块跳过配色与章节跳转
+  assert(source.includes('uiStyle: "classic"'), '设置里要有切回改版前的入口')
+  assert(source.includes('classicUiNow') && source.includes('classicUiNow ? null : themeBox'), '经典模式不该渲染配色块')
+  assert(source.includes('classicUi'), 'Page 里要按 classic 跳过注入')
+})
+
+test('插件树右侧：版本要求 / 要求方 / 已装版本 / 树来源 / 是否安装 按这个顺序给', () => {
+  const dir = tmpDir('graph-detail')
+  const mods = path.join(dir, 'node_modules')
+  const writePkg = (name, pkg) => {
+    const target = path.join(mods, ...name.split('/'))
+    fs.mkdirSync(target, { recursive: true })
+    fs.writeFileSync(path.join(target, 'package.json'), JSON.stringify({ name, version: '1.0.0', ...pkg }))
+  }
+  writePkg('dsh-a', { version: '1.0.0', dependencies: { 'dsh-b': '^0.2.2-rc.2' } })
+  writePkg('dsh-b', { version: '1.0.0' })
+  const relations = buildRelations(path.resolve(new URL('..', import.meta.url).pathname.replace(/^\//u, '')), dir, { showModpackMarket: true }, ['dsh-a'])
+  const dep = relations.nodes.find((node) => node.id === 'dep:dsh-b')
+  assert(Boolean(dep), '依赖节点要画出来')
+  assertEqual(Object.keys(dep.detail), ['版本要求', '要求方', '已装版本', '树来源', '是否安装'], '右侧顺序固定为：版本要求 → 要求方 → 已装版本 → 树来源 → 是否安装')
+  assertEqual(dep.detail['版本要求'], '^0.2.2-rc.2', '要求范围照声明原文')
+  assertEqual(dep.detail['要求方'], 'dsh-a', '要写清是谁要的')
+  assertEqual(dep.detail['是否安装'], '是', '装了就写是')
+  assertEqual(dep.detail['树来源'], 'dsh-a → dsh-b', '树来源给一条能一眼读懂的链')
+  const market = buildRelations(path.resolve(new URL('..', import.meta.url).pathname.replace(/^\//u, '')), dir, { showModpackMarket: true }, ['dsh-not-installed'])
+  const root = market.nodes.find((node) => node.kind === 'plugin')
+  assertEqual([root.detail['是否安装'], root.detail['已装版本']], ['否', '无'], '没装的插件写「否 / 无」，不要空着')
 })
 
 test('代码地图：每个模块都有一行去处，大文件有区块注释（省得下次满仓找）', () => {

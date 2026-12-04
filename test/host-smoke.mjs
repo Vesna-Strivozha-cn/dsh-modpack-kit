@@ -1000,6 +1000,46 @@ await step('附属小插件：清单、标注自检、两棵树都能读，关�
   assert.equal(back.code, 200, '再打开要能恢复')
 })
 
+await step('界面风格：经典（改版前）不注入任何颜色，切回新版颜色回来', async () => {
+  const back = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { themeId: 'mist', uiStyle: 'classic' } } })
+  assert.equal(back.code, 200, '切到经典')
+  const classic = await call('/dsh-modpack-kit/api/status')
+  assert.equal(classic.data.uiStyle, 'classic', '状态要标 classic')
+  assert.deepEqual(classic.data.theme.vars, {}, '经典模式一个颜色变量都不给')
+  const again = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { uiStyle: 'new' } } })
+  assert.equal(again.code, 200, '切回新版')
+  const fresh = await call('/dsh-modpack-kit/api/status')
+  assert.equal(fresh.data.uiStyle, 'new')
+  assert.ok(fresh.data.theme.vars['--mp-primary'], '新版要把颜色变量给回来')
+})
+
+await step('配色：status 带预设与变量，改成自定义 / 跟宿主原生都能落库', async () => {
+  const base = await call('/dsh-modpack-kit/api/status')
+  assert.equal(base.data.theme.id, 'mist', '默认是雾蓝')
+  assert.equal(base.data.theme.primary, '#1B7BE8', '默认主色')
+  assert.equal(base.data.themePresets.length, 4, '四套预设')
+  assert.ok(base.data.theme.vars['--mp-accent'], '要带算好的变量')
+
+  const custom = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { themeId: 'custom', themePrimary: '#112233', themeAccent: '#445566' } } })
+  assert.equal(custom.code, 200, '改自定义色')
+  const afterCustom = await call('/dsh-modpack-kit/api/status')
+  assert.equal(afterCustom.data.theme.id, 'custom')
+  assert.equal(afterCustom.data.theme.primary, '#112233')
+  assert.equal(afterCustom.data.theme.vars['--mp-accent'], '#445566')
+
+  const native = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { themeId: 'native' } } })
+  assert.equal(native.code, 200, '切回跟宿主原生')
+  const afterNative = await call('/dsh-modpack-kit/api/status')
+  assert.deepEqual(afterNative.data.theme.vars, {}, '跟宿主原生时一个变量都不注入')
+
+  // 坏值要被洗干净，不能把界面弄花
+  const dirty = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { themeId: 'nonsense', themePrimary: 'red' } } })
+  assert.equal(dirty.code, 200)
+  const afterDirty = await call('/dsh-modpack-kit/api/status')
+  assert.equal(afterDirty.data.theme.id, 'mist', '不认识的主题退回雾蓝')
+  assert.equal(afterDirty.data.theme.primary, '#1B7BE8', '坏颜色退回预设色')
+})
+
 await step('测试模式：写本机与联网的入口都只演流程，不真动手', async () => {
   const dirBefore = (await call('/dsh-modpack-kit/api/packs')).data.items.map((item) => item.name).sort()
   const on = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { testMode: true } } })
