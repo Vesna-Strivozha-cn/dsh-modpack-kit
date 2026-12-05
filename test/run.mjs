@@ -3144,6 +3144,14 @@ await testAsync('测试模式：所有写本机 / 联网的入口都只演流程
   results.push(['ok', '切换风格/配色后设置页按新值重画（不再读挂载时的 status）', ''])
 }
 
+// —— 表单控件（select / input / 行内按钮）不能继承宿主的字色：暗色宿主下会变成白字压浅底 ——
+{
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const cli = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
+  assert(!cli.includes('color: "inherit"'), '表单控件与行内按钮的字体颜色要显式用主题色，不能继承')
+  results.push(['ok', '表单控件不继承宿主字色（暗色宿主下可读）', ''])
+}
+
 for (const [state, name, detail] of results) {
   if (state === 'ok') console.log('ok   ' + name)
   else console.log('FAIL ' + name + '\n' + detail)
