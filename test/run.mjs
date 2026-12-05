@@ -2794,9 +2794,20 @@ test('换主题不等渲染、不等刷新：直接把变量写到样式表与 h
   assert(cli.includes('const applyThemeVars = (vars) =>'), '要有一个统一的「把变量写进界面」的函数')
   assert(cli.includes('document.documentElement.style') && cli.includes('setProperty(key, value)'), '除了 <style> 还要写一份行内变量，浮层与 shadow 才能继承到')
   assert(/applyThemeVars\(classic \? null : \(Object\.keys\(next\.theme\.vars/u.test(cli), 'setLiveTheme 里当场写，不等 Page 重渲染（原生模式改指宿主变量）')
-  assert(/applyThemeVars\(classicUi \? null : \(Object\.keys\(themeVars/u.test(cli), 'Page 首次加载也走同一个函数')
+  assert(/applyThemeVars\(classicUi \? CLASSIC_VARS : /u.test(cli), 'Page 首次加载也走同一个函数，经典模式注入的是「朴素变量」')
   assert(cli.includes('}, [themeVars, classicUi])'), '切到自定义改了色也要重跑（只盯 id 不会动）')
   assert(cli.includes('clearThemeVars'), '跟宿主原生 / 经典界面时要能删干净')
+  assert(cli.includes('const CLASSIC_VARS = {'), '经典模式要有自己那套「朴素」变量')
+  assert(cli.includes('exports.CLASSIC_VARS = CLASSIC_VARS'), '预览器要能拿经典那套变量出图，否则看到的还是主题色')
+  // 悬浮窗（胶囊 + 展开面板）也得吃主题，并且经典模式下跟着朴素
+  assert(cli.includes('background: "var(--mp-card, var(--dsw-alias-card-fill, rgba(24,26,31,.97)))"'), '悬浮窗要用 --mp-card，别直接写宿主 card-fill')
+  assert(cli.includes('boxShadow: "var(--mp-shadow-strong, 0 10px 30px rgba(0,0,0,.35))"'), '悬浮窗阴影要跟主题走')
+  // 插件管理行里不要再把组名当词条重复
+  assert(!cli.includes('item.group ? chipTag(item.group, "") : null'), '组名已经是分组标题，不该再当词条')
+  for (const mark of ['"--mp-card": "transparent"', '"--mp-radius": "0px"', '"--mp-shadow": "none"', '"--mp-page-grad": "none"', '"--mp-header": "transparent"']) {
+    assert(cli.includes(mark), '经典模式必须把这些美化项撤掉：' + mark)
+  }
+  assert(cli.includes('? CLASSIC_VARS : (Object.keys(themeVars || {}).length ? themeVars : hostVarsFor(themeNow))'), '三种界面风格要各走各的注入（经典 / 主题 / 原生）')
 })
 
 test('整片铺色：两屏的根都铺渐变，浮层与弹窗优先主题卡片色（暗色主题下不再深底深字）', () => {

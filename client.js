@@ -76,6 +76,33 @@ window.__ModuleLoader__.load({
       "--mp-focus": "0 0 0 2px var(--dsw-alias-brand-primary)",
     }
     const hostVarsFor = (theme) => (theme && theme.id === "native" ? HOST_VARS : null)
+    // 经典（改版前）：不是「换个颜色」，而是把美化整套撤掉——卡片底透明、方角、无阴影、标题带消失，
+    // 按钮退回宿主那种描边样式。这些值依然以 --mp-* 的形式注入，代码里所有 var(--mp-*) 才会一致地变朴素。
+    const CLASSIC_VARS = {
+      "--mp-card": "transparent",
+      "--mp-card-soft": "transparent",
+      "--mp-hover": "transparent",
+      "--mp-shadow": "none",
+      "--mp-shadow-strong": "none",
+      "--mp-radius": "0px",
+      "--mp-page": "transparent",
+      "--mp-page-grad": "none",
+      "--mp-header": "transparent",
+      "--mp-header-soft": "transparent",
+      "--mp-primary": "var(--dsw-alias-bg-layer-2)",
+      "--mp-primary-strong": "var(--dsw-alias-label-primary)",
+      "--mp-primary-soft": "transparent",
+      "--mp-on-primary": "var(--dsw-alias-label-primary)",
+      "--mp-accent": "var(--dsw-alias-label-secondary)",
+      "--mp-accent-soft": "transparent",
+      "--mp-accent-strong": "var(--dsw-alias-label-secondary)",
+      "--mp-on-accent": "var(--dsw-alias-label-primary)",
+      "--mp-line": "var(--dsw-alias-border-l2)",
+      "--mp-line-strong": "var(--dsw-alias-border-l2)",
+      "--mp-text": "var(--dsw-alias-label-primary)",
+      "--mp-muted": "var(--dsw-alias-label-tertiary)",
+      "--mp-on-soft": "var(--dsw-alias-label-primary)",
+    }
     // 预览器要用同一张表，别各写一份（主题令牌唯一来源）
     const applyThemeVars = (vars) => {
       if (typeof document === "undefined") return
@@ -901,9 +928,9 @@ window.__ModuleLoader__.load({
           padding: "7px 11px",
           borderRadius: "999px",
           border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))",
-          background: "var(--dsw-alias-card-fill, rgba(24,26,31,.97))",
+          background: "var(--mp-card, var(--dsw-alias-card-fill, rgba(24,26,31,.97)))",
           color: "var(--mp-text, var(--dsw-alias-label-primary))",
-          boxShadow: "0 6px 18px rgba(0,0,0,.28)",
+          boxShadow: "var(--mp-shadow-strong, 0 6px 18px rgba(0,0,0,.28))",
           cursor: pos ? "grab" : "pointer",
           fontSize: "12px",
           touchAction: "none",
@@ -985,10 +1012,10 @@ window.__ModuleLoader__.load({
           overflow: "auto",
           boxSizing: "border-box",
           padding: "10px 12px",
-          borderRadius: "10px",
+          borderRadius: "var(--mp-radius, 10px)",
           border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))",
-          background: "var(--dsw-alias-card-fill, rgba(24,26,31,.97))",
-          boxShadow: "0 10px 30px rgba(0,0,0,.35)",
+          background: "var(--mp-card, var(--dsw-alias-card-fill, rgba(24,26,31,.97)))",
+          boxShadow: "var(--mp-shadow-strong, 0 10px 30px rgba(0,0,0,.35))",
           display: "flex",
           flexDirection: "column",
           gap: "7px",
@@ -2364,7 +2391,9 @@ window.__ModuleLoader__.load({
       ] // lint-allow-color：预设色板，就是这几个颜色本身
       const providedPresets = Array.isArray(props.status && props.status.themePresets) ? props.status.themePresets : []
       const presets = providedPresets.length ? providedPresets : LOCAL_PRESETS
-      const themeVarsNow = (theme && theme.vars) || {}
+      const themeVarsNow = (theme && theme.vars && Object.keys(theme.vars).length)
+        ? theme.vars
+        : (theme && theme.id === "native" ? HOST_VARS : (classicUiNow ? CLASSIC_VARS : {}))
       const themeBox = h("div", { style: settingsCard },
         h("div", { style: row },
           h("span", { style: strong }, "配色与外观"),
@@ -3323,7 +3352,6 @@ window.__ModuleLoader__.load({
           h("div", { style: { display: "flex", gap: "5px", flexWrap: "wrap", alignItems: "center" } },
             chipTag(item.enabled ? "启用" : "禁用", item.enabled ? "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" : "var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99))"),
             item.source === "market" ? chipTag("市场", "var(--mp-primary, #4C7DF0)") : chipTag("本地", "var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99))"),
-            item.group ? chipTag(item.group, "") : null,
             item.isDirect === false ? chipTag("子包 · 跟随 " + (item.transitiveOf || "父插件"), "var(--mp-warn, #ffb020)") : null,
             item.isOrphan ? chipTag("残留包", "var(--mp-warn, #ffb020)") : null,
             item.hasConfig ? chipTag("有配置", "") : null),
@@ -4747,19 +4775,28 @@ window.__ModuleLoader__.load({
         ["manager", "插件管理"],
         ["settings", "设置与记录"],
       ]
+      const plain = props.plain === true
       const tabBtn = (key, text) => h("button", {
         key,
         onClick: () => { setTab(key); if (key === "market") spotEgg() },
-        style: {
-          ...btn,
-          fontSize: embedded ? "12px" : btn.fontSize,
-          padding: embedded ? "3px 9px" : btn.padding,
-          borderColor: tab === key ? "transparent" : "var(--mp-line, var(--dsw-alias-border-l2))",
-          background: tab === key ? "var(--mp-primary, var(--dsw-alias-brand-primary, #3b6cf6))" : "var(--mp-card, transparent)",
-          color: tab === key ? "var(--mp-on-primary, #fff)" : "var(--mp-text, var(--dsw-alias-label-primary))",
-          borderRadius: "999px",
-          boxShadow: tab === key ? "var(--mp-shadow, none)" : "none",
-        },
+        style: plain
+          ? {
+            fontFamily: "inherit", fontSize: embedded ? "12px" : "13px", padding: "4px 2px", cursor: "pointer",
+            border: "none", borderRadius: "0px", background: "transparent",
+            color: "var(--mp-text, var(--dsw-alias-label-primary))",
+            fontWeight: tab === key ? 600 : 400,
+            borderBottom: tab === key ? "2px solid var(--mp-text, var(--dsw-alias-label-primary))" : "2px solid transparent",
+          }
+          : {
+            ...btn,
+            fontSize: embedded ? "12px" : btn.fontSize,
+            padding: embedded ? "3px 9px" : btn.padding,
+            borderColor: tab === key ? "transparent" : "var(--mp-line, var(--dsw-alias-border-l2))",
+            background: tab === key ? "var(--mp-primary, var(--dsw-alias-brand-primary, #3b6cf6))" : "var(--mp-card, transparent)",
+            color: tab === key ? "var(--mp-on-primary, #fff)" : "var(--mp-text, var(--dsw-alias-label-primary))",
+            borderRadius: "999px",
+            boxShadow: tab === key ? "var(--mp-shadow, none)" : "none",
+          },
       }, text)
 
       // 上了主题就把整块内容装进一张主题卡片里：五个页签（打包 / 安装 / 社区 / 插件管理 / 设置）看到的是同一套面板底，而不是只有设置页有卡片
@@ -4915,7 +4952,7 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         const doc = typeof document === "undefined" ? null : document
         if (!doc) return undefined
-        applyThemeVars(classicUi ? null : (Object.keys(themeVars || {}).length ? themeVars : hostVarsFor(themeNow)))
+        applyThemeVars(classicUi ? CLASSIC_VARS : (Object.keys(themeVars || {}).length ? themeVars : hostVarsFor(themeNow)))
         return undefined
       }, [themeVars, classicUi])
       useEffect(() => () => { alive.current = false }, [])
@@ -4961,6 +4998,7 @@ window.__ModuleLoader__.load({
         status,
         surface: (props && props.surface) || "sidebar",
         themeOn,
+        plain: classicUi,
         gen,
         onRefresh: async () => {
           await load(3)
@@ -5062,6 +5100,7 @@ window.__ModuleLoader__.load({
     exports.SettingsPanel = SettingsPanel
     exports.Icon = Icon
     exports.HOST_VARS = HOST_VARS // 预览器复用同一张「原生模式」映射表，避免两处各写一份
+    exports.CLASSIC_VARS = CLASSIC_VARS // 同理：预览器要能按经典模式出图，否则看到的还是「主题色」
 
     return module.exports
   },

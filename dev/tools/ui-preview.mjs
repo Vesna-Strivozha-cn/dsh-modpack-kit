@@ -106,12 +106,14 @@ export function renderPanel(name, props) {
   return renderPanelWith(loadClientModule(), name, props)
 }
 
-export function renderPage({ panel = 'SettingsPanel', props = {}, themeId = 'mist', width = 1280, hostDark = false, tab = '' } = {}) {
+export function renderPage({ panel = 'SettingsPanel', props = {}, themeId = 'mist', uiStyle = 'new', width = 1280, hostDark = false, tab = '' } = {}) {
   const mod = loadClientModule()
   const theme = themeOf({ themeId })
-  const vars = themeVars(theme)
-  // 原生模式：--mp-* 指到宿主变量（与 client.js 的 HOST_VARS 同源），预览才和真机一致
-  const hostMap = (theme && theme.id === 'native') ? (mod.HOST_VARS || {}) : null
+  // 三种界面风格各走各的注入，跟 client.js 的 Page 一致：
+  // classic = 撤掉美化的那套朴素变量；native = 指到宿主变量；其余 = 主题变量
+  const classicMap = uiStyle === 'classic' ? (mod.CLASSIC_VARS || {}) : null
+  const vars = classicMap ? classicMap : themeVars(theme)
+  const hostMap = (!classicMap && theme && theme.id === 'native') ? (mod.HOST_VARS || {}) : null
   const merged = hostMap ? { ...hostMap, ...vars } : vars
   const css = ':root{' + Object.entries(merged).map(([key, value]) => key + ':' + value + ';').join('') + '}'
   if (tab && typeof mod.__setPageTab === 'function') mod.__setPageTab(tab) // 主界面是单页签结构，靠这个钩子把初始页签摆到想看的那一页
