@@ -2,7 +2,7 @@
  * @file dev/tools/ui-preview.mjs
  * @role 界面出图工具：把 client.js 里的面板按真实样式渲染成一张 HTML（再用无头浏览器截图），用来肉眼验收配色与排版
  * @sub 界面预览、配色验收、排版回归
- * @exports renderPanel, renderPage, writePreview
+ * @exports loadClientModule, renderPanel, renderPage, writePreview
  * @reads client.js 源码；不读 host、不联网
  * @writes 只在 --out 指定的位置写 HTML（默认系统临时目录）
  * @risk 这里的迷你 React 只实现「渲染一次」，没有状态与 effect：别拿它测交互，交互还是看 test/run.mjs 的假 React 与真机
@@ -34,7 +34,7 @@ const react = {
   Fragment: 'fragment',
 }
 
-function loadClientModule() {
+export function loadClientModule() {
   const source = fs.readFileSync(CLIENT, 'utf8')
   let exported = null
   const window = {
@@ -107,15 +107,22 @@ export function renderPanel(name, props) {
 }
 
 export function renderPage({ panel = 'SettingsPanel', props = {}, themeId = 'mist', width = 1280, hostDark = false, tab = '' } = {}) {
+  const mod = loadClientModule()
   const theme = themeOf({ themeId })
   const vars = themeVars(theme)
-  const css = ':root{' + Object.entries(vars).map(([key, value]) => key + ':' + value + ';').join('') + '}'
-  const mod = loadClientModule()
+  // 原生模式：--mp-* 指到宿主变量（与 client.js 的 HOST_VARS 同源），预览才和真机一致
+  const hostMap = (theme && theme.id === 'native') ? (mod.HOST_VARS || {}) : null
+  const merged = hostMap ? { ...hostMap, ...vars } : vars
+  const css = ':root{' + Object.entries(merged).map(([key, value]) => key + ':' + value + ';').join('') + '}'
   if (tab && typeof mod.__setPageTab === 'function') mod.__setPageTab(tab) // 主界面是单页签结构，靠这个钩子把初始页签摆到想看的那一页
   const inner = renderPanelWith(mod, panel, props)
   const host = hostDark ? '#1b1c1f' : '#f4f5f7'
+  const hostVars = hostDark
+    ? '--dsw-alias-bg-base:#121316;--dsw-alias-bg-layer-1:#1b1c1f;--dsw-alias-bg-layer-2:#23252a;--dsw-alias-card-fill:#1f2126;--dsw-alias-label-primary:#e8eaee;--dsw-alias-label-secondary:#b9bec8;--dsw-alias-label-tertiary:#8d939e;--dsw-alias-border-l2:#33363d;--dsw-alias-brand-primary:#4c8dff;--dsw-alias-state-success-primary:#3ddc97;--dsw-alias-bg-layer-3:#2a2d33;'
+    : '--dsw-alias-bg-base:#ffffff;--dsw-alias-bg-layer-1:#f7f8fa;--dsw-alias-bg-layer-2:#f1f2f5;--dsw-alias-card-fill:#ffffff;--dsw-alias-label-primary:#2a2e35;--dsw-alias-label-secondary:#4d5460;--dsw-alias-label-tertiary:#77839a;--dsw-alias-border-l2:#e3ebf6;--dsw-alias-brand-primary:#1b7be8;--dsw-alias-state-success-primary:#2bb673;--dsw-alias-bg-layer-3:#eceef2;'
   return `<!doctype html><html><head><meta charset="utf-8"><style>
 ${css}
+:root{${hostVars}}
 html,body{margin:0;padding:0;background:${host};font-family:"Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;color:#2a2e35}
 body{padding:16px}
 *{box-sizing:border-box}

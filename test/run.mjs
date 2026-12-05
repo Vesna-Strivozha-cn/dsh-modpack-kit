@@ -2334,10 +2334,14 @@ test('配色改完立刻生效，且整片界面都跟着主题走（不是只�
   assert(cli.includes('background: "var(--mp-header, var(--mp-primary))"'), '要有整条标题带')
   assert(cli.includes('const themed = props.themeOn === true'), 'Home 要接 themed 开关')
   // 没有漏网的裸色：这些宿主色必须都套在 --mp-* 兜底里，否则换了主题还是原来的灰
-  const bare = (raw, wrapped) => cli.split(raw).length - cli.split(wrapped).length
-  assertEqual(bare('var(--dsw-alias-border-l2)', 'var(--mp-line, var(--dsw-alias-border-l2))'), 0, '描边色还有没套 token 的')
-  assertEqual(bare('var(--dsw-alias-label-primary)', 'var(--mp-text, var(--dsw-alias-label-primary))'), 0, '正文色还有没套 token 的')
-  assertEqual(bare('var(--dsw-alias-label-tertiary)', 'var(--mp-muted, var(--dsw-alias-label-tertiary))'), 0, '次要文字还有没套 token 的')
+  // 映射表那一行（"--mp-line": "var(--dsw-alias-border-l2)"）是原生模式的唯一出口，不算裸色
+  const bareCount = (raw, wrapped) => cli.split('\n')
+    .filter((line) => !/^\s*"--mp-[a-z0-9-]+":/u.test(line))
+    .join('\n')
+    .split(raw).length - cli.split(wrapped).length
+  assertEqual(bareCount('var(--dsw-alias-border-l2)', 'var(--mp-line, var(--dsw-alias-border-l2))'), 0, '描边色还有没套 token 的')
+  assertEqual(bareCount('var(--dsw-alias-label-primary)', 'var(--mp-text, var(--dsw-alias-label-primary))'), 0, '正文色还有没套 token 的')
+  assertEqual(bareCount('var(--dsw-alias-label-tertiary)', 'var(--mp-muted, var(--dsw-alias-label-tertiary))'), 0, '次要文字还有没套 token 的')
   // 主题层的 token 清单要够铺满整片（至少 20 个）
   const theme = fs.readFileSync(new URL('../lib/theme.mjs', import.meta.url), 'utf8')
   const tokens = (theme.match(/'--mp-[a-z-]+'/gu) || []).length
@@ -2749,7 +2753,7 @@ test('第二个颜色（附属色）在界面上真的看得见：胶囊、进�
   assert(cli.includes('const chipOn = { ...chipBtn, color: "var(--mp-accent-strong'), '选中的胶囊要用附属色')
   assert(cli.includes('var(--mp-accent, #16C2C8) 100%)'), '进度条要是主色到附属色的渐变')
   assert(!cli.includes('inset 0 -2.5px 0 0'), '选中的页签要纯色，不要底部那条色线')
-  assert(cli.includes('accentColor: "var(--mp-accent, var(--dsw-alias-fill-primary, #16C2C8))"'), '开关 / 复选框要跟着附属色走，经典模式退回宿主主色')
+  assert(cli.includes('accentColor: "var(--mp-accent, var(--dsw-alias-brand-primary, #16C2C8))"'), '开关 / 复选框要跟着附属色走，经典模式退回宿主主色')
   assert(cli.includes('borderColor: "var(--mp-accent-soft, #D7F6F8)"'), '设置页的章节条要用附属色')
 })
 
@@ -2773,8 +2777,8 @@ test('换主题不等渲染、不等刷新：直接把变量写到样式表与 h
   const cli = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
   assert(cli.includes('const applyThemeVars = (vars) =>'), '要有一个统一的「把变量写进界面」的函数')
   assert(cli.includes('document.documentElement.style') && cli.includes('setProperty(key, value)'), '除了 <style> 还要写一份行内变量，浮层与 shadow 才能继承到')
-  assert(cli.includes('applyThemeVars(classic ? null : next.theme.vars)'), 'setLiveTheme 里当场写，不等 Page 重渲染')
-  assert(cli.includes('applyThemeVars(classicUi ? null : themeVars)'), 'Page 首次加载也走同一个函数')
+  assert(/applyThemeVars\(classic \? null : \(Object\.keys\(next\.theme\.vars/u.test(cli), 'setLiveTheme 里当场写，不等 Page 重渲染（原生模式改指宿主变量）')
+  assert(/applyThemeVars\(classicUi \? null : \(Object\.keys\(themeVars/u.test(cli), 'Page 首次加载也走同一个函数')
   assert(cli.includes('}, [themeVars, classicUi])'), '切到自定义改了色也要重跑（只盯 id 不会动）')
   assert(cli.includes('clearThemeVars'), '跟宿主原生 / 经典界面时要能删干净')
 })
@@ -3150,6 +3154,28 @@ await testAsync('测试模式：所有写本机 / 联网的入口都只演流程
   const cli = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
   assert(!cli.includes('color: "inherit"'), '表单控件与行内按钮的字体颜色要显式用主题色，不能继承')
   results.push(['ok', '表单控件不继承宿主字色（暗色宿主下可读）', ''])
+}
+
+// —— 「跟 DSH 原生」不是不给颜色，而是把 --mp-* 全指到宿主变量上；少映射一个就会漏一块透明/糊字 ——
+{
+  const { loadClientModule } = await import('../dev/tools/ui-preview.mjs')
+  const mod = loadClientModule()
+  const map = mod.HOST_VARS || {}
+  const need = ['--mp-primary', '--mp-accent', '--mp-accent-soft', '--mp-line', '--mp-hover', '--mp-text', '--mp-muted', '--mp-card', '--mp-card-soft', '--mp-page', '--mp-header']
+  for (const key of ['--mp-card', '--mp-page', '--mp-card-soft', '--mp-header']) assert(map[key].includes('var(--dsw-alias-'), key + ' 要指向宿主变量')
+  for (const key of need) assert(typeof map[key] === 'string' && map[key].trim(), '原生模式要把 ' + key + ' 指到宿主变量')
+  assert(/var\(--dsw-alias-(card-fill|bg-layer-1)\)/u.test(map['--mp-card']), '原生模式的卡片底要用宿主不透明的卡片底（card-fill / layer-1），壁纸下也是实底')
+  results.push(['ok', '原生模式：' + Object.keys(map).length + ' 个令牌全指到宿主变量，卡片是实底', ''])
+}
+
+// —— 宿主变量名必须真存在（写错就静默透明），用 app.asar 里那批名字兜住 ——
+{
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const cli = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
+  const known = new Set(['bg-base', 'bg-layer-1', 'bg-layer-2', 'bg-layer-3', 'card-fill', 'brand-primary', 'label-primary', 'label-secondary', 'label-tertiary', 'label-caption', 'label-primary-inverted', 'border-l2', 'border-l3', 'interactive-bg-hover', 'state-success-primary', 'state-warn-primary', 'state-error-primary'])
+  const used = new Set([...cli.matchAll(/--dsw-alias-([a-zA-Z0-9-]+)/gu)].map((m) => m[1].replace(/-+$/u, '')))
+  for (const name of used) assert(known.has(name), '用了宿主的 ' + name + '，但这个变量名要确认在 app.asar 里真存在')
+  results.push(['ok', '宿主变量名都在白名单里（' + used.size + ' 个）', ''])
 }
 
 for (const [state, name, detail] of results) {

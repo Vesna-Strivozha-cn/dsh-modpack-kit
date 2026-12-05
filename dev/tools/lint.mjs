@@ -94,6 +94,32 @@ for (const file of CLIENT_FILES) {
   })
 }
 
+// —— 4) 宿主变量名必须是真存在的（app.asar 里 grep 到的那批），写错就静默拿不到颜色 ——
+const HOST_TOKENS = new Set([
+  'bg-base', 'bg-layer-1', 'bg-layer-2', 'bg-layer-3', 'bg-module-platform', 'bg-skeleton',
+  'card-fill', 'brand-primary', 'link', 'menu-icon',
+  'label-primary', 'label-secondary', 'label-tertiary', 'label-caption', 'label-dimmed',
+  'label-primary-inverted', 'label-primary-foreground',
+  'border-l1', 'border-l2', 'border-l3', 'border-l4', 'border-l2-darkmode-thin',
+  'button-primary-fill', 'button-floating-hover', 'button-info-fill',
+  'interactive-bg-hover', 'interactive-bg-active', 'interactive-bg-hover-solid', 'interactive-bg-hover-danger',
+  'state-error-primary', 'state-success-primary', 'state-warn-primary', 'state-warn-tertiary',
+  'state-business-primary', 'state-business-tertiary', 'state-warn-label',
+  'scrollbar-bg-l2', 'scrollbar-hover-l2', 'markdown-code-block', 'illustration-detail',
+  'label-deep-diving', 'label-deep-diving-shimmer',
+])
+const TOKEN_RE = /--dsw-alias-([a-zA-Z0-9-]+)/gu
+const unknownTokens = []
+for (const file of CLIENT_FILES) {
+  const text = sources.get(file)
+  text.split('\n').forEach((line, index) => {
+    for (const match of line.matchAll(TOKEN_RE)) {
+      const name = match[1].replace(/-+$/u, '')
+      if (!HOST_TOKENS.has(name)) unknownTokens.push(path.relative(root, file) + ':' + (index + 1) + '  --dsw-alias-' + name)
+    }
+  })
+}
+
 const uniqDupes = [...new Set(dupes)]
 console.log('files scanned:', files.length)
 console.log('\n[dead exports] ' + (dead.length || 'none'))
@@ -102,4 +128,6 @@ console.log('\n[duplicated blocks ≥' + BLOCK + ' lines] ' + (uniqDupes.length 
 for (const item of uniqDupes.slice(0, 20)) console.log('  - ' + item)
 console.log('\n[写死的颜色] ' + (hardcoded.length || 'none'))
 for (const item of hardcoded.slice(0, 40)) console.log('  - ' + item)
-if (dead.length > 0 || hardcoded.length > 0) process.exitCode = 1
+console.log('\n[不存在的宿主变量] ' + (unknownTokens.length || 'none'))
+for (const item of unknownTokens.slice(0, 40)) console.log('  - ' + item)
+if (dead.length > 0 || hardcoded.length > 0 || unknownTokens.length > 0) process.exitCode = 1

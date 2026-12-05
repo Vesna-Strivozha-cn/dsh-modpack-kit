@@ -48,6 +48,35 @@ window.__ModuleLoader__.load({
         if (name.indexOf("--mp-") === 0) rootStyle.removeProperty(name)
       }
     }
+    // 原生模式：把我们自己的令牌逐个指到宿主变量（名字取自 app.asar 里真实存在的那些）
+    const HOST_VARS = {
+      "--mp-primary": "var(--dsw-alias-brand-primary)",
+      "--mp-primary-strong": "var(--dsw-alias-brand-primary)",
+      "--mp-primary-soft": "var(--dsw-alias-bg-layer-2)",
+      "--mp-on-primary": "var(--dsw-alias-label-primary-inverted, #ffffff)",
+      "--mp-accent": "var(--dsw-alias-brand-primary)",
+      "--mp-accent-strong": "var(--dsw-alias-brand-primary)",
+      "--mp-accent-soft": "var(--dsw-alias-bg-layer-2)",
+      "--mp-on-accent": "var(--dsw-alias-label-primary-inverted, #ffffff)",
+      "--mp-on-soft": "var(--dsw-alias-label-primary)",
+      "--mp-line": "var(--dsw-alias-border-l2)",
+      "--mp-line-strong": "var(--dsw-alias-border-l3)",
+      "--mp-hover": "var(--dsw-alias-interactive-bg-hover)",
+      "--mp-text": "var(--dsw-alias-label-primary)",
+      "--mp-muted": "var(--dsw-alias-label-tertiary)",
+      "--mp-card": "var(--dsw-alias-card-fill)",
+      "--mp-card-soft": "var(--dsw-alias-bg-layer-1)",
+      "--mp-page": "var(--dsw-alias-bg-base)",
+      "--mp-page-grad": "none",
+      "--mp-header": "var(--dsw-alias-bg-layer-1)",
+      "--mp-header-soft": "var(--dsw-alias-bg-layer-2)",
+      "--mp-shadow": "none",
+      "--mp-shadow-strong": "none",
+      "--mp-radius": "8px",
+      "--mp-focus": "0 0 0 2px var(--dsw-alias-brand-primary)",
+    }
+    const hostVarsFor = (theme) => (theme && theme.id === "native" ? HOST_VARS : null)
+    // 预览器要用同一张表，别各写一份（主题令牌唯一来源）
     const applyThemeVars = (vars) => {
       if (typeof document === "undefined") return
       const entries = vars && typeof vars === "object" ? Object.entries(vars) : []
@@ -134,7 +163,7 @@ window.__ModuleLoader__.load({
       if (!next || !next.theme) return
       liveTheme.value = { theme: next.theme, uiStyle: next.uiStyle === "classic" ? "classic" : "new" }
       const classic = liveTheme.value.uiStyle === "classic"
-      applyThemeVars(classic ? null : next.theme.vars)
+      applyThemeVars(classic ? null : (Object.keys(next.theme.vars || {}).length ? next.theme.vars : hostVarsFor(next.theme)))
       for (const fn of liveTheme.listeners) fn(liveTheme.value)
     }
 
@@ -142,17 +171,17 @@ window.__ModuleLoader__.load({
       border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))",
       borderRadius: "var(--mp-radius, 8px)",
       padding: "12px 14px",
-      background: "var(--mp-card, transparent)",
+      background: "var(--mp-card, var(--dsw-alias-card-fill, transparent))",
       boxShadow: "var(--mp-shadow, none)",
     }
     const hint = { color: "var(--mp-muted, var(--dsw-alias-label-tertiary))", fontSize: "11.5px", lineHeight: "17px" }
-    const cardSurface = "var(--mp-card, var(--dsw-alias-bg-l1, transparent))"
+    const cardSurface = "var(--mp-card, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1, transparent)))"
     // 卡片底色由 --mp-card 决定（主题下调成白/浅色），文字必须跟着走 --mp-text；
     // 不指定的话会继承宿主 label-primary——暗色宿主里就是白字，落在白卡上等于看不见。
     const label = { fontSize: "13px", lineHeight: "19px", color: "var(--mp-text, var(--dsw-alias-label-primary))" }
     const strong = { ...label, fontSize: "13px", fontWeight: 600, lineHeight: "20px" }
     const btn = { height: "28px", padding: "0 12px", fontSize: "12.5px", borderRadius: "6px", cursor: "pointer", border: "1px solid var(--mp-line, var(--dsw-alias-border-l2))", background: "transparent", color: "var(--mp-text, var(--dsw-alias-label-primary))" }
-    const btnPrimary = { ...btn, background: "var(--mp-primary, var(--dsw-alias-fill-primary, #3b6cf6))", borderColor: "transparent", color: "var(--mp-on-primary, #fff)", fontWeight: 500 }
+    const btnPrimary = { ...btn, background: "var(--mp-primary, var(--dsw-alias-brand-primary, #3b6cf6))", borderColor: "transparent", color: "var(--mp-on-primary, #fff)", fontWeight: 500 }
     const input = { height: "26px", padding: "0 8px", fontSize: "12.5px", borderRadius: "6px", border: "1px solid var(--mp-line, var(--dsw-alias-border-l2))", background: "var(--mp-card-soft, transparent)", color: "var(--mp-text, var(--dsw-alias-label-primary))", boxSizing: "border-box" }
     const mono = { fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", fontSize: "11.5px", lineHeight: "17px", color: "var(--mp-text, var(--dsw-alias-label-primary))" }
     const row = { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }
@@ -517,7 +546,7 @@ window.__ModuleLoader__.load({
 
     function Switch(props) {
       return h("label", { title: props.title || undefined, style: { display: "inline-flex", gap: "6px", alignItems: "center", fontSize: "12.5px", cursor: props.disabled ? "not-allowed" : "pointer", opacity: props.disabled ? 0.45 : 1 } },
-        h("input", { type: "checkbox", checked: !!props.checked, disabled: !!props.disabled, style: { accentColor: "var(--mp-accent, var(--dsw-alias-fill-primary, #16C2C8))", width: "14px", height: "14px" }, onChange: (e) => props.onChange(e.target.checked) }),
+        h("input", { type: "checkbox", checked: !!props.checked, disabled: !!props.disabled, style: { accentColor: "var(--mp-accent, var(--dsw-alias-brand-primary, #16C2C8))", width: "14px", height: "14px" }, onChange: (e) => props.onChange(e.target.checked) }),
         props.label)
     }
 
@@ -559,7 +588,7 @@ window.__ModuleLoader__.load({
       const kids = Array.isArray(props.children) ? props.children : [props.children]
       const blank = !kids.some((kid) => kid !== null && kid !== undefined && kid !== false && kid !== "")
       if (blank) return null
-      return h("div", { style: { ...box, borderColor: props.tone === "warn" ? "var(--mp-warn, #ffb020)" : props.tone === "bad" ? "var(--mp-danger, #ff6b6b)" : "var(--mp-line, var(--dsw-alias-border-l2))", background: "var(--mp-hover, var(--dsw-alias-bg-l2, transparent))", fontSize: "12px", lineHeight: "18px" } }, props.children)
+      return h("div", { style: { ...box, borderColor: props.tone === "warn" ? "var(--mp-warn, #ffb020)" : props.tone === "bad" ? "var(--mp-danger, #ff6b6b)" : "var(--mp-line, var(--dsw-alias-border-l2))", background: "var(--mp-hover, var(--dsw-alias-bg-layer-2, transparent))", fontSize: "12px", lineHeight: "18px" } }, props.children)
     }
 
     const ORIGIN_LABEL = { local: "本机", market: "市场", config: "配置", data: "数据", pack: "整合包" }
@@ -598,7 +627,7 @@ window.__ModuleLoader__.load({
         title: "安全检测",
         defaultOpen: counts.high > 0,
         summary: [
-          h(Tag, { color: counts.high ? "var(--mp-danger, #ff6b6b)" : counts.medium ? "var(--mp-warn, #ffb020)" : "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))" }, "高 " + counts.high + " · 中 " + counts.medium + " · 低 " + counts.low),
+          h(Tag, { color: counts.high ? "var(--mp-danger, #ff6b6b)" : counts.medium ? "var(--mp-warn, #ffb020)" : "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" }, "高 " + counts.high + " · 中 " + counts.medium + " · 低 " + counts.low),
           h("span", { style: hint }, "扫了 " + (scan.scannedFiles || 0) + " 个文件"),
         ],
         hint: findings.length ? "展开（" + findings.length + " 条）" : "没有命中",
@@ -611,7 +640,7 @@ window.__ModuleLoader__.load({
               const expanded = openGroup[group.key] === true
               return h("div", { key: group.key, style: { border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", borderRadius: "6px", overflow: "hidden" } },
                 h("div", {
-                  style: { display: "flex", alignItems: "center", gap: "8px", padding: "6px 9px", cursor: "pointer", background: "var(--mp-hover, var(--dsw-alias-bg-l2, transparent))" },
+                  style: { display: "flex", alignItems: "center", gap: "8px", padding: "6px 9px", cursor: "pointer", background: "var(--mp-hover, var(--dsw-alias-bg-layer-2, transparent))" },
                   onClick: () => toggleGroup(group.key),
                 },
                   h("span", { style: { ...label, fontSize: "12.5px" } }, group.label),
@@ -671,7 +700,7 @@ window.__ModuleLoader__.load({
     function ProgressBar(props) {
       const pct = Math.max(0, Math.min(100, Math.round(props.pct || 0)))
       return h("div", { style: { height: "6px", borderRadius: "99px", background: "rgba(127,163,245,.18)", overflow: "hidden" } },
-        h("div", { style: { width: pct + "%", height: "100%", borderRadius: "99px", transition: "width .25s ease", background: props.tone || "linear-gradient(90deg, var(--mp-primary, var(--dsw-alias-fill-primary, #7FA3F5)) 0%, var(--mp-accent, #16C2C8) 100%)" } }))
+        h("div", { style: { width: pct + "%", height: "100%", borderRadius: "99px", transition: "width .25s ease", background: props.tone || "linear-gradient(90deg, var(--mp-primary, var(--dsw-alias-brand-primary, #7FA3F5)) 0%, var(--mp-accent, #16C2C8) 100%)" } }))
     }
 
     // 进度窗：可以拖，拖过的位置记在浏览器本地；没有任务时自动收起，只留一枚唤出按钮。
@@ -872,7 +901,7 @@ window.__ModuleLoader__.load({
           padding: "7px 11px",
           borderRadius: "999px",
           border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))",
-          background: "var(--dsw-alias-surface-1, rgba(24,26,31,.97))",
+          background: "var(--dsw-alias-card-fill, rgba(24,26,31,.97))",
           color: "var(--mp-text, var(--dsw-alias-label-primary))",
           boxShadow: "0 6px 18px rgba(0,0,0,.28)",
           cursor: pos ? "grab" : "pointer",
@@ -958,7 +987,7 @@ window.__ModuleLoader__.load({
           padding: "10px 12px",
           borderRadius: "10px",
           border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))",
-          background: "var(--dsw-alias-surface-1, rgba(24,26,31,.97))",
+          background: "var(--dsw-alias-card-fill, rgba(24,26,31,.97))",
           boxShadow: "0 10px 30px rgba(0,0,0,.35)",
           display: "flex",
           flexDirection: "column",
@@ -1008,7 +1037,7 @@ window.__ModuleLoader__.load({
                   ? h("div", { style: { display: "flex", flexDirection: "column", gap: "1px" } },
                     job.steps.map((step) => {
                       const mark = step.state === "done" ? "✓" : step.state === "running" ? "◐" : step.state === "failed" ? "✗" : step.state === "cancelled" ? "–" : "·"
-                      const tone = step.state === "done" ? "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))" : step.state === "running" ? "var(--mp-primary, #4C7DF0)" : step.state === "failed" ? "var(--mp-danger, #ff6b6b)" : "var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99))"
+                      const tone = step.state === "done" ? "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" : step.state === "running" ? "var(--mp-primary, #4C7DF0)" : step.state === "failed" ? "var(--mp-danger, #ff6b6b)" : "var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99))"
                       return h("div", { key: step.key || step.label, style: { ...hint, fontSize: "11px", color: tone } }, mark + " " + (step.label || "") + (step.note ? "：" + step.note : ""))
                     }))
                   : null,
@@ -1378,7 +1407,7 @@ window.__ModuleLoader__.load({
                   h("div", { style: label }, entry.title || entry.name, " ", h("span", { style: hint }, "@" + (entry.version || "?"))),
                   h("div", { style: hint }, (entry.description || "").slice(0, 110))),
                 h("span", { style: { ...chip, color: "var(--mp-muted, var(--dsw-alias-label-tertiary))" } }, labelOf(categoryOf(entry))),
-                entry.updateAvailable ? h(Tag, { color: "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))" }, "市场版 " + (entry.marketVersion || entry.version) + " 更新") : null,
+                entry.updateAvailable ? h(Tag, { color: "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" }, "市场版 " + (entry.marketVersion || entry.version) + " 更新") : null,
                 on ? h("span", { style: { ...chip, color: "var(--mp-muted, var(--dsw-alias-label-secondary))", fontWeight: 600 } },
                   "版本 " + (selected[entry.name].source === "npm"
                     ? (entry.marketVersion || (selected[entry.name].spec || "").replace(/^[^@]+@/u, "") || entry.version || "最新")
@@ -1703,7 +1732,7 @@ window.__ModuleLoader__.load({
                 }, busy === "start" ? "提交中…" : "我已知晓其中风险，继续打包")) : null)
             : h("div", { style: row },
               h("div", { style: strong }, result.fileName),
-              h(Tag, { color: "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))" }, bytes(result.size)),
+              h(Tag, { color: "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" }, bytes(result.size)),
               h(Tag, null, FORMAT_TEXT[result.manifest && result.manifest.format] || ""),
               h("span", { style: hint }, "包内插件 " + ((result.manifest && result.manifest.plugins) || []).length + " 个")),
           result.scan ? h(ScanReport, { scan: result.scan, groups: result.scanGroups, footNote: "报告已写进包内 security/report.txt（只含类型与掩码）。" }) : null,
@@ -2099,7 +2128,7 @@ window.__ModuleLoader__.load({
           h("div", { style: row },
             h("div", { style: strong }, preview.manifest.name),
             h(Tag, null, FORMAT_TEXT[preview.manifest.format] || preview.manifest.format),
-            h(Tag, { color: preview.integrity && preview.integrity.ok ? "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))" : "var(--mp-warn, #ffb020)" }, preview.integrity && preview.integrity.present ? (preview.integrity.ok ? "完整性通过" : "完整性有出入") : "无完整性清单"),
+            h(Tag, { color: preview.integrity && preview.integrity.ok ? "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" : "var(--mp-warn, #ffb020)" }, preview.integrity && preview.integrity.present ? (preview.integrity.ok ? "完整性通过" : "完整性有出入") : "无完整性清单"),
             h("span", { style: hint }, "生成于 " + when(preview.manifest.createdAt) + (preview.manifest.author ? " · " + preview.manifest.author : ""))),
           preview.manifest.description ? h("div", { style: label }, preview.manifest.description) : null,
           preview.blockingReasons && preview.blockingReasons.length
@@ -2341,9 +2370,9 @@ window.__ModuleLoader__.load({
           h("span", { style: strong }, "配色与外观"),
           h("span", { style: { ...hint, marginLeft: "auto" } }, "只改本插件自己的界面")),
         h("div", { style: { display: "flex", height: "34px", borderRadius: "8px", overflow: "hidden", border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))" } },
-          h("span", { style: { flex: "2", background: themeVarsNow["--mp-primary"] || "var(--dsw-alias-bg-l1, var(--mp-on-primary, #fff))" } }),
-          h("span", { style: { flex: "1", background: themeVarsNow["--mp-accent"] || "var(--mp-line, var(--dsw-alias-bg-l2, #eee))" } }),
-          h("span", { style: { flex: "3", background: themeVarsNow["--mp-page"] || "var(--dsw-alias-bg-l1, var(--mp-on-primary, #fff))" } })),
+          h("span", { style: { flex: "2", background: themeVarsNow["--mp-primary"] || "var(--dsw-alias-bg-layer-1, var(--mp-on-primary, #fff))" } }),
+          h("span", { style: { flex: "1", background: themeVarsNow["--mp-accent"] || "var(--mp-line, var(--dsw-alias-bg-layer-2, #eee))" } }),
+          h("span", { style: { flex: "3", background: themeVarsNow["--mp-page"] || "var(--dsw-alias-bg-layer-1, var(--mp-on-primary, #fff))" } })),
         h("div", { style: hint }, "主色管重点（主按钮、选中页签），附属色管强调（筛选胶囊、开关、进度条）。选「跟 DSH 原生（黑 / 白）」时一个颜色都不注入，底色是黑是白跟着系统的夜间 / 白天走。"),
         h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
           presets.map((preset) => {
@@ -2619,7 +2648,7 @@ window.__ModuleLoader__.load({
     // 开关回写的是设置里的 configKey，关掉后 host 那边整层 404（这里不做假隐藏）。
     function subTone(sub) {
       const id = String((sub && sub.id) || "")
-      if (id.indexOf("community") >= 0) return "var(--mp-ok, var(--dsw-alias-fill-success, #3AA675))"
+      if (id.indexOf("community") >= 0) return "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))"
       if (id.indexOf("annotate") >= 0) return "var(--mp-accent, #8B5CF6)"
       return "var(--mp-primary, #4C7DF0)"
     }
@@ -2687,7 +2716,7 @@ window.__ModuleLoader__.load({
     const TREE_NODE_H = 56
     const TREE_COL = 250
     const TREE_ROW = 76
-    const TREE_KIND_COLOR = { plugin: "var(--mp-primary, #4C7DF0)", dep: "var(--mp-warn, #B08900)", peer: "var(--mp-accent, #8B5CF6)", user: "var(--mp-ok, var(--dsw-alias-fill-success, #3AA675))", subplugin: "var(--mp-accent, #8B5CF6)", route: "var(--mp-ok, var(--dsw-alias-fill-success, #3AA675))", main: "var(--mp-primary, #4C7DF0)", ok: "var(--mp-ok, var(--dsw-alias-fill-success, #3AA675))", warn: "var(--mp-warn, #E0771B)", unknown: "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))" }
+    const TREE_KIND_COLOR = { plugin: "var(--mp-primary, #4C7DF0)", dep: "var(--mp-warn, #B08900)", peer: "var(--mp-accent, #8B5CF6)", user: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", subplugin: "var(--mp-accent, #8B5CF6)", route: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", main: "var(--mp-primary, #4C7DF0)", ok: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", warn: "var(--mp-warn, #E0771B)", unknown: "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))" }
     const TREE_KIND_TEXT = { plugin: "插件", dep: "依赖", peer: "版本要求", user: "被谁用", subplugin: "附属小插件", route: "接口" }
     const TREE_VERDICT_TEXT = { ok: "兼容", warn: "可能不兼容", unknown: "看不出来" }
 
@@ -2937,7 +2966,7 @@ window.__ModuleLoader__.load({
                   const keyOrder = ["版本要求", "要求方", "已装版本", "树来源", "是否安装"]
                   const keyRows = keyOrder.filter((key) => detail[key] !== undefined).map((key) => {
                     const value = String(detail[key])
-                    const color = key === "是否安装" ? (value === "是" ? "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))" : "var(--mp-muted, var(--dsw-alias-label-tertiary))") : key === "版本要求" && value !== "无来源" ? "var(--mp-primary, #4C7DF0)" : undefined
+                    const color = key === "是否安装" ? (value === "是" ? "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" : "var(--mp-muted, var(--dsw-alias-label-tertiary))") : key === "版本要求" && value !== "无来源" ? "var(--mp-primary, #4C7DF0)" : undefined
                     return h("div", { key: "k-" + key, style: { display: "flex", gap: "8px", alignItems: "baseline", lineHeight: "18px" } },
                       h("span", { style: { ...hint, minWidth: "58px", flexShrink: 0 } }, key),
                       h("span", { style: { fontSize: "12px", fontWeight: key === "是否安装" || key === "已装版本" ? 600 : 500, color, wordBreak: "break-all" } }, value))
@@ -3270,7 +3299,7 @@ window.__ModuleLoader__.load({
             style: {
               width: "34px", height: "34px", borderRadius: "8px", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
               fontSize: "15px", fontWeight: 600, color: "var(--mp-on-primary, #fff)",
-              background: item.hasUpdate ? "linear-gradient(135deg,var(--mp-warn, #ffb36b),var(--mp-warn, #ff7a59))" : item.enabled ? "linear-gradient(135deg,var(--mp-primary, var(--dsw-alias-fill-primary, #7FA3F5)),var(--mp-primary, #4C7DF0))" : "linear-gradient(135deg,var(--mp-muted, #b9bec9),var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99)))",
+              background: item.hasUpdate ? "linear-gradient(135deg,var(--mp-warn, #ffb36b),var(--mp-warn, #ff7a59))" : item.enabled ? "linear-gradient(135deg,var(--mp-primary, var(--dsw-alias-brand-primary, #7FA3F5)),var(--mp-primary, #4C7DF0))" : "linear-gradient(135deg,var(--mp-muted, #b9bec9),var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99)))",
             },
           }, pluginInitial(item)),
         h("div", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "2px" } },
@@ -3288,7 +3317,7 @@ window.__ModuleLoader__.load({
               }, (subFold[item.name] ? "▾ " : "▸ ") + "子包 " + childrenOf(item.name).length)
               : null),
           h("div", { style: { display: "flex", gap: "5px", flexWrap: "wrap", alignItems: "center" } },
-            chipTag(item.enabled ? "启用" : "禁用", item.enabled ? "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))" : "var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99))"),
+            chipTag(item.enabled ? "启用" : "禁用", item.enabled ? "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" : "var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99))"),
             item.source === "market" ? chipTag("市场", "var(--mp-primary, #4C7DF0)") : chipTag("本地", "var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99))"),
             item.group ? chipTag(item.group, "") : null,
             item.isDirect === false ? chipTag("子包 · 跟随 " + (item.transitiveOf || "父插件"), "var(--mp-warn, #ffb020)") : null,
@@ -3598,7 +3627,7 @@ window.__ModuleLoader__.load({
             h("span", { style: { ...hint, marginLeft: "auto" } }, item.name)),
           h("div", { style: { border: "1px solid var(--mp-line, var(--dsw-alias-border-l2))", borderRadius: "10px", padding: "14px", display: "flex", flexDirection: "column", gap: "10px" } },
             h("div", { style: row },
-              h("span", { style: { ...hint, color: latest ? "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))" : (item.updateAvailable ? "var(--mp-primary, #4C7DF0)" : "inherit") } }, versionLine(item)),
+              h("span", { style: { ...hint, color: latest ? "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" : (item.updateAvailable ? "var(--mp-primary, #4C7DF0)" : "inherit") } }, versionLine(item)),
               item.owner ? h("span", { style: hint }, "作者 " + item.owner) : null,
               item.publishedAt ? h("span", { style: hint }, "发布 " + item.publishedAt) : null,
               h("span", { style: { ...hint, marginLeft: "auto" } }, item.version ? "市场版 v" + item.version : "")),
@@ -3614,7 +3643,7 @@ window.__ModuleLoader__.load({
               }, installLabel(item)),
               latest ? h("span", { style: hint }, "已是当前最新版；想再装一遍也可以。") : null,
               item.updateAvailable ? h("span", { style: { ...hint, color: "var(--mp-primary, #4C7DF0)" } }, "本机 v" + (item.localVersion || "?") + " → v" + item.version) : null),
-            installMsg ? h("div", { style: { ...hint, color: /没装成/u.test(installMsg) ? "var(--mp-danger, #ff6b6b)" : "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))" } }, installMsg) : null,
+            installMsg ? h("div", { style: { ...hint, color: /没装成/u.test(installMsg) ? "var(--mp-danger, #ff6b6b)" : "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" } }, installMsg) : null,
             h("div", { style: hint }, "装完插件市场认成市场版（依赖写成 名字@版本）；卸载仍去插件市场里做。")),
           h("div", { style: hint }, "点「返回列表」回到刚才那页，搜索与分类都还在。"))
       }
@@ -3661,7 +3690,7 @@ window.__ModuleLoader__.load({
             h("div", { style: row },
               h("span", { style: { fontSize: "13px", fontWeight: 600 } }, item.title || item.name),
               h(Tag, null, item.categoryLabel || item.category || "其它"),
-              item.installed ? h("span", { style: { ...hint, color: "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))" } }, "本机已装" + (item.updateAvailable ? "（市场版 " + item.version + " 更新）" : "")) : null,
+              item.installed ? h("span", { style: { ...hint, color: "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" } }, "本机已装" + (item.updateAvailable ? "（市场版 " + item.version + " 更新）" : "")) : null,
               h("span", { style: { ...hint, marginLeft: "auto" } }, item.version ? "v" + item.version : ""),
               h("span", { style: { ...hint, flexShrink: 0, color: item.updateAvailable ? "var(--mp-primary, #4C7DF0)" : undefined } }, isLatest(item) ? "已是最新版本" : (item.installed ? "可更新" : "")),
               h("span", { style: { ...chipBtn, flexShrink: 0 } }, "查看 ›")),
@@ -3669,7 +3698,7 @@ window.__ModuleLoader__.load({
             h("span", { style: { ...hint, fontSize: "11.5px" } }, item.name)))),
         hasMore ? h("div", { style: row },
           h("button", { type: "button", style: btn, disabled: loading, onClick: loadMore }, loading ? "读取中…" : "加载更多")) : null,
-        installMsg ? h("div", { style: { ...hint, color: /没装成/u.test(installMsg) ? "var(--mp-danger, #ff6b6b)" : "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))" } }, installMsg) : null,
+        installMsg ? h("div", { style: { ...hint, color: /没装成/u.test(installMsg) ? "var(--mp-danger, #ff6b6b)" : "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" } }, installMsg) : null,
         h("div", { style: hint }, "装与更新就在这里做：来源跟插件市场一致（npm 上的 名字@版本），装完市场认成市场版；卸载仍去插件市场里做。"))
     }
 
@@ -3950,7 +3979,7 @@ window.__ModuleLoader__.load({
       const addLabel = preview ? (preview.format === "hybrid" ? "有自定义" : "无修改") : ""
 
       // 步骤外壳：编号圆点 + 标题 + 右侧状态
-      const stepCard = (no, title, statusNode, body) => h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "10px", background: "var(--mp-hover, var(--dsw-alias-bg-l2, transparent))" } },
+      const stepCard = (no, title, statusNode, body) => h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "10px", background: "var(--mp-hover, var(--dsw-alias-bg-layer-2, transparent))" } },
         h("div", { style: { ...row, gap: "8px" } },
           h("div", { style: { width: "20px", height: "20px", borderRadius: "10px", background: "var(--mp-primary, #4C7DF0)", color: "var(--mp-on-primary, #fff)", fontSize: "11px", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, flexShrink: 0 } }, String(no)),
           h("div", { style: { ...strong, fontSize: "13px" } }, title),
@@ -3962,7 +3991,7 @@ window.__ModuleLoader__.load({
         h("span", { style: hint }, item.latest ? "市场最新（装的时候按名字取）" : "@" + item.version),
         item.group ? h(Tag, { color: "var(--mp-primary, #4C7DF0)" }, "组：" + item.group) : null,
         h(Tag, { color: item.configMode === "custom" ? "var(--mp-warn, #ffb020)" : undefined }, item.configMode === "custom" ? "自定义配置" + (item.configKeys ? " · " + item.configKeys + " 项" : "") : "默认配置"),
-        item.dataIncluded ? h(Tag, { color: "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))" }, "带数据" + (item.dataRedacted ? " · 擦除 " + item.dataRedacted + " 处" : "")) : null,
+        item.dataIncluded ? h(Tag, { color: "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" }, "带数据" + (item.dataRedacted ? " · 擦除 " + item.dataRedacted + " 处" : "")) : null,
         item.embedded ? h(Tag, null, "本体在包里") : null)
 
       return h("div", { style: { display: "flex", flexDirection: "column", gap: "12px" } },
@@ -3974,7 +4003,7 @@ window.__ModuleLoader__.load({
         h("div", { style: hint }, "打包好一份轻量包或混合包，在这里选它：插件自己算 sha256、写条目，再用你的 GitHub 账号 fork 目录仓库、开一个 PR。全程本机发请求，不消耗模型 token。凭据只在内存里，上传结束（成功或失败）立刻丢掉，所以每次都要重填。"),
 
         stepCard(1, "GitHub 凭据",
-          configured ? h(Tag, { color: "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))" }, "已就绪") : h(Tag, null, "待填"),
+          configured ? h(Tag, { color: "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" }, "已就绪") : h(Tag, null, "待填"),
           h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
             h("div", { style: hint }, configured ? ("本次已放进内存" + (status && status.login ? "：登录为 " + status.login : "") + "（上传结束就会清掉）") : "classic token 勾 repo 就够；fine-grained 要 contents 与 pull requests 读写。只放内存，不写盘"),
             h("div", { style: row },
@@ -3989,7 +4018,7 @@ window.__ModuleLoader__.load({
               configured ? h("button", { type: "button", style: btn, disabled: busy !== "", onClick: () => { setToken(""); saveToken() } }, "清除") : null))),
 
         stepCard(2, "选包",
-          preview ? h(Tag, { color: "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))" }, "已读取") : h(Tag, null, busy === "read" ? "读取中" : "待选"),
+          preview ? h(Tag, { color: "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" }, "已读取") : h(Tag, null, busy === "read" ? "读取中" : "待选"),
           h("div", { style: { display: "flex", flexDirection: "column", gap: "10px" } },
             h("div", { style: row },
               h("input", {
@@ -4007,7 +4036,7 @@ window.__ModuleLoader__.load({
               h("button", { type: "button", style: btn, disabled: busy !== "", onClick: browseFolder }, "浏览文件夹…"),
               preview ? h("button", { type: "button", style: btn, disabled: busy !== "", onClick: clearFile }, "清除") : null),
             preview
-              ? h("div", { style: { ...box, padding: "10px 12px", background: "var(--mp-card-soft, var(--dsw-alias-bg-l1, transparent))", display: "flex", flexDirection: "column", gap: "6px" } },
+              ? h("div", { style: { ...box, padding: "10px 12px", background: "var(--mp-card-soft, var(--dsw-alias-bg-layer-1, transparent))", display: "flex", flexDirection: "column", gap: "6px" } },
                   h("div", { style: row },
                     h("span", { style: { ...strong, fontSize: "13px" } }, fileName),
                     h(Tag, { color: preview.format === "hybrid" ? "var(--mp-accent, #a855f7)" : "var(--mp-primary, #4C7DF0)" }, fmt),
@@ -4037,8 +4066,8 @@ window.__ModuleLoader__.load({
             },
             h("div", { style: { display: "flex", flexDirection: "column", gap: "4px" } },
               h("div", { style: row },
-                h(Tag, { color: sum.configMode === "custom" ? "var(--mp-warn, #ffb020)" : "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))" }, sum.configMode === "custom" ? "有自定义配置：" + sum.configCount + " 个" : "全部默认配置"),
-                sum.dataCount ? h(Tag, { color: "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))" }, "带数据：" + sum.dataCount + " 个") : h(Tag, null, "不带数据"),
+                h(Tag, { color: sum.configMode === "custom" ? "var(--mp-warn, #ffb020)" : "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" }, sum.configMode === "custom" ? "有自定义配置：" + sum.configCount + " 个" : "全部默认配置"),
+                sum.dataCount ? h(Tag, { color: "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" }, "带数据：" + sum.dataCount + " 个") : h(Tag, null, "不带数据"),
                 sum.redacted ? h(Tag, { color: "var(--mp-warn, #ffb020)" }, "擦除凭据：" + sum.redacted + " 处") : null,
                 (sum.groups && sum.groups.length) ? h(Tag, { color: "var(--mp-primary, #4C7DF0)" }, "分组：" + sum.groups.join("、")) : null),
               h("div", { style: { ...hint, marginTop: "4px" } }, "每个插件默认都是「默认配置」；打包时单独选成「自定义配置」或带上了数据/凭据的，会在下面单独标出来。这里只数清单里的顶层插件，插件自己带的组件不算。"),
@@ -4139,7 +4168,7 @@ window.__ModuleLoader__.load({
             h("span", { style: hint }, configured ? (preview ? ("将提交：" + (fields.name || fileName) + " · " + category + " · " + (host === "release" ? "Release" : "目录仓库") + (changed.length ? " · 改 " + changed.length + " 项词条" : " · 词条不改")) : "先选一个包") : "先保存凭据")),
           h("div", { style: hint }, "提交后进入任务队列：进度显示在左下角悬浮窗，完成给「打开 PR」，卡住给「我已知晓」。")),
 
-        msg ? h("div", { style: { ...box, padding: "10px 12px", borderColor: "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))", color: "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))", fontSize: "12.5px", lineHeight: "19px" } }, msg) : null,
+        msg ? h("div", { style: { ...box, padding: "10px 12px", borderColor: "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))", color: "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))", fontSize: "12.5px", lineHeight: "19px" } }, msg) : null,
         error ? h("div", { style: { ...box, padding: "10px 12px", borderColor: "var(--mp-danger, #ff6b6b)", color: "var(--mp-danger, #ff6b6b)", fontSize: "12.5px", lineHeight: "19px" } }, error) : null)
     }
 
@@ -4330,11 +4359,11 @@ window.__ModuleLoader__.load({
 
       // 分类英文名（目录里只存中文 label，英文界面在这里映射）
       const catLabel = (name) => name
-      const CATEGORY_TINT = { 工作办公: "var(--mp-primary, #4C7DF0)", 性能优化: "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))", 界面美化: "var(--mp-accent, #a855f7)", 实用功能: "var(--mp-accent, #0ea5e9)", 开发调试: "var(--mp-warn, #f59e0b)", 娱乐休闲: "var(--mp-accent, #ec4899)", 学习资料: "var(--mp-accent, #14b8a6)", 水槽: "var(--mp-accent, #7c3aed)", 其它: "var(--mp-muted, var(--dsw-alias-label-tertiary, #64748b))" }
+      const CATEGORY_TINT = { 工作办公: "var(--mp-primary, #4C7DF0)", 性能优化: "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))", 界面美化: "var(--mp-accent, #a855f7)", 实用功能: "var(--mp-accent, #0ea5e9)", 开发调试: "var(--mp-warn, #f59e0b)", 娱乐休闲: "var(--mp-accent, #ec4899)", 学习资料: "var(--mp-accent, #14b8a6)", 水槽: "var(--mp-accent, #7c3aed)", 其它: "var(--mp-muted, var(--dsw-alias-label-tertiary, #64748b))" }
       const initialsOf = (name) => String(name || "?").replace(/\s+/gu, "").slice(0, 2) || "?"
       // 体量词条：不靠作者写，按插件总数自动算（0-3 轻量 / 4-8 中型 / 9-12 大型 / 13+ 大宗）
       const TIER_LABELS = { small: "轻量", medium: "中型", large: "大型", huge: "大宗" }
-      const TIER_COLORS = { small: "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))", medium: "var(--mp-accent, #0ea5e9)", large: "var(--mp-warn, #f59e0b)", huge: "var(--mp-accent, #ec4899)" }
+      const TIER_COLORS = { small: "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))", medium: "var(--mp-accent, #0ea5e9)", large: "var(--mp-warn, #f59e0b)", huge: "var(--mp-accent, #ec4899)" }
       const tierInfo = (pack) => {
         const count = Array.isArray(pack.plugins) ? pack.plugins.length : 0
         const id = pack.tier || (count >= 13 ? "huge" : count >= 9 ? "large" : count >= 4 ? "medium" : "small")
@@ -4457,10 +4486,10 @@ window.__ModuleLoader__.load({
               h(Tag, { title: "只数包里清单列的顶层插件；壁纸引擎那类组件不算" }, "已装 " + packInstalledCount + " / " + packPlugins.length),
               packMissing.length
                 ? h(Tag, { title: "这些插件在你本机还没装" }, "缺 " + packMissing.length + " 个")
-                : h("span", { style: { ...hint, color: "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))" } }, "都装了")),
+                : h("span", { style: { ...hint, color: "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" } }, "都装了")),
             packMissing.length
               ? h("div", { style: { fontSize: "12.5px", lineHeight: "19px" } }, "本机还没装：" + packMissing.map((item) => item.name + (item.latest !== false ? "（装的时候取市场最新）" : (item.version ? "@" + item.version : ""))).join("、"))
-              : h("div", { style: { ...hint, color: "var(--mp-ok, var(--dsw-alias-fill-success, #2bb673))" } }, "包里的插件本机都有，无需安装"),
+              : h("div", { style: { ...hint, color: "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" } }, "包里的插件本机都有，无需安装"),
             detail.hasSpecialConfig
               ? h("div", { style: { fontSize: "12.5px", lineHeight: "19px" } }, "包里带了特殊配置：" + (detail.configPlugins || []).map((item) => item.name + "（" + item.keys + " 个键）").join("、") + "；安装时可以选择「包内配置」或「保持本机」。")
               : h("div", { style: hint }, "包里没有单独的配置改动：插件都用各自的默认配置。"),
@@ -4722,7 +4751,7 @@ window.__ModuleLoader__.load({
           fontSize: embedded ? "12px" : btn.fontSize,
           padding: embedded ? "3px 9px" : btn.padding,
           borderColor: tab === key ? "transparent" : "var(--mp-line, var(--dsw-alias-border-l2))",
-          background: tab === key ? "var(--mp-primary, var(--dsw-alias-fill-primary, #3b6cf6))" : "var(--mp-card, transparent)",
+          background: tab === key ? "var(--mp-primary, var(--dsw-alias-brand-primary, #3b6cf6))" : "var(--mp-card, transparent)",
           color: tab === key ? "var(--mp-on-primary, #fff)" : "var(--mp-text, var(--dsw-alias-label-primary))",
           borderRadius: "999px",
           boxShadow: tab === key ? "var(--mp-shadow, none)" : "none",
@@ -4731,7 +4760,7 @@ window.__ModuleLoader__.load({
 
       // 上了主题就把整块内容装进一张主题卡片里：五个页签（打包 / 安装 / 社区 / 插件管理 / 设置）看到的是同一套面板底，而不是只有设置页有卡片
       const panelSurface = themed
-        ? { background: "var(--mp-card, transparent)", borderRadius: "var(--mp-radius, 10px)", border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", boxShadow: "var(--mp-shadow, none)", padding: "14px" }
+        ? { background: "var(--mp-card, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1, transparent)))", borderRadius: "var(--mp-radius, 10px)", border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", boxShadow: "var(--mp-shadow, none)", padding: "14px" }
         : null
       const panels = [
         tab === "pack" ? h(PackPanel, { key: "pack-" + gen, status, jobs, result: packResult, setResult: savePackResult, focus }) : null,
@@ -4873,7 +4902,7 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         const doc = typeof document === "undefined" ? null : document
         if (!doc) return undefined
-        applyThemeVars(classicUi ? null : themeVars)
+        applyThemeVars(classicUi ? null : (Object.keys(themeVars || {}).length ? themeVars : hostVarsFor(themeNow)))
         return undefined
       }, [themeVars, classicUi])
       useEffect(() => () => { alive.current = false }, [])
@@ -5019,6 +5048,7 @@ window.__ModuleLoader__.load({
     exports.Home = Home
     exports.SettingsPanel = SettingsPanel
     exports.Icon = Icon
+    exports.HOST_VARS = HOST_VARS // 预览器复用同一张「原生模式」映射表，避免两处各写一份
 
     return module.exports
   },
