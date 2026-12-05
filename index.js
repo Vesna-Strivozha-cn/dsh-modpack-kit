@@ -1504,7 +1504,17 @@ const COVER_MAX_BYTES = 300 * 1024
           job.pct = 10
           job.note = '正在同步插件市场目录'
           if (job.cancelled) throw new JobCancelled('已取消')
-          const synced = await syncCatalog(config, { force: true })
+          // 网络这一段没有真实进度：10 → 55 慢慢爬，至少让人看出它在动，而不是卡在 10%
+          const creep = setInterval(() => {
+            if (job.status !== 'running') return
+            job.pct = Math.min(55, Number(job.pct || 0) + 3)
+          }, 900)
+          let synced
+          try {
+            synced = await syncCatalog(config, { force: true })
+          } finally {
+            clearInterval(creep)
+          }
           if (job.cancelled) throw new JobCancelled('已取消')
           job.pct = 60
           job.note = synced && synced.ok === false ? '市场目录同步失败，用本机缓存比对' : '正在比对版本'
