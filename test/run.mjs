@@ -2759,7 +2759,7 @@ test('点一下配色就换：不等刷新，选中状态的按钮当场跟着�
   assert(cli.includes('const localTheme = (cfg) =>'), '客户端要能自己算一份主题，老宿主也能当场换')
   assert(cli.includes('else if (data.config) setLiveTheme({ theme: localTheme(data.config)'), '回包里没带 theme 也要当场换')
   assert(cli.includes('(liveTheme.value && liveTheme.value.theme) || localTheme(cfg)'), '设置页的当前主题要优先用 live，没有就按本地配置算')
-  assert(cli.includes('String(cfg.themeId || "mist") === preset.id'), '选中的预设要由配置决定，不能由旧的 status 决定')
+  assert(/const on = String\(cfg\.themeId \|\| theme\.id \|\| "forest"\) === preset\.id/.test(cli), '选中的预设要由配置决定（配置缺失时退当前主题，不能写死某个预设）')
 })
 
 test('第二个颜色（附属色）在界面上真的看得见：胶囊、进度条、页签下沿、开关、章节条', () => {
