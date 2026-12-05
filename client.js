@@ -3665,7 +3665,10 @@ window.__ModuleLoader__.load({
               }, (subFold[item.name] ? "▾ " : "▸ ") + "子包 " + childrenOf(item.name).length)
               : null),
           h("div", { style: { display: "flex", gap: "5px", flexWrap: "wrap", alignItems: "center" } },
-            chipTag(item.enabled ? "启用" : "禁用", item.enabled ? "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" : "var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99))"),
+            h("span", {
+              // 停用要说清是哪一层关的：市场名单 / 配置层 cordis.patch.yml，排查时省得猜
+              title: item.enabled ? "" : item.configDisabled ? "停用原因：配置层 cordis.patch.yml 的 disabled: true" : "停用原因：插件市场的停用名单",
+            }, chipTag(item.enabled ? "启用" : "禁用", item.enabled ? "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" : "var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99))")),
             item.source === "market" ? chipTag("市场", "var(--mp-primary, #4C7DF0)") : chipTag("本地", "var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99))"),
             item.isDirect === false ? chipTag("子包 · 跟随 " + (item.transitiveOf || "父插件"), "var(--mp-warn, #ffb020)") : null,
             item.isOrphan ? chipTag("残留包", "var(--mp-warn, #ffb020)") : null,

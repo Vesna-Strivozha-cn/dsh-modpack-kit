@@ -3358,6 +3358,28 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
   assert(source.includes('display: linesOnTop ? "none" : "inline"'), '默认连线在下')
 })
 
+// —— 插件管理：启用状态要跟插件市场一致（配置层两层 + 行的 name 字段）——
+{
+  const { listManaged } = await import('../lib/plugin-manager.mjs')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dshmp-sync-'))
+  const profileDir = path.join(root, 'profiles', 'p1')
+  fs.mkdirSync(path.join(profileDir, 'node_modules', 'dsh-x'), { recursive: true })
+  fs.writeFileSync(path.join(profileDir, 'package.json'), JSON.stringify({ name: 'p1', dsh: { profile: true }, dependencies: { 'dsh-x': '1.0.0' } }))
+  fs.writeFileSync(path.join(profileDir, 'node_modules', 'dsh-x', 'package.json'), JSON.stringify({ name: 'dsh-x', version: '1.0.0', main: 'index.js' }))
+  fs.writeFileSync(path.join(profileDir, 'cordis.patch.yml'), '[]\n')
+  // home 层：id 只写模块短名，包名在 name 字段（市场就是这么写的）
+  fs.writeFileSync(path.join(root, 'cordis.patch.yml'), "- id: short-x\n  name: 'dsh-x'\n  disabled: true\n")
+  const listed = await listManaged(profileDir, {})
+  const item = listed.items.find((it) => it.name === 'dsh-x')
+  assert(item && item.enabled === false, 'home 层 patch 里按 name 写的停用也要算（id 是短名）')
+  // profile 层要能覆盖 home 层
+  fs.writeFileSync(path.join(profileDir, 'cordis.patch.yml'), "- id: dsh-x\n  disabled: false\n")
+  const again = await listManaged(profileDir, {})
+  const back = again.items.find((it) => it.name === 'dsh-x')
+  assert(back && back.enabled === true, 'profile 层的 disabled: false 要能覆盖 home 层')
+  fs.rmSync(root, { recursive: true, force: true })
+}
+
 for (const [state, name, detail] of results) {
   if (state === 'ok') console.log('ok   ' + name)
   else console.log('FAIL ' + name + '\n' + detail)
