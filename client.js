@@ -146,12 +146,15 @@ window.__ModuleLoader__.load({
       boxShadow: "var(--mp-shadow, none)",
     }
     const hint = { color: "var(--mp-muted, var(--dsw-alias-label-tertiary))", fontSize: "11.5px", lineHeight: "17px" }
-    const label = { fontSize: "13px", lineHeight: "19px" }
-    const strong = { fontSize: "13px", fontWeight: 600, lineHeight: "20px" }
+    const cardSurface = "var(--mp-card, var(--dsw-alias-bg-l1, transparent))"
+    // 卡片底色由 --mp-card 决定（主题下调成白/浅色），文字必须跟着走 --mp-text；
+    // 不指定的话会继承宿主 label-primary——暗色宿主里就是白字，落在白卡上等于看不见。
+    const label = { fontSize: "13px", lineHeight: "19px", color: "var(--mp-text, var(--dsw-alias-label-primary))" }
+    const strong = { ...label, fontSize: "13px", fontWeight: 600, lineHeight: "20px" }
     const btn = { height: "28px", padding: "0 12px", fontSize: "12.5px", borderRadius: "6px", cursor: "pointer", border: "1px solid var(--mp-line, var(--dsw-alias-border-l2))", background: "transparent", color: "var(--mp-text, var(--dsw-alias-label-primary))" }
     const btnPrimary = { ...btn, background: "var(--mp-primary, var(--dsw-alias-fill-primary, #3b6cf6))", borderColor: "transparent", color: "var(--mp-on-primary, #fff)", fontWeight: 500 }
     const input = { height: "26px", padding: "0 8px", fontSize: "12.5px", borderRadius: "6px", border: "1px solid var(--mp-line, var(--dsw-alias-border-l2))", background: "var(--mp-card-soft, transparent)", color: "var(--mp-text, var(--dsw-alias-label-primary))", boxSizing: "border-box" }
-    const mono = { fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", fontSize: "11.5px", lineHeight: "17px" }
+    const mono = { fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", fontSize: "11.5px", lineHeight: "17px", color: "var(--mp-text, var(--dsw-alias-label-primary))" }
     const row = { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }
     const chip = { fontSize: "11px", padding: "1px 6px", borderRadius: "999px", border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", color: "var(--mp-muted, var(--dsw-alias-label-secondary))", background: "var(--mp-card-soft, transparent)" }
     const chipBtn = { ...chip, cursor: "pointer", background: "transparent", fontFamily: "inherit" }
@@ -514,7 +517,7 @@ window.__ModuleLoader__.load({
 
     function Switch(props) {
       return h("label", { title: props.title || undefined, style: { display: "inline-flex", gap: "6px", alignItems: "center", fontSize: "12.5px", cursor: props.disabled ? "not-allowed" : "pointer", opacity: props.disabled ? 0.45 : 1 } },
-        h("input", { type: "checkbox", checked: !!props.checked, disabled: !!props.disabled, style: { accentColor: "var(--mp-accent, #16C2C8)", width: "14px", height: "14px" }, onChange: (e) => props.onChange(e.target.checked) }),
+        h("input", { type: "checkbox", checked: !!props.checked, disabled: !!props.disabled, style: { accentColor: "var(--mp-accent, var(--dsw-alias-fill-primary, #16C2C8))", width: "14px", height: "14px" }, onChange: (e) => props.onChange(e.target.checked) }),
         props.label)
     }
 
@@ -2308,7 +2311,7 @@ window.__ModuleLoader__.load({
       
       // 设置页的排布：顶部一句说明 + 一排能跳的章节，下面每块都是同一张卡片（左侧一条附属色）。
       // 卡片顺序按「常改的在上」：配色 → 测试模式 → 附属小插件 → 显示位置 → 扫描 → 网络 → 信任 → 目录 → 社区 → 记录 → 位置。
-      const classicUiNow = (props.status && props.status.uiStyle) === "classic"
+      const classicUiNow = (((liveTheme.value && liveTheme.value.uiStyle) || (props.status && props.status.uiStyle)) === "classic")
       // classic：卡片回到改版前的朴素样式（没有左侧色条、间距更松），也不显示配色块与章节跳转
       const settingsCard = classicUiNow
         ? { ...box, display: "flex", flexDirection: "column", gap: "8px" }
@@ -2323,7 +2326,7 @@ window.__ModuleLoader__.load({
       }
 
       // 配色：预设卡片 + 自定义两个颜色。整套配色只在客户端用 --mp-* 变量取，宿主其它面板不受影响。
-      const theme = localTheme(cfg)
+      const theme = (liveTheme.value && liveTheme.value.theme) || localTheme(cfg)
       const LOCAL_PRESETS = [
         { id: "mist", label: "雾蓝（PCL 色系）", recommended: true, primary: "#1B7BE8", accent: "#16C2C8", note: "标题栏蓝 + 青，白卡片、浅蓝渐变底", swatch: ["#1B7BE8", "#16C2C8", "#EEF5FF"] }, // lint-allow-color：预设色板
         { id: "forest", label: "墨绿 + 琥珀", primary: "#2E7D6B", accent: "#E0A33E", note: "安静一点，适合长时间看列表", swatch: ["#2E7D6B", "#E0A33E", "#F2F7F5"] }, // lint-allow-color：预设色板
@@ -2355,11 +2358,11 @@ window.__ModuleLoader__.load({
                 display: "flex", flexDirection: "column", gap: "6px",
                 // 用预设自己的颜色画边框与底：不管当前是哪套配色，卡片上看到的就是点下去的样子
                 border: on ? "1.5px solid " + (preset.primary || "var(--mp-muted, var(--dsw-alias-label-tertiary))") : "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))",
-                background: on ? ((preset.swatch && preset.swatch[2]) || "transparent") : "transparent",
-                color: "inherit",
+                background: cardSurface,
+                color: "var(--mp-text, var(--dsw-alias-label-primary))",
               },
             },
-              h("span", { style: { ...strong, fontSize: "12.5px" } }, preset.label + (preset.recommended ? " · 推荐" : "")),
+              h("span", { style: { ...strong, fontSize: "12.5px", color: "var(--mp-text, var(--dsw-alias-label-primary))" } }, preset.label + (preset.recommended ? " · 推荐" : "")),
               h("span", { style: { display: "flex", gap: "4px" } },
                 (preset.swatch || []).map((color, index) => h("span", {
                   key: "sw-" + preset.id + "-" + index,
@@ -2402,8 +2405,9 @@ window.__ModuleLoader__.load({
               style: {
                 flex: "1 1 210px", minWidth: "190px", padding: "9px 10px", borderRadius: "8px",
                 cursor: busy ? "default" : "pointer",
-                border: "1px solid " + (on ? choice.primary : "var(--mp-line, var(--dsw-alias-border-l2))"),
-                background: on ? choice.page : "transparent",
+                border: on ? "1.5px solid " + choice.primary : "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))",
+                background: cardSurface,
+                color: "var(--mp-text, var(--dsw-alias-label-primary))",
               },
               onClick: pick,
               onKeyDown: (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pick() } },
@@ -4853,7 +4857,13 @@ window.__ModuleLoader__.load({
         liveTheme.listeners.add(fn)
         return () => { liveTheme.listeners.delete(fn) }
       }, [])
-      const themeNow = (live && live.theme) || (status && status.theme) || null
+      // 主题从三处取，优先级从高到低：
+      //   1) live（刚在设置里点完，服务端 /settings 回包里算好的）；
+      //   2) status.theme（宿主新版本自己算的）；
+      //   3) 老宿主没有 status.theme 时，客户端自己按 config 算一份（localTheme）——
+      //      少了这一条，界面就只会在「点过一次设置」之后才变色，看起来像功能没做。
+      const configTheme = (status && status.config) ? localTheme(status.config) : null
+      const themeNow = (live && live.theme) || (status && status.theme) || configTheme
       const themeId = (themeNow && themeNow.id) || ''
       const themeVars = (themeNow && themeNow.vars) || null
       // 界面风格 classic（改版前）时整块配色不生效：不注入任何 --mp-*，颜色回到宿主自己的。

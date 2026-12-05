@@ -2259,7 +2259,7 @@ test('设置页：章节能跳、配色能选、自定义两个颜色留了接�
   assert(source.includes('{ id: "classic", title: "经典（改版前）"'), '设置里要有切回改版前的入口')
   assert(source.includes('patch({ uiStyle: choice.id })'), '风格切换按钮要真的落库')
   // 每个切换卡用自己那套写死的 hex 画预览，不受当前配色影响
-  assert(/border: "1px solid " \+ \(on \? choice\.primary/u.test(source), '界面风格卡要按各自配色画边框')
+  assert(/border: on \? "1\.5px solid " \+ choice\.primary : /u.test(source), '界面风格卡要按各自配色画边框')
   assert(/border: on \? "1\.5px solid " \+ \(preset\.primary/u.test(source), '配色预设卡也要用各自预设色画边框')
   assert(source.includes('classicUiNow') && source.includes('classicUiNow ? null : themeBox'), '经典模式不该渲染配色块')
   assert(source.includes('classicUi'), 'Page 里要按 classic 跳过注入')
@@ -2739,7 +2739,7 @@ test('点一下配色就换：不等刷新，选中状态的按钮当场跟着�
   const cli = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
   assert(cli.includes('const localTheme = (cfg) =>'), '客户端要能自己算一份主题，老宿主也能当场换')
   assert(cli.includes('else if (data.config) setLiveTheme({ theme: localTheme(data.config)'), '回包里没带 theme 也要当场换')
-  assert(cli.includes('const theme = localTheme(cfg)'), '设置页的当前主题要按本地配置算')
+  assert(cli.includes('(liveTheme.value && liveTheme.value.theme) || localTheme(cfg)'), '设置页的当前主题要优先用 live，没有就按本地配置算')
   assert(cli.includes('String(cfg.themeId || "mist") === preset.id'), '选中的预设要由配置决定，不能由旧的 status 决定')
 })
 
@@ -2749,7 +2749,7 @@ test('第二个颜色（附属色）在界面上真的看得见：胶囊、进�
   assert(cli.includes('const chipOn = { ...chipBtn, color: "var(--mp-accent-strong'), '选中的胶囊要用附属色')
   assert(cli.includes('var(--mp-accent, #16C2C8) 100%)'), '进度条要是主色到附属色的渐变')
   assert(!cli.includes('inset 0 -2.5px 0 0'), '选中的页签要纯色，不要底部那条色线')
-  assert(cli.includes('accentColor: "var(--mp-accent, #16C2C8)"'), '开关 / 复选框要跟着附属色走')
+  assert(cli.includes('accentColor: "var(--mp-accent, var(--dsw-alias-fill-primary, #16C2C8))"'), '开关 / 复选框要跟着附属色走，经典模式退回宿主主色')
   assert(cli.includes('borderColor: "var(--mp-accent-soft, #D7F6F8)"'), '设置页的章节条要用附属色')
 })
 
@@ -3109,6 +3109,39 @@ await testAsync('测试模式：所有写本机 / 联网的入口都只演流程
     assert(old === fresh, 'docs/ANNOTATIONS.md 过期了，跑一次 dev/tools/annotations.mjs')
   }
   results.push(['ok', '代码标注：' + collected.counts.annotated + ' 个文件都标了，总表与源码一致', ''])
+}
+
+// —— 宿主没给主题时，客户端要自己按 config 把颜色铺上（否则要等点一次设置才生效）——
+{
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const cli = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
+  assert(cli.includes('const configTheme = (status && status.config) ? localTheme(status.config) : null'), '老宿主没有 status.theme 时要退回按 config 算一份')
+  assert(cli.includes('(live && live.theme) || (status && status.theme) || configTheme'), '主题取值优先级：live > status.theme > 自己算')
+  results.push(['ok', '主题：宿主没给变量也能铺上（不用先点一次设置）', ''])
+}
+
+// —— 暗色宿主下的白卡片：文字必须是暗的，不能继承宿主的白字 ——
+{
+  const { renderPage } = await import('../dev/tools/ui-preview.mjs')
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const cfg = { uiStyle: 'new', themeId: 'dusk', themePrimary: '', themeAccent: '', testMode: false }
+  const status = { config: cfg, theme: null, themePresets: [], uiStyle: 'new', subplugins: [], placements: { sidebar: true, settings: true, plugins: true }, paths: { profile: 'p', packs: 'p', state: 'p' }, groups: { groups: [], ungrouped: 0 }, installed: [] }
+  const html = renderPage({ panel: 'SettingsPanel', props: { status, onOpenTree: () => {} }, themeId: 'dusk', hostDark: true })
+  assert(html.includes('color:var(--mp-text'), '卡片里的正文与标题要显式用 --mp-text（暗色宿主下才不是白字压白底）')
+  assert(!html.includes('color:inherit'), '预设卡 / 风格卡不该再用 color:inherit')
+  const titleIndex = html.indexOf('暮紫 + 樱粉')
+  assert(titleIndex > 0, '渲染里要有预设名')
+  results.push(['ok', '暗色宿主：白卡片上的标题用 --mp-text，不再是继承来的白字', ''])
+}
+
+// —— 切换风格 / 配色后，设置页自己要按新值重画（不能还读挂载时的 status）——
+{
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const cli = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
+  assert(/const classicUiNow = \(\(\(liveTheme\.value && liveTheme\.value\.uiStyle\)/u.test(cli), '设置页的经典判定要读 live，切换后卡片样式才能当场变')
+  assert(cli.includes('(liveTheme.value && liveTheme.value.theme) || localTheme(cfg)'), '配色块的高亮要跟着 live 主题走')
+  assert(!/const classicUiNow = \(props\.status && props\.status\.uiStyle\)/u.test(cli), '不要再只读 status.uiStyle')
+  results.push(['ok', '切换风格/配色后设置页按新值重画（不再读挂载时的 status）', ''])
 }
 
 for (const [state, name, detail] of results) {

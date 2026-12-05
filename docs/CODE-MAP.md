@@ -130,7 +130,7 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 
 Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度
 
-### `client.js`（5016 行）
+### `client.js`（5026 行）
 
 客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 四块界面 + 悬浮进度窗
 
