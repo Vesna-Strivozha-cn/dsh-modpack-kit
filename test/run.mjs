@@ -3000,7 +3000,7 @@ test("上传改词条：作者改名要在预览与最终清单里都生效", ()
 })
 
 await testAsync("插件管理：按路径装的插件不参与「可更新」，开关状态市场在就写市场那份", async () => {
-  const { listManaged, setPluginEnabled, dropPatchEntries, isValidPluginName, isValidVersion } = await import('../lib/plugin-manager.mjs')
+  const { listManaged, setPluginEnabled, dropPatchEntries, isValidPluginName, isValidVersion, moduleIdOf } = await import('../lib/plugin-manager.mjs')
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-pm-'))
   try {
     // 一个临时 profile：一个从市场按版本装的、一个按本地路径装的、一个子包
@@ -3379,6 +3379,44 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
   assert(back && back.enabled === true, 'profile 层的 disabled: false 要能覆盖 home 层')
   fs.rmSync(root, { recursive: true, force: true })
 }
+
+  // 禁用写的是「模块 id」而不是包名：dsh-plugin-groups 的行是 - id: groups，写包名等于没写
+  {
+    const { moduleIdOf, setPluginEnabled: toggleEnabled, listManaged: listForModId } = await import('../lib/plugin-manager.mjs')
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mp-modid-'))
+    const profile = path.join(tmp, 'profiles', 'p1')
+    const pluginDir = path.join(profile, 'node_modules', 'dsh-plugin-groups')
+    fs.mkdirSync(pluginDir, { recursive: true })
+    fs.writeFileSync(path.join(pluginDir, 'package.json'), JSON.stringify({
+      name: 'dsh-plugin-groups',
+      version: '0.1.0',
+      dsh: { bundle: { patch: './cordis.patch.yml' } },
+    }))
+    fs.writeFileSync(path.join(pluginDir, 'cordis.patch.yml'), "- id: groups\n  name: 'dsh-plugin-groups'\n")
+    fs.writeFileSync(path.join(profile, 'package.json'), JSON.stringify({ name: 'p1', private: true, dependencies: { 'dsh-plugin-groups': '0.1.0' } }))
+    const parsed = moduleIdOf(profile, 'dsh-plugin-groups')
+    assert(parsed === 'groups', '要从插件自带的 bundle patch 里读出模块 id（实际 ' + parsed + '）')
+    const enabledFix = toggleEnabled(profile, 'dsh-plugin-groups', false)
+    const patchText = fs.readFileSync(path.join(profile, 'cordis.patch.yml'), 'utf8')
+    assert(patchText.includes('id: groups'), '配置层写的 id 必须是模块 id（groups），不能是包名')
+    assert(patchText.includes('disabled: true'), '要写 disabled: true')
+    assert(enabledFix && enabledFix.ok === true, '返回要带 ok')
+    const view = listForModId(profile, {})
+    const row = view.items.find((item) => item.name === 'dsh-plugin-groups')
+    assert(row && row.enabled === false, '回读列表要认得出它是停用')
+    results.push(['ok', '禁用：写的是模块 id 并回读生效', ''])
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+
+  // 分组头要有一键启用 / 一键禁用
+  {
+    const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    assert(cli.includes('const bulkGroup = async (group, enabled) =>'), '要有一组批量开关的函数')
+    assert(cli.includes('actionBtn("全部启用"'), '分组头要有「全部启用」')
+    assert(cli.includes('actionBtn("全部禁用"'), '分组头要有「全部禁用」')
+    assert(cli.includes('item.isDirect !== false'), '批量只动直接依赖，子包跟着父插件走')
+    results.push(['ok', '分组头：一键启用 / 一键禁用只作用于直接依赖', ''])
+  }
 
 for (const [state, name, detail] of results) {
   if (state === 'ok') console.log('ok   ' + name)

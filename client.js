@@ -3380,6 +3380,7 @@ window.__ModuleLoader__.load({
       const [tab, setTab] = useState((props && props.initialTab) || cached.tab || "all")
       // 子包折叠：{ 父插件名: true } 表示这组子包收起不画
       const [subFold, setSubFold] = useState(() => ({ ...(cached.subFold || {}) }) )
+      const [bulk, setBulk] = useState(null)
       useEffect(() => { cached.subFold = { ...subFold } }, [subFold])
       const [query, setQuery] = useState(cached.query || "")
       // props.snapshot 可以直接塞一份列表进来（测试 / 预渲染用）；平时走 /plugins
@@ -3496,7 +3497,7 @@ window.__ModuleLoader__.load({
           // 优先交给插件市场：/dsh-market/toggle 是热挂载/热卸载，当场生效、state.json 也由它自己保证一致。
           // 市场没装、被停用或拒绝时，退回我们自己的写入（配置层 + 停用名单），那条路需要重启。
           let live = false
-          let aliveNote = ""
+          let marketNote = ""
           const testModeOn = props.status && props.status.testMode === true
           try {
             if (testModeOn) throw new Error("测试模式：只走流程")
@@ -3508,13 +3509,15 @@ window.__ModuleLoader__.load({
             const body = await res.json().catch(() => null)
             if (!res.ok) throw new Error((body && (body.error || body.reason)) || "HTTP " + res.status)
             live = true
-            aliveNote = body && body.restartRequired === true ? "（市场说这条要重启才彻底生效）" : ""
+            marketNote = body && body.restart === true ? " · 市场说这条要重启才彻底生效" : ""
           } catch (marketError) {
-            const res = await api("/plugins/toggle", { name: item.name, enabled: want })
-            const notes = Array.isArray(res.notes) && res.notes.length ? "（" + res.notes.join("；") + "）" : ""
-            aliveNote = notes + " · 重启 DSH 后生效"
+            marketNote = " · 市场没收下这次改动（" + String((marketError && marketError.message) || marketError) + "）"
           }
-          setMsg(item.name + " 已" + (want ? "启用" : "停用") + (live ? " · 当场生效" : "") + aliveNote)
+          // 不管市场有没有热切换成功，都再写一遍我们这边的名单与配置层：
+          // 市场的热切换只保证「当场生效」，重启后要不要它，得靠落盘的那份名单。
+          const saved = await api("/plugins/toggle", { name: item.name, enabled: want })
+          const notes = Array.isArray(saved.notes) && saved.notes.length ? "（" + saved.notes.join("；") + "）" : ""
+          setMsg(item.name + " 已" + (want ? "启用" : "停用") + (live ? " · 当场生效" : "") + marketNote + notes + (live ? "" : " · 重启 DSH 后生效"))
           await load(true)
         } catch (e) {
           setError(String((e && e.message) || e))
@@ -3558,6 +3561,30 @@ window.__ModuleLoader__.load({
         } finally {
           setBusy("")
         }
+      }
+
+      // 分组级批量：同一组里的直接依赖一起开关，逐个走上面那条通道
+      const bulkGroup = async (group, enabled) => {
+        const key = group || ""
+        const targets = data.items.filter((item) => (item.group || "") === key && item.isDirect !== false && item.enabled !== enabled)
+        if (!targets.length) {
+          setMsg("「" + (group || "未分组") + "」里没有需要" + (enabled ? "启用" : "停用") + "的插件")
+          return
+        }
+        setBulk({ group, enabled, total: targets.length, done: 0 })
+        const failed = []
+        for (const item of targets) {
+          try {
+            const saved = await api("/plugins/toggle", { name: item.name, enabled })
+            if (saved && saved.ok === false) failed.push(item.name)
+          } catch (e) {
+            failed.push(item.name + "（" + String((e && e.message) || e) + "）")
+          }
+          setBulk((prev) => (prev ? { ...prev, done: prev.done + 1 } : prev))
+        }
+        setBulk(null)
+        setMsg("「" + (group || "未分组") + "」已" + (enabled ? "启用" : "停用") + " " + (targets.length - failed.length) + " 个" + (failed.length ? "，失败 " + failed.length + " 个：" + failed.slice(0, 3).join("、") : "") + " · 重启 DSH 后全部生效")
+        await load(true)
       }
 
       const startReinstall = async () => {
@@ -3793,11 +3820,25 @@ window.__ModuleLoader__.load({
             : h("div", { style: { display: "flex", flexDirection: "column", gap: "2px", maxHeight: compact ? "340px" : "none", overflow: compact ? "auto" : "visible" } },
               sections.map((section) => h("div", { key: "sec-" + section.key, style: { display: "flex", flexDirection: "column", gap: "2px", marginTop: section.label ? "6px" : 0 } },
                 section.label
-                  ? h("button", {
-                    type: "button",
-                    style: { display: "flex", gap: "6px", alignItems: "center", background: "transparent", border: "none", padding: "2px 0", cursor: "pointer", color: "var(--mp-text, var(--dsw-alias-label-primary))", fontSize: "12px", fontWeight: 600, fontFamily: "inherit" },
-                    onClick: () => setCollapsed({ ...collapsed, [section.key]: !collapsed[section.key] }),
-                  }, (collapsed[section.key] ? "▸ " : "▾ ") + section.label + "（" + section.rows.length + "）")
+                  ? h("div", { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" } },
+                    h("button", {
+                      type: "button",
+                      style: { display: "flex", gap: "6px", alignItems: "center", background: "transparent", border: "none", padding: "2px 0", cursor: "pointer", color: "var(--mp-text, var(--dsw-alias-label-primary))", fontSize: "12px", fontWeight: 600, fontFamily: "inherit" },
+                      onClick: () => setCollapsed({ ...collapsed, [section.key]: !collapsed[section.key] }),
+                    }, (collapsed[section.key] ? "▸ " : "▾ ") + section.label + "（" + section.rows.length + "）"),
+                    h("span", { style: { flex: 1 } }),
+                    actionBtn("全部启用", () => bulkGroup(section.key === "__ungrouped" ? "" : section.key, true), {
+                      title: "把这一组里已装的插件逐个启用；子包跟着父插件走，不单独开关",
+                      disabled: Boolean(bulk),
+                    }),
+                    actionBtn("全部禁用", () => bulkGroup(section.key === "__ungrouped" ? "" : section.key, false), {
+                      title: "把这一组里已装的插件逐个禁用；子包跟着父插件走，不单独开关",
+                      danger: true,
+                      disabled: Boolean(bulk),
+                    }),
+                    bulk && (bulk.group || "") === (section.key === "__ungrouped" ? "" : section.key)
+                      ? h("span", { style: hint }, "进行中 " + bulk.done + "/" + bulk.total)
+                      : null)
                   : null,
                 section.label && collapsed[section.key] ? null : section.rows.map(managerBlock)))),
         askBox,
