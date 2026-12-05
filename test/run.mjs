@@ -3232,12 +3232,68 @@ await testAsync("插件树：勾中的插件要摊开自己的前置条件，长
     fs.rmSync(dir, { recursive: true, force: true })
   }
   const cli = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
-  assertEqual(cli.includes('function treeLayout(nodes, edges)'), true, '布局要按边分列，不能只按节点自带 col 堆')
-  assertEqual(cli.includes('const layout = treeLayout(nodes, edges)'), true, '调用时把边传进去（列由边算出来）')
+  assertEqual(cli.includes('function treeLayout(nodes, edges, roots)'), true, '布局要按关系方向分列（前置 / 勾中的 / 被用）')
+  assertEqual(cli.includes('const layout = treeLayout(shownNodes, shownEdges, rootIds)'), true, '布局只拿「折叠后可见」的节点和边去摆')
   assertEqual(cli.includes('const hideRoutes = kind !== "compat" && !showRoutes'), true, '相关性视图默认把接口收起来，别把前置条件挤到一屏之外')
   assertEqual(cli.includes('function treeEllipsis(text, max)'), true, '长名字要中间省略')
   assertEqual(cli.includes('treeEllipsis(node.label, 26)'), true, '节点标题用中间省略')
   assertEqual(cli.includes('treeCut(node.label, 20)'), false, '别再砍尾巴截成一排相同的盒子')
+})
+
+test('插件树：分层看前后、默认只展开一层、共享按来源数、固定后带全祖先', () => {
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const React = {
+    createElement: (type, props, ...children) => ({ el: true, type, props: props || {}, children }),
+    useState: (init) => [typeof init === 'function' ? init() : init, () => {}],
+    useEffect: () => {},
+    useLayoutEffect: () => {},
+    useCallback: (fn) => fn,
+    useMemo: (fn) => fn(),
+    useRef: (value) => ({ current: value }),
+    Fragment: 'fragment',
+  }
+  let mod = null
+  const win = { __ModuleLoader__: { load: ({ factory }) => { mod = factory((name) => (name === 'react' ? React : {})) } } }
+  const doc = { createElement: () => ({}), head: { appendChild() {} }, body: {}, getElementById: () => null, documentElement: { style: { setProperty() {} } } }
+  new Function('window', 'document', source)(win, doc)
+  assert(typeof mod.__treeFolds === 'function', '要导出 __treeFolds 供自检')
+  assert(typeof mod.__treeRelated === 'function', '要导出 __treeRelated 供自检')
+  const nodes = [
+    { id: 'plugin:a', kind: 'plugin', label: 'a' },
+    { id: 'dep:shared', kind: 'dep', label: 'shared' },
+    { id: 'dep:deep', kind: 'dep', label: 'deep' },
+    { id: 'plugin:b', kind: 'plugin', label: 'b' },
+    { id: 'user:c', kind: 'user', label: 'c' },
+  ]
+  const edges = [
+    { from: 'plugin:a', to: 'dep:shared', kind: 'requires' },
+    { from: 'plugin:b', to: 'dep:shared', kind: 'requires' },
+    // 故意不直连 a → deep：这样 deep 就隔着一层，能测「默认只展开一层」
+    { from: 'dep:shared', to: 'dep:deep', kind: 'requires' },
+    { from: 'user:c', to: 'plugin:a', kind: 'uses' },
+  ]
+  const folds = mod.__treeFolds(nodes, edges, ['plugin:a'], {})
+  assert(folds.visible.has('plugin:a'), '根节点必须可见')
+  assert(folds.visible.has('dep:shared'), '一步以内的前置默认可见')
+  assert(folds.visible.has('user:c'), '一步以内「要它的」也看得见（折叠按连着谁算，不分方向）')
+  assert(!folds.visible.has('dep:deep'), '隔着一步的（前置的前置）默认不铺开')
+  const opened = mod.__treeFolds(nodes, edges, ['plugin:a'], { 'dep:shared': true })
+  assert(opened.visible.has('dep:deep'), '展开 shared 之后，它自己的前置才出现')
+  const closed = mod.__treeFolds(nodes, edges, ['plugin:a'], { 'dep:shared': false })
+  assert(!closed.visible.has('dep:deep'), '没展开就一直是收着')
+  assertEqual(folds.shareCount.get('dep:shared'), 2, '两个来源才算共享 ×2')
+  assert(!folds.shareCount.has('dep:deep'), '只有一个来源的不标共享')
+  const related = mod.__treeRelated(edges, ['dep:deep'])
+  assert(related.has('dep:deep'), '固定节点自己在相关集里')
+  assert(related.has('dep:shared') && related.has('plugin:a') && related.has('plugin:b'), '固定后带上所有祖先')
+  const layout = mod.__treeLayout(nodes, edges, ['plugin:a'])
+  assertEqual(layout.placed.get('dep:shared').x, layout.placed.get('dep:deep').x, '前置排在同一列')
+  assert(layout.placed.get('plugin:a').x > layout.placed.get('dep:shared').x, '勾中的插件在前置右边')
+  assert(layout.placed.get('user:c').x > layout.placed.get('plugin:a').x, '要它的在最右')
+  assert(source.includes('onlyIssues'), '要有「只看有问题的」过滤')
+  assert(source.includes('setPinned'), '节点右下角的固定图标要能切换')
+  assert(source.includes('related.has(node.id)'), '固定后非相关节点要压淡')
+  assert(source.includes('共享 ×'), '第三行要标共享次数')
 })
 
 for (const [state, name, detail] of results) {

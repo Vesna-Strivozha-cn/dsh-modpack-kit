@@ -1,12 +1,12 @@
 /**
  * @file client.js
  * @role 客户端半边：左侧栏「整合包」的全部界面（单文件 React），页签 打包 / 安装导入 / 社区资源 / 插件管理 / 设置与记录，外加进度悬浮窗与插件树浮层
- * @sub 界面、页签、插件管理面板、附属小插件清单、插件树浮层、进度窗（只显示）、配色与界面风格（--mp-* 变量）
+ * @sub 界面、页签、插件管理面板、附属小插件清单、插件树浮层（分层 / 折叠 / 固定前后相关 / 只看有问题）、进度窗（只显示）、配色与界面风格（--mp-* 变量）
  * @exports apply / Page / Home / MarketPanel / PluginBrowser / ModpackBrowser / PluginManagerPanel / SubpluginList / PluginTreeOverlay
  * @reads 只读 /dsh-modpack-kit/api/* 的返回；不碰文件、不发第三方请求（市场 AI 搜索除外，转发给插件市场）
  * @writes 不直接写任何东西：所有写操作都是 POST 给 host
  * @risk 整文件在一个大 IIFE 里，组件间靠闭包顺序取值——把某个 const 挪到 useState 之后就会 TDZ 白屏（历史踩过两次）；--check 抓不到这类错，只能靠 test/run.mjs 的假 React 渲染
- * @touch 改界面文案要同步 docs/MARKET.txt 之外的 README/DETAIL；加组件要在文件末尾加 exports 并补 test/run.mjs 用例；动进度窗时注意「判定与清空」逻辑不要跟着改
+ * @touch 改界面文案要同步 docs/MARKET.txt 之外的 README/DETAIL；加组件要在文件末尾加 exports 并补 test/run.mjs 用例；动进度窗时注意「判定与清空」逻辑不要跟着改；动插件树时三处一起看：treeLayout（列）、treeFolds（折叠与共享计数）、treeRelated（固定后的前后相关），任何一处改了都要跑 test/run.mjs 里那条「插件树：分层看前后」
  * @since 0.3.0
  */
 
@@ -2755,59 +2755,127 @@ window.__ModuleLoader__.load({
     const TREE_KIND_TEXT = { plugin: "插件", dep: "依赖", peer: "版本要求", user: "被谁用", subplugin: "附属小插件", route: "接口" }
     const TREE_VERDICT_TEXT = { ok: "兼容", warn: "可能不兼容", unknown: "看不出来" }
 
-    function treeLayout(nodes, edges) {
+    // 折叠：从勾中的插件往外走，一步以内总是可见，再深要它自己展开过。
+    function treeFolds(nodes, edges, roots, expanded) {
       const list = Array.isArray(nodes) ? nodes : []
-      const byId = new Map(list.map((node) => [node.id, node]))
-      const parents = new Map()
-      const children = new Map()
-      for (const edge of Array.isArray(edges) ? edges : []) {
-        if (!byId.has(edge.from) || !byId.has(edge.to)) continue
-        if (!children.has(edge.from)) children.set(edge.from, [])
-        children.get(edge.from).push(edge.to)
-        if (!parents.has(edge.to)) parents.set(edge.to, [])
-        parents.get(edge.to).push(edge.from)
+      const link = Array.isArray(edges) ? edges : []
+      const rootIds = Array.isArray(roots) ? roots.filter((id) => list.some((node) => node.id === id)) : []
+      const neighbors = new Map()
+      // 「共享 ×N」按「有几个不同的来源要它」算，不是数边——一个插件要 15 个前置，
+      // 是它自己有 15 个前置，不是这 15 个都被共享了。
+      const sources = new Map()
+      for (const edge of link) {
+        if (!neighbors.has(edge.from)) neighbors.set(edge.from, [])
+        neighbors.get(edge.from).push(edge.to)
+        if (!neighbors.has(edge.to)) neighbors.set(edge.to, [])
+        neighbors.get(edge.to).push(edge.from)
+        if (!sources.has(edge.to)) sources.set(edge.to, new Set())
+        sources.get(edge.to).add(edge.from)
       }
-      // 列只由「离根几步」决定：勾中的插件在 0，它要的（依赖 / 版本要求）在 1，要它的在 2
-      const roots = list.filter((node) => node.kind === "plugin" || node.kind === "main").map((node) => node.id)
-      const depth = new Map(roots.map((id) => [id, 0]))
-      const queue = roots.slice()
+      const shareCount = new Map()
+      for (const [id, set] of sources) if (set.size > 1) shareCount.set(id, set.size)
+      const ring = new Map(rootIds.map((id) => [id, 0]))
+      const queue = rootIds.slice()
       while (queue.length) {
         const id = queue.shift()
-        for (const next of children.get(id) || []) {
-          if (depth.has(next)) continue
-          depth.set(next, Math.min(3, (depth.get(id) || 0) + 1))
+        for (const next of neighbors.get(id) || []) {
+          if (ring.has(next)) continue
+          ring.set(next, (ring.get(id) || 0) + 1)
           queue.push(next)
         }
       }
-      for (const node of list) if (!depth.has(node.id)) depth.set(node.id, 1)
-      const byCol = new Map()
+      const visible = new Set(rootIds)
+      const expandQueue = rootIds.slice()
+      while (expandQueue.length) {
+        const id = expandQueue.shift()
+        if ((ring.get(id) || 0) >= 1 && (!expanded || expanded[id] !== true)) continue
+        for (const next of neighbors.get(id) || []) {
+          if (visible.has(next)) continue
+          visible.add(next)
+          expandQueue.push(next)
+        }
+      }
+      const canExpand = (id) => (neighbors.get(id) || []).some((next) => !visible.has(next))
+      return { visible, ring, shareCount, neighbors, canExpand, rootIds }
+    }
+
+    // 固定某些节点后，只保留「它们 + 全部祖先 + 全部后代」这条线
+    function treeRelated(edges, pinned) {
+      const link = Array.isArray(edges) ? edges : []
+      const picks = Array.isArray(pinned) ? pinned : []
+      const byFrom = new Map()
+      const byTo = new Map()
+      for (const edge of link) {
+        if (!byFrom.has(edge.from)) byFrom.set(edge.from, [])
+        byFrom.get(edge.from).push(edge.to)
+        if (!byTo.has(edge.to)) byTo.set(edge.to, [])
+        byTo.get(edge.to).push(edge.from)
+      }
+      const related = new Set()
+      const climb = (start, map) => {
+        const stack = (map.get(start) || []).slice()
+        while (stack.length) {
+          const id = stack.pop()
+          if (related.has(id)) continue
+          related.add(id)
+          for (const next of map.get(id) || []) stack.push(next)
+        }
+      }
+      for (const id of picks) {
+        related.add(id)
+        climb(id, byTo)
+        climb(id, byFrom)
+      }
+      return related
+    }
+
+    // 布局按「关系方向」分列，而不是按离根几步：
+    //   第 0 列 = 它自己要的东西（依赖 / 版本要求），第 1 列 = 勾中的插件，第 2 列 = 要它的（插件 / 接口）。
+    // 同一列里先按「父节点排到第几行」取平均，再把没算出来的按名字补在末尾，保证勾选变化时顺序不乱跳。
+    const TREE_COL_OF_KIND = { dep: 0, peer: 0, plugin: 1, main: 1, user: 2, route: 2, subplugin: 2 }
+
+    function treeLayout(nodes, edges, roots) {
+      const list = Array.isArray(nodes) ? nodes : []
+      const link = Array.isArray(edges) ? edges.filter((edge) => list.some((n) => n.id === edge.from) && list.some((n) => n.id === edge.to)) : []
+      const rootIds = Array.isArray(roots) && roots.length ? roots : list.filter((node) => node.kind === "plugin" || node.kind === "main").map((node) => node.id)
+      const col = new Map()
       for (const node of list) {
-        const col = Math.max(0, Math.min(3, depth.get(node.id) || 0))
-        if (!byCol.has(col)) byCol.set(col, [])
-        byCol.get(col).push(node)
+        const fallback = TREE_COL_OF_KIND[node.kind] === undefined ? 1 : TREE_COL_OF_KIND[node.kind]
+        col.set(node.id, rootIds.includes(node.id) ? 1 : fallback)
       }
+      // 勾中的插件在中间：它要的排第 0 列，要它的排第 2 列（node.kind 已经这么标了，这里只兜底）
       const placed = new Map()
+      const byCol = new Map([[0, []], [1, []], [2, []], [3, []]])
+      for (const node of list) {
+        // 注意别用 `col.get(id) || 1`：第 0 列是合法值，会被 || 吃掉变成 1
+        const rawCol = col.has(node.id) ? col.get(node.id) : 1
+        const c = Math.max(0, Math.min(3, rawCol))
+        byCol.get(c).push(node)
+      }
       const yOf = new Map()
-      const cols = [...byCol.keys()].sort((a, b) => a - b)
-      for (const col of cols) {
-        const items = byCol.get(col).slice()
-        if (col > 0) {
-          // 按「父节点的纵向位置」排序：谁连着上面那个，就摆在它旁边，线不容易交叉
-          const score = (node) => {
-            const ys = (parents.get(node.id) || []).map((id) => yOf.get(id)).filter((value) => typeof value === "number")
-            return ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : Number.MAX_SAFE_INTEGER
-          }
-          items.sort((a, b) => score(a) - score(b) || String(a.label || "").localeCompare(String(b.label || "")))
-        }
-        let y = 0
+      const cols = [...byCol.keys()].filter((c) => byCol.get(c).length).sort((a, b) => a - b)
+      for (const c of cols) {
+        const items = byCol.get(c)
+        const bary = new Map()
         for (const node of items) {
-          placed.set(node.id, { node, x: col * TREE_COL, y })
+          const around = link.filter((edge) => edge.to === node.id || edge.from === node.id)
+            .map((edge) => yOf.get(edge.to === node.id ? edge.from : edge.to))
+            .filter((value) => typeof value === "number")
+          bary.set(node.id, around.length ? around.reduce((sum, v) => sum + v, 0) / around.length : Number.MAX_SAFE_INTEGER)
+        }
+        items.sort((a, b) => {
+          const delta = (bary.get(a.id) || 0) - (bary.get(b.id) || 0)
+          if (Math.abs(delta) > 0.5) return delta
+          return String(a.label || a.id).localeCompare(String(b.label || b.id), "zh")
+        })
+        let y = 24
+        for (const node of items) {
+          placed.set(node.id, { x: 24 + c * TREE_COL, y, node })
           yOf.set(node.id, y)
-          y += TREE_ROW + (col === 0 ? 14 : 0)
+          y += TREE_ROW
         }
       }
-      const maxRows = cols.length ? Math.max(...cols.map((col) => (byCol.get(col) || []).length)) : 1
-      return { placed, cols: cols.length, rows: maxRows }
+      return { placed, cols, rootIds }
     }
 
     // 名字用「中间省略」：长名字前面几个字都一样（dsh-plugin-wallpaper-…）时，
@@ -2829,7 +2897,7 @@ window.__ModuleLoader__.load({
     }
 
     // 勾选哪些插件要看哪棵树：勾选结果留在 managerUi 里，关掉浮层再打开还在
-    const treeUi = { value: { picked: [], query: "", view: "plugin" } }
+    const treeUi = { value: { picked: [], query: "", view: "plugin", expanded: {}, pinned: [], onlyIssues: false } }
 
     function PluginTreeOverlay(props) {
       const initial = treeUi.value || { picked: [], query: "", view: "plugin" }
@@ -2843,11 +2911,14 @@ window.__ModuleLoader__.load({
       const [view, setView] = useState({ x: 150, y: 320, k: 1 })
       const [active, setActive] = useState("")
       const [showRoutes, setShowRoutes] = useState(false)
+      const [expanded, setExpanded] = useState(initial.expanded && typeof initial.expanded === "object" ? initial.expanded : {})
+      const [pinned, setPinned] = useState(Array.isArray(initial.pinned) ? initial.pinned : [])
+      const [onlyIssues, setOnlyIssues] = useState(initial.onlyIssues === true)
       const [query, setQuery] = useState("")
       const holder = useRef(null)
       const drag = useRef(null)
 
-      useEffect(() => { treeUi.value = { picked, query: pickQuery, view: kind } }, [picked, pickQuery, kind])
+      useEffect(() => { treeUi.value = { picked, query: pickQuery, view: kind, expanded, pinned, onlyIssues } }, [picked, pickQuery, kind, expanded, pinned, onlyIssues])
 
       // 先拿候选：已装的 + 市场里支持的（都是只读声明，不联网）
       useEffect(() => {
@@ -2940,7 +3011,18 @@ window.__ModuleLoader__.load({
       const nodes = hideRoutes ? rawNodes.filter((node) => node.kind !== "route" && node.kind !== "subplugin") : rawNodes
       const kept = new Set(nodes.map((node) => node.id))
       const edges = hideRoutes ? rawEdges.filter((edge) => kept.has(edge.from) && kept.has(edge.to)) : rawEdges
-      const layout = treeLayout(nodes, edges)
+      const rootIds = (data && Array.isArray(data.roots)) ? data.roots : []
+      const folds = treeFolds(nodes, edges, rootIds, expanded)
+      const visible = folds.visible
+      const ring = folds.ring
+      const shareCount = folds.shareCount
+      const canExpand = folds.canExpand
+      const shownNodes = ring.size ? nodes.filter((node) => visible.has(node.id)) : nodes
+      const shownIds = new Set(shownNodes.map((node) => node.id))
+      const shownEdges = edges.filter((edge) => shownIds.has(edge.from) && shownIds.has(edge.to))
+      const related = treeRelated(edges, pinned)
+      const layout = treeLayout(shownNodes, shownEdges, rootIds)
+
       const needle = query.trim().toLowerCase()
       const hit = (node) => !needle || String(node.label || "").toLowerCase().indexOf(needle) >= 0 || String(node.id || "").toLowerCase().indexOf(needle) >= 0
       const activeNode = active ? (layout.placed.get(active) || {}).node : null
@@ -2968,13 +3050,26 @@ window.__ModuleLoader__.load({
           h("div", { style: { display: "flex", alignItems: "center", gap: "10px", padding: "12px 14px", borderBottom: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", flexWrap: "wrap" } },
             h("span", { style: { fontSize: "14px", fontWeight: 600 } }, "插件树"),
             h("span", { style: hint }, "勾插件看它的相关性 · 点节点看详情 · 滚轮缩放 · 按住空白拖动"),
-            h("span", { style: { ...hint, fontSize: "11px" } }, "第 1 列是勾中的插件、第 2 列是它要的、第 3 列是要它的；蓝=插件、黄=依赖、紫=版本要求、绿=被谁用；橙边=不满足、灰点=看不出来"),
+            h("span", { style: { ...hint, fontSize: "11px" } }, "左列=它要的、中间=勾中的、右列=要它的；蓝=插件、黄=依赖、紫=版本要求、绿=被谁用；橙边=不满足、灰点=看不出来；点节点展开下一层，右下角小圆钉住它只看这条线"),
             h("div", { style: { ...row, marginLeft: "10px" } },
               h("button", { type: "button", style: kind === "plugin" ? chipOn : chipBtn, onClick: () => setKind("plugin") }, "相关性"),
               h("button", { type: "button", style: kind === "compat" ? chipOn : chipBtn, onClick: () => setKind("compat") }, "兼容性"),
               kind === "plugin"
                 ? h("button", { type: "button", style: showRoutes ? chipOn : chipBtn, title: "把附属小插件与它们各自的接口也画出来（节点会多很多）", onClick: () => setShowRoutes(!showRoutes) }, showRoutes ? "收起接口" : "显示接口")
                 : null),
+            h("button", { type: "button", style: onlyIssues ? chipOn : chipBtn, title: "把完全兼容的节点压淡，只留下要注意的", onClick: () => setOnlyIssues(!onlyIssues) }, onlyIssues ? "只看有问题 ✓" : "只看有问题"),
+            h("button", { type: "button", style: chipBtn, title: "折回到默认的一层", onClick: () => setExpanded({}) }, "收起到一层"),
+            h("button", {
+              type: "button",
+              style: chipBtn,
+              title: "把所有节点一次展开",
+              onClick: () => {
+                const all = {}
+                for (const node of nodes) all[node.id] = true
+                setExpanded(all)
+              },
+            }, "全部展开"),
+            pinned.length ? h("button", { type: "button", style: chipBtn, onClick: () => setPinned([]) }, "清空固定 (" + pinned.length + ")") : null,
             h("input", { style: { ...input, width: "170px", marginLeft: "auto" }, placeholder: "搜节点名或 id", value: query, onChange: (e) => setQuery(e.target.value) }),
             h("button", { type: "button", style: chipBtn, onClick: () => setView({ x: 150, y: 320, k: 1 }) }, "居中"),
             h("button", { type: "button", style: chipBtn, onClick: () => zoom(1.2) }, "放大"),
@@ -3032,20 +3127,47 @@ window.__ModuleLoader__.load({
                       const spot = layout.placed.get(node.id)
                       if (!spot) return null
                       const color = TREE_KIND_COLOR[node.kind] || "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))"
-                      const dim = hit(node) ? 1 : 0.25
+                      const isPinned = pinned.includes(node.id)
+                      const keep = !pinned.length || related.has(node.id)
+                      const issueDim = onlyIssues && node.compat === "ok" ? 0.3 : 1
+                      const dim = (hit(node) ? 1 : 0.25) * (keep ? 1 : 0.2) * issueDim
                       const chosen = active === node.id
                       return h("g", {
                         key: node.id,
                         transform: "translate(" + spot.x + "," + spot.y + ")",
                         style: { cursor: "pointer", opacity: dim },
                         onPointerDown: (event) => event.stopPropagation(),
-                        onClick: () => setActive(chosen ? "" : node.id),
+                        onClick: () => {
+                          if (canExpand(node.id)) setExpanded((prev) => ({ ...prev, [node.id]: prev[node.id] !== true }))
+                          setActive(chosen ? "" : node.id)
+                        },
                       },
                       h("rect", { width: TREE_NODE_W, height: TREE_NODE_H, rx: 9, fill: "var(--dsw-alias-bg-base, var(--mp-on-primary, #fff))", stroke: chosen ? color : color, strokeWidth: chosen ? 2.6 : 1.4 }),
                       h("rect", { width: 4, height: TREE_NODE_H, rx: 2, fill: color }),
                       h("text", { x: 12, y: 21, fontSize: 12.5, fontWeight: 600, fill: "currentColor" }, treeEllipsis(node.label, 26)),
                       h("text", { x: 12, y: 38, fontSize: 10, fill: "rgba(128,128,128,0.95)" }, treeEllipsis(node.sub || TREE_KIND_TEXT[node.kind] || node.kind, 30)),
-                      h("text", { x: 12, y: 50, fontSize: 9, fill: color }, treeEllipsis(TREE_KIND_TEXT[node.kind] || node.kind, 16)),
+                      h("text", { x: 12, y: 50, fontSize: 9, fill: color },
+                        treeEllipsis((TREE_KIND_TEXT[node.kind] || node.kind)
+                          + ((shareCount.get(node.id) || 0) > 1 ? " · 共享 ×" + shareCount.get(node.id) : "")
+                          + (canExpand(node.id) ? (expanded[node.id] ? " · 已展开" : " · 点开") : ""), 26)),
+                      h("g", {
+                        style: { cursor: "pointer" },
+                        onPointerDown: (event) => event.stopPropagation(),
+                        onClick: (event) => {
+                          event.stopPropagation()
+                          setPinned((prev) => (prev.includes(node.id) ? prev.filter((item) => item !== node.id) : prev.concat([node.id])))
+                        },
+                      },
+                        h("circle", {
+                          cx: TREE_NODE_W - 13,
+                          cy: TREE_NODE_H - 13,
+                          r: 7,
+                          fill: isPinned ? "var(--mp-primary, #4C7DF0)" : "transparent",
+                          stroke: isPinned ? "var(--mp-primary, #4C7DF0)" : "rgba(128,128,128,0.55)",
+                          strokeWidth: 1.2,
+                        }),
+                        h("title", {}, isPinned ? "取消固定" : "固定它：只高亮这条线的前后关系"),
+                        isPinned ? h("circle", { cx: TREE_NODE_W - 13, cy: TREE_NODE_H - 13, r: 2.6, fill: "var(--mp-on-primary, #fff)" }) : null),
                       node.compat && node.compat !== "ok"
                         ? h("circle", { cx: TREE_NODE_W - 12, cy: 12, r: 4.5, fill: TREE_KIND_COLOR[node.compat] || "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))" })
                         : null)
@@ -5167,7 +5289,10 @@ window.__ModuleLoader__.load({
     exports.Icon = Icon
     exports.HOST_VARS = HOST_VARS // 预览器复用同一张「原生模式」映射表，避免两处各写一份
     exports.CLASSIC_VARS = CLASSIC_VARS
-    exports.__treeLayout = treeLayout // 只给预览与自检用：按同一份数据摆一遍，截图核对布局 // 同理：预览器要能按经典模式出图，否则看到的还是「主题色」
+    exports.__treeLayout = treeLayout
+    exports.__treeColOfKind = TREE_COL_OF_KIND
+    exports.__treeFolds = treeFolds
+    exports.__treeRelated = treeRelated // 只给预览与自检用：按同一份数据摆一遍，截图核对布局 // 同理：预览器要能按经典模式出图，否则看到的还是「主题色」
 
     return module.exports
   },
