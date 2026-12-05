@@ -1539,6 +1539,7 @@ const COVER_MAX_BYTES = 300 * 1024
           cancelled: () => Boolean(job.cancelled),
           data: { updated: targets.map((item) => ({ name: item.name, from: item.version, to: item.latest })), failed: [], skipped },
         })
+        json(res, 200, { ok: true, job: publicJob(job), names: targets.map((item) => item.name), test: true })
         return
       }
       job.steps = targets.map((item) => ({ key: item.name, label: item.name + (item.latest ? ' → ' + item.latest : ''), state: 'pending', note: '' }))

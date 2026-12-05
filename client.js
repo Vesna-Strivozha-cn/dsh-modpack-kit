@@ -2980,6 +2980,41 @@ window.__ModuleLoader__.load({
         return () => { alive = false }
       }, [data])
 
+      // 装 / 更新 / 重装都在后台任务里跑：跑完自动重读列表，
+      // 否则「可更新」还是旧数字，非得手动点一下刷新才变——这就是「点完要刷新才更新按钮状态」的根源。
+      const [watching, setWatching] = useState(false)
+      useEffect(() => {
+        if (!watching) return undefined
+        let alive = true
+        const timer = setInterval(async () => {
+          try {
+            const res = await fetch(API + "/jobs")
+            if (!res.ok) return
+            const body = await res.json()
+            const list = body && Array.isArray(body.jobs) ? body.jobs : []
+            const running = list.some((job) => job && job.status === "running" && ["install", "update", "reinstall", "backup"].includes(job.kind))
+            if (alive && !running) { setWatching(false); await load(true) }
+          } catch { /* 轮询失败下次再试 */ }
+        }, 1200)
+        return () => { alive = false; clearInterval(timer) }
+      }, [watching])
+
+      // 刚进这个页面时如果已经在装 / 在更新，也要盯上，装完同样自动重读
+      useEffect(() => {
+        let alive = true
+        ;(async () => {
+          try {
+            const res = await fetch(API + "/jobs")
+            if (!res.ok) return
+            const body = await res.json()
+            const list = body && Array.isArray(body.jobs) ? body.jobs : []
+            const running = list.some((job) => job && job.status === "running" && ["install", "update", "reinstall", "backup"].includes(job.kind))
+            if (alive && running) setWatching(true)
+          } catch { /* 读不到就算了，不影响列表 */ }
+        })()
+        return () => { alive = false }
+      }, [])
+
       const toggle = async (item) => {
         setBusy(item.name)
         setError("")
@@ -3024,6 +3059,7 @@ window.__ModuleLoader__.load({
           const res = await api("/plugins/update-all", { names: askBulk.names })
           setMsg("已开始一键更新 " + ((res.names || []).length) + " 个插件：进度在悬浮窗里，装完要重启 DSH 生效")
           setAskBulk(null)
+          if (res.job) setWatching(true)
           await load(true)
         } catch (e) {
           setError(String((e && e.message) || e))
@@ -3045,6 +3081,7 @@ window.__ModuleLoader__.load({
           const label = (res.job && res.job.label) || ("重装 " + item.name)
           setMsg("已开始" + label + "：进度在悬浮窗里，装完要重启 DSH 生效")
           setAsk(null)
+          if (res.job) setWatching(true)
           await load(true)
         } catch (e) {
           setError(String((e && e.message) || e))

@@ -2719,6 +2719,19 @@ test('上传页能加封面、能本地预览，警告写在界面上', () => {
   assert(github.includes('coverPath'), '推 PR 时要能带上封面')
 })
 
+test('装完 / 更新完不用手点刷新，列表自己重读（点完按钮状态就变）', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const source = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
+  assert(source.includes('const [watching, setWatching] = useState(false)'), '要有一个「盯着后台任务」的开关')
+  assert(source.includes('fetch(API + "/jobs")'), '要轮询任务队列，别靠人点刷新')
+  assert(/\["install", "update", "reinstall", "backup"\]/.test(source), '装 / 更新 / 重装 / 备份跑完都算')
+  assert(source.includes('setWatching(false); await load(true)'), '跑完要自己重读列表')
+  assert((source.match(/if \(res\.job\) setWatching\(true\)/g) || []).length >= 2, '一键更新与重装都要开始盯')
+  const server = fs.readFileSync(path.join(root, 'index.js'), 'utf8')
+  assert(server.includes('names: targets.map((item) => item.name)'), '一键更新要回 job')
+  assert(server.includes('json(res, 200, { ok: true, job: publicJob(job), target })'), '重装要回 job')
+})
+
 test('社区资源是附属小插件：有自己一层代码与接口，关掉就整层下线', () => {
   const manifestPath = new URL('../community/manifest.json', import.meta.url)
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
