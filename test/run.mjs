@@ -3549,6 +3549,16 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     }
   }
 
+  // 检查更新是后台任务：接口立刻回 job，取消要当场停
+  {
+    const src = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+    assert(src.includes("void (async () => {"), '检查更新要放后台跑，别再 await 在请求里')
+    assert(src.includes("json(res, 200, { ok: true, job: publicJob(job), accepted: true })"), '接口要立刻把任务回给前端')
+    assert(src.includes("if (job.kind === 'update' && job.data === null)"), '只读任务取消要立刻生效')
+    assert(src.includes("throw new JobCancelled('已取消')"), '同步中途被取消要能中断')
+    results.push(['ok', '检查更新：后台任务 + 立刻取消（不再卡在 10%）', ''])
+  }
+
 for (const [state, name, detail] of results) {
   if (state === 'ok') console.log('ok   ' + name)
   else console.log('FAIL ' + name + '\n' + detail)

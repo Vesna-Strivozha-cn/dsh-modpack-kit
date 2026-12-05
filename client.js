@@ -3468,7 +3468,22 @@ window.__ModuleLoader__.load({
               const verified = done && Array.isArray(done.data.verifiedNames) ? done.data.verifiedNames : []
               const unverified = done && Array.isArray(done.data.unverifiedNames) ? done.data.unverifiedNames : []
               const failedNames = done && Array.isArray(done.data.results) ? done.data.results.filter((row) => row && row.ok === false).map((row) => row.name) : []
+              const checkDone = list.filter((job) => job && job.kind === "update" && job.status === "done" && job.data && Array.isArray(job.data.updates)).slice(-1)[0]
+              const checkStopped = list.filter((job) => job && job.kind === "update" && job.status === "cancelled").slice(-1)[0]
               await load(true)
+              if (checkDone) {
+                const found = checkDone.data.updates
+                if (found.length) {
+                  setMsg("查到 " + found.length + " 个可更新：" + found.slice(0, 4).map((it) => it.name + " → " + it.latestVersion).join("、") + (found.length > 4 ? " 等" : "") + " · 要动的话点下面的「一键更新」")
+                  setTab("updated")
+                } else {
+                  setMsg("查完了，都是最新版")
+                }
+                setChecking(false)
+              } else if (checkStopped && checking) {
+                setMsg("检查更新已终止（目录没同步完，没动任何插件）")
+                setChecking(false)
+              }
               if (verified.length || unverified.length || failedNames.length) {
                 const bits = []
                 if (verified.length) bits.push("已更新并核对 " + verified.length + " 个")
@@ -3595,6 +3610,12 @@ window.__ModuleLoader__.load({
         setMsg("正在查插件市场目录里的新版本…")
         try {
           const res = await api("/plugins/check-updates", { auto: !manual })
+          if (res && res.job) {
+            // 服务端把「同步市场目录」放后台跑了：结果等 /jobs 里这个任务结束再说话，别在这儿干等
+            setWatching(true)
+            setChecking(false)
+            return
+          }
           if (res && res.skipped) {
             // 自动那一趟被服务端挡下（这次启动已经同步过）就不用再说了，免得每次进页面都弹一句
             if (manual) setMsg("本次启动已经自动同步过目录了，之后不再自动查；要再查点「检查更新」")
@@ -3850,41 +3871,39 @@ window.__ModuleLoader__.load({
               fontWeight: tab === entry.id ? 600 : 400,
             },
           }, entry.label + " (" + tabCount(entry.id) + ")")),
-          // 检查更新：只在这一栏出现，手动点也一样会强制同步一次市场目录
+          data && data.marketPresent === false ? h("span", { style: { ...hint, marginLeft: "auto" } }, "没装插件市场也能开关，只是停用写进配置层") : null,
+          // 「检查更新 / 一键更新」占满一整行、靠左：悬浮窗常驻右上角，放页签行尾会被它盖住
           data && tab === "updated"
-            ? h("button", {
-              type: "button",
-              style: {
-                height: "26px", padding: "0 10px", borderRadius: "999px", cursor: checking ? "default" : "pointer",
-                fontFamily: "inherit", fontSize: "12.5px", color: "var(--mp-primary, #2f6bf3)",
-                border: "1px solid var(--mp-primary, #2f6bf3)", background: "transparent",
-              },
-              disabled: checking,
-              title: "让插件市场目录重新对一次版本（页面第一次打开时也会自动查一次）",
-              onClick: () => checkUpdates(true),
-            }, checking ? "正在检查…" : "检查更新")
-            : null,
-          // 一键更新只属于「可更新」这一栏，而且只在真有可更新项时才出现：
-          // 没有可更新的插件就不该有个灰按钮杵在那儿，让人怀疑是不是坏了。
-          data && tab === "updated" && bulkReady.length > 0
-            ? h("button", {
-              type: "button",
-              style: {
-                height: "26px", padding: "0 12px", borderRadius: "999px", cursor: busy === "" ? "pointer" : "default",
-                fontFamily: "inherit", fontSize: "12.5px", fontWeight: 600,
-                border: "1px solid var(--mp-primary, #2f6bf3)", background: "var(--mp-primary, #2f6bf3)", color: "var(--mp-on-primary, #fff)",
-              },
-              disabled: busy !== "",
-              title: "更新这 " + bulkReady.length + " 个插件（停用的、按路径装的不在内）",
-              onClick: () => setAskBulk({ names: bulkReady.map((item) => item.name) }),
-            }, "一键更新 (" + bulkReady.length + ")")
-            : null,
-          // 可更新栏里有行、但一个都不能批量动（全是停用的或按路径装的）时说明一句，
-          // 否则看到「可更新 (3)」却没有一键更新，会以为按钮坏了。
-          data && tab === "updated" && bulkReady.length === 0 && bulkSkipped.length
-            ? h("span", { style: { ...hint, marginLeft: "4px" } }, "这一栏有 " + bulkSkipped.length + " 个可更新，但都是停用的或按路径装的，不在一键更新范围里")
-            : null,
-          data && data.marketPresent === false ? h("span", { style: { ...hint, marginLeft: "auto" } }, "没装插件市场也能开关，只是停用写进配置层") : null),
+            ? h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", flexBasis: "100%", marginTop: "2px" } },
+              h("button", {
+                type: "button",
+                style: {
+                  height: "26px", padding: "0 10px", borderRadius: "999px", cursor: checking ? "default" : "pointer",
+                  fontFamily: "inherit", fontSize: "12.5px", color: "var(--mp-primary, #2f6bf3)",
+                  border: "1px solid var(--mp-primary, #2f6bf3)", background: "transparent",
+                },
+                disabled: checking,
+                title: "让插件市场目录重新对一次版本（页面第一次打开时也会自动查一次）",
+                onClick: () => checkUpdates(true),
+              }, checking ? "正在检查…" : "检查更新"),
+              bulkReady.length > 0
+                ? h("button", {
+                  type: "button",
+                  style: {
+                    height: "26px", padding: "0 12px", borderRadius: "999px", cursor: busy === "" ? "pointer" : "default",
+                    fontFamily: "inherit", fontSize: "12.5px", fontWeight: 600,
+                    border: "1px solid var(--mp-primary, #2f6bf3)", background: "var(--mp-primary, #2f6bf3)", color: "var(--mp-on-primary, #fff)",
+                  },
+                  disabled: busy !== "",
+                  title: "更新这 " + bulkReady.length + " 个插件（停用的、按路径装的不在内）",
+                  onClick: () => setAskBulk({ names: bulkReady.map((item) => item.name) }),
+                }, "一键更新 (" + bulkReady.length + ")")
+                : null,
+              bulkReady.length === 0 && bulkSkipped.length
+                ? h("span", { style: hint }, "这一栏有 " + bulkSkipped.length + " 个可更新，但都是停用的或按路径装的，不在一键更新范围里")
+                : null,
+            )
+            : null),
         error ? h(Notice, { tone: "bad" }, error) : null,
         msg ? h(Notice, { tone: "ok" }, msg) : null,
         !data

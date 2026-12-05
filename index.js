@@ -1497,27 +1497,40 @@ const COVER_MAX_BYTES = 300 * 1024
         return
       }
       const job = createJob('update', '检查插件更新')
-      try {
-        job.status = 'running'
-        job.pct = 10
-        job.note = '正在同步插件市场目录'
-        const synced = await syncCatalog(config, { force: true })
-        job.pct = 60
-        job.note = synced && synced.ok === false ? '市场目录同步失败，用本机缓存比对' : '正在比对版本'
-        const view = listManaged(profileDir(), config)
-        const updates = view.items
-          .filter((item) => item.isDirect !== false && item.hasUpdate)
-          .map((item) => ({ name: item.name, version: item.version, latestVersion: item.latestVersion, enabled: item.enabled !== false, source: item.source }))
-        job.pct = 100
-        job.status = 'done'
-        job.note = updates.length ? '有 ' + updates.length + ' 个插件可以更新' : '都是最新版'
-        job.data = { updates, checkedAt: new Date().toISOString(), catalog: { ok: !(synced && synced.ok === false), count: (synced && synced.count) || 0, source: (synced && synced.source) || '' } }
-        json(res, 200, { ok: true, job: publicJob(job), checked: view.items.length, updates, checkedAt: job.data.checkedAt, catalog: job.data.catalog })
-      } catch (error) {
-        job.status = 'failed'
-        job.error = String((error && error.message) || error)
-        json(res, 500, { ok: false, error: job.error })
-      }
+      // 同步市场目录是网络活，放后台跑：接口立刻把任务回给前端，进度和「终止」都走 /jobs。
+      // 以前 await 在请求里，界面卡在 10% 且点「终止」只能干等——请求挂着根本没人看 job.cancelled。
+      void (async () => {
+        try {
+          job.pct = 10
+          job.note = '正在同步插件市场目录'
+          if (job.cancelled) throw new JobCancelled('已取消')
+          const synced = await syncCatalog(config, { force: true })
+          if (job.cancelled) throw new JobCancelled('已取消')
+          job.pct = 60
+          job.note = synced && synced.ok === false ? '市场目录同步失败，用本机缓存比对' : '正在比对版本'
+          const view = listManaged(profileDir(), config)
+          const updates = view.items
+            .filter((item) => item.isDirect !== false && item.hasUpdate)
+            .map((item) => ({ name: item.name, version: item.version, latestVersion: item.latestVersion, enabled: item.enabled !== false, source: item.source }))
+          job.pct = 100
+          job.status = 'done'
+          job.note = updates.length ? '有 ' + updates.length + ' 个插件可以更新' : '都是最新版'
+          job.data = { updates, checkedAt: new Date().toISOString(), catalog: { ok: !(synced && synced.ok === false), count: (synced && synced.count) || 0, source: (synced && synced.source) || '' } }
+        } catch (error) {
+          job.pct = 100
+          if (error && error.name === 'JobCancelled') {
+            job.status = 'cancelled'
+            job.note = '已终止（目录没同步完，没改任何插件）'
+          } else {
+            job.status = 'failed'
+            job.error = String((error && error.message) || error)
+            job.note = '检查更新失败：' + job.error
+          }
+        } finally {
+          job.finishedAt = new Date().toISOString()
+        }
+      })()
+      json(res, 200, { ok: true, job: publicJob(job), accepted: true })
     })
 
     route('/dsh-modpack-kit/api/plugins/toggle', async (req, res) => {
@@ -1867,6 +1880,15 @@ const COVER_MAX_BYTES = 300 * 1024
         return
       }
       job.cancelled = true
+      // 只读任务（检查更新）随时可以立刻停：它不写盘、不改插件，没必要等网络回来
+      if (job.kind === 'update' && job.data === null) {
+        job.status = 'cancelled'
+        job.pct = 100
+        job.note = '已终止（目录没同步完，没改任何插件）'
+        job.finishedAt = new Date().toISOString()
+        json(res, 200, { ok: true, job: publicJob(job), stopped: true })
+        return
+      }
       job.note = '正在停止…'
       json(res, 200, { ok: true, job: publicJob(job) })
     })
