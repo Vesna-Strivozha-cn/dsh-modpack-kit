@@ -79,26 +79,26 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 | `plugins/reveal` | 1485 |
 | `plugins/icon` | 1497 |
 | `plugins/update-all` | 1514 |
-| `plugins/reinstall` | 1600 |
-| `pack` | 1685 |
-| `jobs/ack` | 1713 |
-| `jobs/dismiss` | 1748 |
-| `jobs/clear` | 1761 |
-| `jobs/cancel` | 1780 |
-| `jobs` | 1803 |
-| `download` | 1810 |
-| `save` | 1838 |
-| `packs` | 1882 |
-| `packs/open` | 1898 |
-| `packs/remove` | 1913 |
-| `pack/drop` | 1942 |
-| `inspect` | 2007 |
-| `install` | 2220 |
-| `install/replace` | 2233 |
-| `history` | 2259 |
-| `history/clear` | 2265 |
-| `history/remove` | 2271 |
-| `plugin-summary` | 2279 |
+| `plugins/reinstall` | 1601 |
+| `pack` | 1686 |
+| `jobs/ack` | 1714 |
+| `jobs/dismiss` | 1749 |
+| `jobs/clear` | 1762 |
+| `jobs/cancel` | 1781 |
+| `jobs` | 1804 |
+| `download` | 1811 |
+| `save` | 1839 |
+| `packs` | 1883 |
+| `packs/open` | 1899 |
+| `packs/remove` | 1914 |
+| `pack/drop` | 1943 |
+| `inspect` | 2008 |
+| `install` | 2221 |
+| `install/replace` | 2234 |
+| `history` | 2260 |
+| `history/clear` | 2266 |
+| `history/remove` | 2272 |
+| `plugin-summary` | 2280 |
 
 > 全部挂在 `/dsh-modpack-kit/api/` 下；路由体统一 `if (!needPost(req, res)) return` + `await readJsonBody(req)`，不要再写 `fenced()`。
 
@@ -126,11 +126,11 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 
 ## 3. 文件职责与符号
 
-### `index.js`（2368 行）
+### `index.js`（2369 行）
 
 Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度
 
-### `client.js`（4864 行）
+### `client.js`（4929 行）
 
 客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 四块界面 + 悬浮进度窗
 

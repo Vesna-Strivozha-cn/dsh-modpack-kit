@@ -2252,7 +2252,7 @@ test('设置页：章节能跳、配色能选、自定义两个颜色留了接�
   assert(source.includes('套用自定义') && source.includes('恢复默认'), '自定义颜色要有套用与恢复')
   assert(/patch\(\{ themeId: ["']custom["'], themePrimary:/u.test(source), '套用自定义要真的把 themeId 切成 custom')
   assert(source.includes('dsh-modpack-theme'), '要有一个专门注入主题变量的 style 节点')
-  assert(source.includes('node.remove()'), '跟宿主原生时要能把注入的样式删干净')
+  assert(source.includes('clearThemeVars') || source.includes('node.remove()'), '跟宿主原生时要能把注入的样式删干净')
   // 界面风格：新版与经典都能切，经典要能整块跳过配色与章节跳转
   assert(source.includes('{ id: "classic", title: "经典（改版前）"'), '设置里要有切回改版前的入口')
   assert(source.includes('patch({ uiStyle: choice.id })'), '风格切换按钮要真的落库')
@@ -2328,7 +2328,7 @@ test('配色改完立刻生效，且整片界面都跟着主题走（不是只�
   for (const token of ['--mp-page-grad', '--mp-header', '--mp-radius', '--mp-shadow']) {
     assert(cli.includes(token), '整片换色缺 token：' + token)
   }
-  assert(cli.includes('background: themed ? "var(--mp-page-grad)"'), '未嵌入时整页要铺主题底')
+  assert(/background: themed \? "var\(--mp-page-grad, linear-gradient/u.test(cli), '未嵌入时整页要铺主题底')
   assert(cli.includes('background: "var(--mp-header, var(--mp-primary))"'), '要有整条标题带')
   assert(cli.includes('const themed = props.themeOn === true'), 'Home 要接 themed 开关')
   // 没有漏网的裸色：这些宿主色必须都套在 --mp-* 兜底里，否则换了主题还是原来的灰
@@ -2730,6 +2730,39 @@ test('装完 / 更新完不用手点刷新，列表自己重读（点完按钮�
   const server = fs.readFileSync(path.join(root, 'index.js'), 'utf8')
   assert(server.includes('names: targets.map((item) => item.name)'), '一键更新要回 job')
   assert(server.includes('json(res, 200, { ok: true, job: publicJob(job), target })'), '重装要回 job')
+})
+
+test('换主题不等渲染、不等刷新：直接把变量写到样式表与 html 上', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const cli = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
+  assert(cli.includes('const applyThemeVars = (vars) =>'), '要有一个统一的「把变量写进界面」的函数')
+  assert(cli.includes('document.documentElement.style') && cli.includes('setProperty(key, value)'), '除了 <style> 还要写一份行内变量，浮层与 shadow 才能继承到')
+  assert(cli.includes('applyThemeVars(classic ? null : next.theme.vars)'), 'setLiveTheme 里当场写，不等 Page 重渲染')
+  assert(cli.includes('applyThemeVars(classicUi ? null : themeVars)'), 'Page 首次加载也走同一个函数')
+  assert(cli.includes('}, [themeVars, classicUi])'), '切到自定义改了色也要重跑（只盯 id 不会动）')
+  assert(cli.includes('clearThemeVars'), '跟宿主原生 / 经典界面时要能删干净')
+})
+
+test('整片铺色：两屏的根都铺渐变，浮层与弹窗优先主题卡片色（暗色主题下不再深底深字）', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const cli = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
+  const grads = (cli.match(/var\(--mp-page-grad, linear-gradient/gu) || []).length
+  assert(grads >= 2, '侧栏一屏与插件页一屏都要铺，实际只有 ' + grads + ' 处')
+  assert(cli.includes('minHeight: "100%"') && cli.includes('minHeight: "100vh"'), '铺色要保证铺满可视区，不能只在内容高度里')
+  assert(cli.includes('backgroundAttachment: "local"'), '长页面滚动时渐变要跟着内容走')
+  assert(cli.includes('background: "var(--mp-card, var(--dsw-alias-bg-base'), '浮层面板要先用主题卡片色')
+  assert(cli.includes('background: "var(--mp-card, var(--dsw-alias-bg-layer-1'), '小弹窗也要先用主题卡片色')
+  assert(!cli.includes('background: "var(--dsw-alias-bg-base, var(--mp-'), '不能倒过来：宿主底色优先会让暗色主题里变深底')
+})
+
+test('以后新加界面也得吃主题：lint 会拦住写死的色号', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const lint = fs.readFileSync(path.join(root, 'dev/tools/lint.mjs'), 'utf8')
+  assert(lint.includes('写死的颜色'), 'lint 要有一节专门报写死的颜色')
+  assert(lint.includes('lint-allow-color'), 'canvas 这类不解析 var() 的地方要给一个就地豁免的口子')
+  assert(lint.includes("path.relative(root, file) + ':' + (index + 1)"), '报错要带文件与行号，方便改')
+  const cli = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
+  assert(!/background: "#fff"/u.test(cli), '界面里不该再有写死的白底')
 })
 
 test('社区资源是附属小插件：有自己一层代码与接口，关掉就整层下线', () => {
