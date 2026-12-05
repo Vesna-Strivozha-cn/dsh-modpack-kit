@@ -3381,6 +3381,14 @@ window.__ModuleLoader__.load({
       // 子包折叠：{ 父插件名: true } 表示这组子包收起不画
       const [subFold, setSubFold] = useState(() => ({ ...(cached.subFold || {}) }) )
       const [bulk, setBulk] = useState(null)
+      const [checking, setChecking] = useState(false)
+      const [autoChecked, setAutoChecked] = useState(false)
+      useEffect(() => {
+        // 第一次打开插件管理页就查一次；同一页面里不重复查（重进页面才重新查）
+        if (autoChecked) return
+        setAutoChecked(true)
+        checkUpdates(false)
+      }, [autoChecked])
       useEffect(() => { cached.subFold = { ...subFold } }, [subFold])
       const [query, setQuery] = useState(cached.query || "")
       // props.snapshot 可以直接塞一份列表进来（测试 / 预渲染用）；平时走 /plugins
@@ -3564,6 +3572,28 @@ window.__ModuleLoader__.load({
       }
 
       // 分组级批量：同一组里的直接依赖一起开关，逐个走上面那条通道
+      // 检查更新：可更新那一栏手动点，或页面第一次打开自动跑一次（不退出 DSH 也能发现新版本）
+      const checkUpdates = async (manual) => {
+        if (checking) return
+        setChecking(true)
+        setMsg("正在查插件市场目录里的新版本…")
+        try {
+          const res = await api("/plugins/check-updates", {})
+          const found = Array.isArray(res.updates) ? res.updates : []
+          await load(true)
+          if (found.length) {
+            setMsg("查到 " + found.length + " 个可更新：" + found.slice(0, 4).map((it) => it.name + " → " + it.latestVersion).join("、") + (found.length > 4 ? " 等" : "") + " · 到「可更新」那一栏点一键更新")
+            setTab("updated")
+          } else {
+            setMsg(manual ? "查完了，都是最新版" : "已自动检查：都是最新版")
+          }
+        } catch (e) {
+          setMsg("检查更新失败：" + String((e && e.message) || e))
+        } finally {
+          setChecking(false)
+        }
+      }
+
       const bulkGroup = async (group, enabled) => {
         const key = group || ""
         const targets = data.items.filter((item) => (item.group || "") === key && item.isDirect !== false && item.enabled !== enabled)
@@ -3799,6 +3829,20 @@ window.__ModuleLoader__.load({
               fontWeight: tab === entry.id ? 600 : 400,
             },
           }, entry.label + " (" + tabCount(entry.id) + ")")),
+          // 检查更新：只在这一栏出现，手动点也一样会强制同步一次市场目录
+          data && tab === "updated"
+            ? h("button", {
+              type: "button",
+              style: {
+                height: "26px", padding: "0 10px", borderRadius: "999px", cursor: checking ? "default" : "pointer",
+                fontFamily: "inherit", fontSize: "12.5px", color: "var(--mp-primary, #2f6bf3)",
+                border: "1px solid var(--mp-primary, #2f6bf3)", background: "transparent",
+              },
+              disabled: checking,
+              title: "让插件市场目录重新对一次版本（页面第一次打开时也会自动查一次）",
+              onClick: () => checkUpdates(true),
+            }, checking ? "正在检查…" : "检查更新")
+            : null,
           // 一键更新只属于「可更新」这一栏，而且只在真有可更新项时才出现：
           // 没有可更新的插件就不该有个灰按钮杵在那儿，让人怀疑是不是坏了。
           data && tab === "updated" && bulkReady.length > 0

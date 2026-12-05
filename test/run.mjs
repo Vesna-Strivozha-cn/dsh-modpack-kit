@@ -3452,6 +3452,19 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     results.push(['ok', '启停：以 dsh.profile.bundles 为准，来源按装法区分', ''])
   }
 
+  // 打开页面就查一次更新，且可更新栏能手动再查
+  {
+    const idx = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+    const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    assert(idx.includes("route('/dsh-modpack-kit/api/plugins/check-updates'"), '要有检查更新的接口')
+    assert(idx.includes('syncCatalog(config, { force: true })'), '检查更新要强制同步，不能命中缓存')
+    assert(cli.includes('const checkUpdates = async (manual) =>'), '前端要有检查更新的函数')
+    assert(cli.includes('checkUpdates(false)'), '页面第一次打开要自动查一次')
+    assert(cli.includes('onClick: () => checkUpdates(true)'), '可更新栏要能手动再查')
+    assert(cli.includes('"检查更新")'), '按钮文案要是「检查更新」')
+    results.push(['ok', '插件管理：打开即查更新，可更新栏可手动刷新', ''])
+  }
+
 for (const [state, name, detail] of results) {
   if (state === 'ok') console.log('ok   ' + name)
   else console.log('FAIL ' + name + '\n' + detail)

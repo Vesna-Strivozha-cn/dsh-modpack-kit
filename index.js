@@ -1480,6 +1480,39 @@ const COVER_MAX_BYTES = 300 * 1024
       }
     })
 
+    // 检查更新：强制同步一次插件市场目录（不强制会命中 6 小时缓存，等于没查），再逐个比对版本。
+    // 页面第一次打开会自动调一次，可更新那一栏也能手动点。
+    route('/dsh-modpack-kit/api/plugins/check-updates', async (req, res) => {
+      if (!needPost(req, res)) return
+      if (testModeOn(config)) {
+        const view = listManaged(profileDir(), config)
+        json(res, 200, { ok: true, test: true, note: testNote('检查插件更新'), checked: view.items.length, updates: [], testedAt: new Date().toISOString() })
+        return
+      }
+      const job = createJob('update', '检查插件更新')
+      try {
+        job.status = 'running'
+        job.pct = 10
+        job.note = '正在同步插件市场目录'
+        const synced = await syncCatalog(config, { force: true })
+        job.pct = 60
+        job.note = synced && synced.ok === false ? '市场目录同步失败，用本机缓存比对' : '正在比对版本'
+        const view = listManaged(profileDir(), config)
+        const updates = view.items
+          .filter((item) => item.isDirect !== false && item.hasUpdate)
+          .map((item) => ({ name: item.name, version: item.version, latestVersion: item.latestVersion, enabled: item.enabled !== false, source: item.source }))
+        job.pct = 100
+        job.status = 'done'
+        job.note = updates.length ? '有 ' + updates.length + ' 个插件可以更新' : '都是最新版'
+        job.data = { updates, checkedAt: new Date().toISOString(), catalog: { ok: !(synced && synced.ok === false), count: (synced && synced.count) || 0, source: (synced && synced.source) || '' } }
+        json(res, 200, { ok: true, job: publicJob(job), checked: view.items.length, updates, checkedAt: job.data.checkedAt, catalog: job.data.catalog })
+      } catch (error) {
+        job.status = 'failed'
+        job.error = String((error && error.message) || error)
+        json(res, 500, { ok: false, error: job.error })
+      }
+    })
+
     route('/dsh-modpack-kit/api/plugins/toggle', async (req, res) => {
       if (!needPost(req, res)) return
       const body = await readJsonBody(req)
