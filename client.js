@@ -3594,7 +3594,12 @@ window.__ModuleLoader__.load({
         setChecking(true)
         setMsg("正在查插件市场目录里的新版本…")
         try {
-          const res = await api("/plugins/check-updates", {})
+          const res = await api("/plugins/check-updates", { auto: !manual })
+          if (res && res.skipped) {
+            // 自动那一趟被服务端挡下（这次启动已经同步过）就不用再说了，免得每次进页面都弹一句
+            if (manual) setMsg("本次启动已经自动同步过目录了，之后不再自动查；要再查点「检查更新」")
+            return
+          }
           const found = Array.isArray(res.updates) ? res.updates : []
           await load(true)
           if (found.length) {

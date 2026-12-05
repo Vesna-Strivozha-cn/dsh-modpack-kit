@@ -2147,7 +2147,9 @@ test('整合包市场：页面入口、下载交接、附属开关与规则页�
   assert(index.includes("communityRoute('/dsh-modpack-kit/api/market/download'"), '下载走服务端并换 token')
   assert(index.includes('createHash(\'sha256\').update(bytes).digest(\'hex\')'), '下载后要核对 sha256')
   assert(index.includes('pack.size > 0 && bytes.length !== pack.size'), '体积对不上也要拦')
-  assert(index.includes('showModpackMarket !== false'), '默认开启：只有显式关掉才不补目录')
+  const community = fs.readFileSync(new URL('../lib/community.mjs', import.meta.url), 'utf8')
+  assert(community.includes('const enabled = config.showModpackMarket !== false'), '开关在 community 那层：关掉整层下线')
+  assert(index.includes('ensureMarket(false)'), '进插件时补一次目录（一次启动只补一次）')
   const store = fs.readFileSync(new URL('../lib/store.mjs', import.meta.url), 'utf8')
   assert(/showModpackMarket: true/u.test(store), '默认开启')
   assert(/modpackRefreshHours: 24/u.test(store), '默认一天一轮询')
@@ -3480,6 +3482,19 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     assert(cli.includes('done.data.verifiedNames'), '界面要读这份名单')
     assert(cli.includes('仍留在可更新里'), '版本没变的要明确说还在可更新里')
     results.push(['ok', '更新：装完核对真实版本，成功的即时移出可更新', ''])
+  }
+
+  // 自动同步一次启动只做一次，之后手动才动
+  {
+    const idx = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+    const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    assert(idx.includes('const autoSyncDone = { catalog: false, market: false, updates: false }'), '要有「这次启动同步过没」的标记')
+    assert(idx.includes("if (autoSyncDone.catalog) return Promise.resolve({ ok: false, skipped: true, reason: '本次启动已同步过目录' })"), '目录自动同步只做一次')
+    assert(idx.includes("if (autoSyncDone.market) return Promise.resolve({ ok: false, skipped: true, reason: '本次启动已同步过整合包目录' })"), '整合包目录也一次')
+    assert(idx.includes('if (auto && autoSyncDone.updates)'), '自动检查更新也只做一次')
+    assert(!idx.includes('ensureCatalog(false).catch(() => {})'), '启动时不该自己去联网同步')
+    assert(cli.includes('api("/plugins/check-updates", { auto: !manual })'), '前端要区分自动与手动')
+    results.push(['ok', '同步目录：一次启动只自动同步一次，之后只认手动', ''])
   }
 
 for (const [state, name, detail] of results) {

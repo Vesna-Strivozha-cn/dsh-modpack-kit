@@ -1484,6 +1484,13 @@ const COVER_MAX_BYTES = 300 * 1024
     // 页面第一次打开会自动调一次，可更新那一栏也能手动点。
     route('/dsh-modpack-kit/api/plugins/check-updates', async (req, res) => {
       if (!needPost(req, res)) return
+      const body = await readJsonBody(req).catch(() => ({}))
+      const auto = body && body.auto === true
+      if (auto && autoSyncDone.updates) {
+        json(res, 200, { ok: true, skipped: true, reason: '本次启动已经自动查过一次更新', note: '要再查请点「检查更新」' })
+        return
+      }
+      if (auto) autoSyncDone.updates = true
       if (testModeOn(config)) {
         const view = listManaged(profileDir(), config)
         json(res, 200, { ok: true, test: true, note: testNote('检查插件更新'), checked: view.items.length, updates: [], testedAt: new Date().toISOString() })
@@ -2349,8 +2356,16 @@ const COVER_MAX_BYTES = 300 * 1024
     // —— 目录：启动后自己补一次（不阻塞启动）；太旧了在问状态时补一次 ——
     let catalogJob = null
     let lastAutoTry = 0
+    // 自动同步在一次 DSH 启动里只做一次（第一次进插件时），之后要再同步只能手动点。
+    // 不这样做的话，过期判断 + 每次进页面都会去敲网络，用户看到的就是「一直在同步」。
+    const autoSyncDone = { catalog: false, market: false, updates: false }
     const ensureCatalog = (force) => {
       if (catalogJob) return catalogJob
+      if (force !== true) {
+        // 这次启动已经自动同步过（成功失败都算），就不再自动来第二次
+        if (autoSyncDone.catalog) return Promise.resolve({ ok: false, skipped: true, reason: '本次启动已同步过目录' })
+        autoSyncDone.catalog = true
+      }
       // 自动尝试十分钟内只来一次，避免没网时每个请求都去敲一遍
       if (force !== true && Date.now() - lastAutoTry < 10 * 60 * 1000) return Promise.resolve({ ok: false, skipped: true })
       if (force !== true) lastAutoTry = Date.now()
@@ -2394,6 +2409,10 @@ const COVER_MAX_BYTES = 300 * 1024
     let lastMarketTry = 0
     const ensureMarket = (force) => {
       if (marketJob) return marketJob
+      if (force !== true) {
+        if (autoSyncDone.market) return Promise.resolve({ ok: false, skipped: true, reason: '本次启动已同步过整合包目录' })
+        autoSyncDone.market = true
+      }
       if (force !== true && Date.now() - lastMarketTry < 10 * 60 * 1000) return Promise.resolve({ ok: false, skipped: true })
       if (force !== true) lastMarketTry = Date.now()
       const hours = Math.max(1, Number(config.modpackRefreshHours) || 24)
@@ -2412,11 +2431,8 @@ const COVER_MAX_BYTES = 300 * 1024
     }
 
     log('routes ready')
-    // 起来就把目录补一次；没有网也不影响其它功能，失败只写日志
-    if (process.env.DSH_MODPACK_OFFLINE !== '1') {
-      ensureCatalog(false).catch(() => {})
-      if (config.showModpackMarket !== false) ensureMarket(false).catch(() => {})
-    }
+    // 启动时不主动联网：等第一次进插件（页面问状态）时再同步一次，且这次启动只同步这一次。
+    // 想立刻刷新就在界面里点「更新目录 / 检查更新」，那是手动，不受这个限制。
     ctx.effect(() => {
       const timer = setInterval(sweeper, 60 * 1000)
       if (typeof timer.unref === 'function') timer.unref()
