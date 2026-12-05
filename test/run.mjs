@@ -3514,6 +3514,41 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     results.push(['ok', '可更新栏：能动的才给一键更新，停用的说明原因，更新完自动消失', ''])
   }
 
+  // 更新完到底算不算「不再可更新」：拿假目录 + 真 listManaged 跑一遍
+  {
+    const { listManaged } = await import('../lib/plugin-manager.mjs')
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mp-upd-'))
+    const oldState = process.env.DSH_MODPACK_STATE_DIR
+    process.env.DSH_MODPACK_STATE_DIR = tmp
+    try {
+      const profile = path.join(tmp, 'profiles', 'p1')
+      const mods = path.join(profile, 'node_modules')
+      fs.mkdirSync(path.join(mods, 'dsh-x'), { recursive: true })
+      fs.writeFileSync(path.join(profile, 'package.json'), JSON.stringify({ name: 'p1', dsh: { profile: true, bundles: ['dsh-x'] }, dependencies: { 'dsh-x': '1.0.0' } }))
+      const pkg = path.join(mods, 'dsh-x', 'package.json')
+      fs.writeFileSync(pkg, JSON.stringify({ name: 'dsh-x', version: '1.0.0' }))
+      fs.mkdirSync(path.join(tmp, 'catalog'), { recursive: true })
+      fs.writeFileSync(path.join(tmp, 'catalog', 'market.json'), JSON.stringify({ builtAt: 'x', source: 'test', categories: [], plugins: [{ name: 'dsh-x', version: '2.0.0', title: 'X' }] }))
+      const before = await listManaged(profile, {})
+      const it1 = before.items.find((row) => row.name === 'dsh-x')
+      assert(it1 && it1.hasUpdate === true && it1.latestVersion === '2.0.0', '装 1.0.0、目录有 2.0.0 就要算可更新')
+      assert(before.counts.updatable === 1, '可更新计数跟着走')
+      // 装完新版：改写 package.json 并把 node_modules 的 mtime 顶一下，绕开 5 秒缓存
+      fs.writeFileSync(pkg, JSON.stringify({ name: 'dsh-x', version: '2.0.0' }))
+      const later = new Date(Date.now() + 5000)
+      fs.utimesSync(mods, later, later)
+      const after = await listManaged(profile, {})
+      const it2 = after.items.find((row) => row.name === 'dsh-x')
+      assert(it2 && it2.hasUpdate === false, '装到 2.0.0 之后就不该再算可更新')
+      assert(after.counts.updatable === 0, '可更新计数要回到 0')
+      results.push(['ok', '更新完判定：装到最新版后 hasUpdate 归零、计数回 0（真读磁盘）', ''])
+    } finally {
+      if (oldState === undefined) delete process.env.DSH_MODPACK_STATE_DIR
+      else process.env.DSH_MODPACK_STATE_DIR = oldState
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  }
+
 for (const [state, name, detail] of results) {
   if (state === 'ok') console.log('ok   ' + name)
   else console.log('FAIL ' + name + '\n' + detail)
