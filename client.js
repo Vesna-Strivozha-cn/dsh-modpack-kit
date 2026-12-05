@@ -2749,8 +2749,8 @@ window.__ModuleLoader__.load({
     // 布局照 AE2 的配方树：SVG 分列、滚轮围绕鼠标缩放、按住空白拖动，点节点看详情。
     const TREE_NODE_W = 190
     const TREE_NODE_H = 56
-    const TREE_COL = 250
-    const TREE_ROW = 76
+    const TREE_COL = 340
+    const TREE_ROW = 86
     const TREE_KIND_COLOR = { plugin: "var(--mp-primary, #4C7DF0)", dep: "var(--mp-warn, #B08900)", peer: "var(--mp-accent, #8B5CF6)", user: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", subplugin: "var(--mp-accent, #8B5CF6)", route: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", main: "var(--mp-primary, #4C7DF0)", ok: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", warn: "var(--mp-warn, #E0771B)", unknown: "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))" }
     const TREE_KIND_TEXT = { plugin: "插件", dep: "依赖", peer: "版本要求", user: "被谁用", subplugin: "附属小插件", route: "接口" }
     const TREE_VERDICT_TEXT = { ok: "兼容", warn: "可能不兼容", unknown: "看不出来" }
@@ -2897,7 +2897,7 @@ window.__ModuleLoader__.load({
     }
 
     // 勾选哪些插件要看哪棵树：勾选结果留在 managerUi 里，关掉浮层再打开还在
-    const treeUi = { value: { picked: [], query: "", view: "plugin", expanded: {}, pinned: [], onlyIssues: false } }
+    const treeUi = { value: { picked: [], query: "", view: "plugin", expanded: {}, pinned: [], onlyIssues: false, linesOnTop: false } }
 
     function PluginTreeOverlay(props) {
       const initial = treeUi.value || { picked: [], query: "", view: "plugin" }
@@ -2914,11 +2914,12 @@ window.__ModuleLoader__.load({
       const [expanded, setExpanded] = useState(initial.expanded && typeof initial.expanded === "object" ? initial.expanded : {})
       const [pinned, setPinned] = useState(Array.isArray(initial.pinned) ? initial.pinned : [])
       const [onlyIssues, setOnlyIssues] = useState(initial.onlyIssues === true)
+      const [linesOnTop, setLinesOnTop] = useState(initial.linesOnTop === true)
       const [query, setQuery] = useState("")
       const holder = useRef(null)
       const drag = useRef(null)
 
-      useEffect(() => { treeUi.value = { picked, query: pickQuery, view: kind, expanded, pinned, onlyIssues } }, [picked, pickQuery, kind, expanded, pinned, onlyIssues])
+      useEffect(() => { treeUi.value = { picked, query: pickQuery, view: kind, expanded, pinned, onlyIssues, linesOnTop } }, [picked, pickQuery, kind, expanded, pinned, onlyIssues, linesOnTop])
 
       // 先拿候选：已装的 + 市场里支持的（都是只读声明，不联网）
       useEffect(() => {
@@ -3075,6 +3076,7 @@ window.__ModuleLoader__.load({
             h("button", { type: "button", style: chipBtn, onClick: () => zoom(1.2) }, "放大"),
             h("button", { type: "button", style: chipBtn, onClick: () => zoom(0.8) }, "缩小"),
             h("button", { type: "button", style: chipBtn, disabled: busy, onClick: () => load(kind, picked) }, busy ? "刷新中…" : "刷新"),
+            h("button", { type: "button", style: linesOnTop ? chipOn : chipBtn, title: "连线压在节点上面更清楚，压在下面不挡字", onClick: () => setLinesOnTop(!linesOnTop) }, linesOnTop ? "连线在上" : "连线在下"),
             h("button", { type: "button", style: btn, onClick: props.onClose }, "关闭")),
           h("div", { style: { flex: 1, display: "flex", minHeight: 0 } },
             h("div", { style: { width: "272px", flexShrink: 0, borderRight: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", display: "flex", flexDirection: "column", gap: "6px", padding: "10px" } },
@@ -3102,76 +3104,84 @@ window.__ModuleLoader__.load({
               ? h("div", { style: { padding: "16px", color: "var(--mp-danger, #ff6b6b)", ...mono } }, error)
               : !picked.length
                 ? h("div", { style: { padding: "18px", ...hint } }, "左边勾一个插件，这里就会出现它跟别人的关系。")
-                : h("svg", { style: { width: "100%", height: "100%", display: "block" } },
-                  h("g", { transform: "translate(" + view.x + "," + view.y + ") scale(" + view.k + ")" },
-                    edges.map((edge, index) => {
-                      const from = layout.placed.get(edge.from)
-                      const to = layout.placed.get(edge.to)
-                      if (!from || !to) return null
-                      const x1 = from.x + TREE_NODE_W
-                      const y1 = from.y + TREE_NODE_H / 2
-                      const x2 = to.x
-                      const y2 = to.y + TREE_NODE_H / 2
-                      const mid = (x1 + x2) / 2
-                      const bad = edge.label === "不满足"
-                      return h("path", {
-                        key: "e" + index,
-                        d: "M" + x1 + "," + y1 + " C" + mid + "," + y1 + " " + mid + "," + y2 + " " + x2 + "," + y2,
-                        fill: "none",
-                        stroke: bad ? "var(--mp-warn, #E0771B)" : edge.kind === "requires" ? "var(--mp-warn, #B08900)" : "rgba(128,128,128,0.55)",
-                        strokeWidth: bad ? 2 : 1.4,
-                        strokeDasharray: edge.kind === "requires" || edge.kind === "uses" ? "5 4" : undefined,
-                      })
-                    }),
-                    nodes.map((node) => {
-                      const spot = layout.placed.get(node.id)
-                      if (!spot) return null
-                      const color = TREE_KIND_COLOR[node.kind] || "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))"
-                      const isPinned = pinned.includes(node.id)
-                      const keep = !pinned.length || related.has(node.id)
-                      const issueDim = onlyIssues && node.compat === "ok" ? 0.3 : 1
-                      const dim = (hit(node) ? 1 : 0.25) * (keep ? 1 : 0.2) * issueDim
-                      const chosen = active === node.id
-                      return h("g", {
-                        key: node.id,
-                        transform: "translate(" + spot.x + "," + spot.y + ")",
-                        style: { cursor: "pointer", opacity: dim },
-                        onPointerDown: (event) => event.stopPropagation(),
-                        onClick: () => {
-                          if (canExpand(node.id)) setExpanded((prev) => ({ ...prev, [node.id]: prev[node.id] !== true }))
-                          setActive(chosen ? "" : node.id)
-                        },
+                : (() => {
+                  const edgeLayer = shownEdges.map((edge, index) => {
+                    const a = layout.placed.get(edge.from)
+                    const b = layout.placed.get(edge.to)
+                    if (!a || !b) return null
+                    // 连线一律「左边节点的右边 → 右边节点的左边」：关系和列的顺序经常相反
+                    //（前置在左、勾中的在右），不归一化的话线会绕到节点背后。
+                    const left = a.x <= b.x ? a : b
+                    const right = a.x <= b.x ? b : a
+                    const x1 = left.x + TREE_NODE_W
+                    const y1 = left.y + TREE_NODE_H / 2
+                    const x2 = right.x
+                    const y2 = right.y + TREE_NODE_H / 2
+                    const mid = (x1 + x2) / 2
+                    const bad = edge.label === "不满足"
+                    return h("path", {
+                      key: "e" + index,
+                      d: "M" + x1 + "," + y1 + " C" + mid + "," + y1 + " " + mid + "," + y2 + " " + x2 + "," + y2,
+                      fill: "none",
+                      stroke: bad ? "var(--mp-warn, #E0771B)" : edge.kind === "requires" ? "var(--mp-warn, #B08900)" : "rgba(128,128,128,0.55)",
+                      strokeWidth: bad ? 2 : 1.4,
+                      strokeDasharray: edge.kind === "requires" || edge.kind === "uses" ? "5 4" : undefined,
+                    })
+                  })
+                  const nodeLayer = shownNodes.map((node) => {
+                    const spot = layout.placed.get(node.id)
+                    if (!spot) return null
+                    const color = TREE_KIND_COLOR[node.kind] || "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))"
+                    const isPinned = pinned.includes(node.id)
+                    const keep = !pinned.length || related.has(node.id)
+                    const issueDim = onlyIssues && node.compat === "ok" ? 0.3 : 1
+                    const dim = (hit(node) ? 1 : 0.25) * (keep ? 1 : 0.2) * issueDim
+                    const chosen = active === node.id
+                    return h("g", {
+                      key: node.id,
+                      transform: "translate(" + spot.x + "," + spot.y + ")",
+                      style: { cursor: "pointer", opacity: dim },
+                      onPointerDown: (event) => event.stopPropagation(),
+                      onClick: () => {
+                        if (canExpand(node.id)) setExpanded((prev) => ({ ...prev, [node.id]: prev[node.id] !== true }))
+                        setActive(chosen ? "" : node.id)
                       },
-                      h("rect", { width: TREE_NODE_W, height: TREE_NODE_H, rx: 9, fill: "var(--dsw-alias-bg-base, var(--mp-on-primary, #fff))", stroke: chosen ? color : color, strokeWidth: chosen ? 2.6 : 1.4 }),
-                      h("rect", { width: 4, height: TREE_NODE_H, rx: 2, fill: color }),
-                      h("text", { x: 12, y: 21, fontSize: 12.5, fontWeight: 600, fill: "currentColor" }, treeEllipsis(node.label, 26)),
-                      h("text", { x: 12, y: 38, fontSize: 10, fill: "rgba(128,128,128,0.95)" }, treeEllipsis(node.sub || TREE_KIND_TEXT[node.kind] || node.kind, 30)),
-                      h("text", { x: 12, y: 50, fontSize: 9, fill: color },
-                        treeEllipsis((TREE_KIND_TEXT[node.kind] || node.kind)
-                          + ((shareCount.get(node.id) || 0) > 1 ? " · 共享 ×" + shareCount.get(node.id) : "")
-                          + (canExpand(node.id) ? (expanded[node.id] ? " · 已展开" : " · 点开") : ""), 26)),
-                      h("g", {
-                        style: { cursor: "pointer" },
-                        onPointerDown: (event) => event.stopPropagation(),
-                        onClick: (event) => {
-                          event.stopPropagation()
-                          setPinned((prev) => (prev.includes(node.id) ? prev.filter((item) => item !== node.id) : prev.concat([node.id])))
-                        },
+                    },
+                    h("rect", { width: TREE_NODE_W, height: TREE_NODE_H, rx: 9, fill: "var(--dsw-alias-bg-base, var(--mp-on-primary, #fff))", stroke: chosen ? color : color, strokeWidth: chosen ? 2.6 : 1.4 }),
+                    h("rect", { width: 4, height: TREE_NODE_H, rx: 2, fill: color }),
+                    h("text", { x: 12, y: 21, fontSize: 12.5, fontWeight: 600, fill: "currentColor" }, treeEllipsis(node.label, 26)),
+                    h("text", { x: 12, y: 38, fontSize: 10, fill: "rgba(128,128,128,0.95)" }, treeEllipsis(node.sub || TREE_KIND_TEXT[node.kind] || node.kind, 30)),
+                    h("text", { x: 12, y: 50, fontSize: 9, fill: color },
+                      treeEllipsis((TREE_KIND_TEXT[node.kind] || node.kind)
+                        + ((shareCount.get(node.id) || 0) > 1 ? " · 共享 ×" + shareCount.get(node.id) : "")
+                        + (canExpand(node.id) ? (expanded[node.id] ? " · 已展开" : " · 点开") : ""), 26)),
+                    h("g", {
+                      style: { cursor: "pointer" },
+                      onPointerDown: (event) => event.stopPropagation(),
+                      onClick: (event) => {
+                        event.stopPropagation()
+                        setPinned((prev) => (prev.includes(node.id) ? prev.filter((item) => item !== node.id) : prev.concat([node.id])))
                       },
-                        h("circle", {
-                          cx: TREE_NODE_W - 13,
-                          cy: TREE_NODE_H - 13,
-                          r: 7,
-                          fill: isPinned ? "var(--mp-primary, #4C7DF0)" : "transparent",
-                          stroke: isPinned ? "var(--mp-primary, #4C7DF0)" : "rgba(128,128,128,0.55)",
-                          strokeWidth: 1.2,
-                        }),
-                        h("title", {}, isPinned ? "取消固定" : "固定它：只高亮这条线的前后关系"),
-                        isPinned ? h("circle", { cx: TREE_NODE_W - 13, cy: TREE_NODE_H - 13, r: 2.6, fill: "var(--mp-on-primary, #fff)" }) : null),
-                      node.compat && node.compat !== "ok"
-                        ? h("circle", { cx: TREE_NODE_W - 12, cy: 12, r: 4.5, fill: TREE_KIND_COLOR[node.compat] || "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))" })
-                        : null)
-                    })))),
+                    },
+                      h("circle", {
+                        cx: TREE_NODE_W - 13,
+                        cy: TREE_NODE_H - 13,
+                        r: 7,
+                        fill: isPinned ? "var(--mp-primary, #4C7DF0)" : "transparent",
+                        stroke: isPinned ? "var(--mp-primary, #4C7DF0)" : "rgba(128,128,128,0.55)",
+                        strokeWidth: 1.2,
+                      }),
+                      h("title", {}, isPinned ? "取消固定" : "固定它：只高亮这条线的前后关系"),
+                      isPinned ? h("circle", { cx: TREE_NODE_W - 13, cy: TREE_NODE_H - 13, r: 2.6, fill: "var(--mp-on-primary, #fff)" }) : null),
+                    node.compat && node.compat !== "ok"
+                      ? h("circle", { cx: TREE_NODE_W - 12, cy: 12, r: 4.5, fill: TREE_KIND_COLOR[node.compat] || "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))" })
+                      : null)
+                  })
+                  // 连线画在节点下面还是上面：压边时看得清线，铺面时会盖住字，所以做成开关
+                  const layers = linesOnTop ? [nodeLayer, edgeLayer] : [edgeLayer, nodeLayer]
+                  return h("svg", { style: { width: "100%", height: "100%", display: "block" } },
+                    h("g", { transform: "translate(" + view.x + "," + view.y + ") scale(" + view.k + ")" }, layers))
+                })(),
             activeNode
               ? h("div", { style: { width: "268px", borderLeft: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", padding: "12px", display: "flex", flexDirection: "column", gap: "6px", overflowY: "auto" } },
                 h("div", { style: strong }, activeNode.label || activeNode.id),
@@ -3215,7 +3225,7 @@ window.__ModuleLoader__.load({
             kind === "compat"
               ? h("span", { style: hint }, "兼容 " + Number(counts.ok || 0) + " · 可能不兼容 " + Number(counts.warn || 0) + " · 看不出来 " + Number(counts.unknown || 0))
               : Number(counts.warn || 0) > 0 ? h("span", { style: { ...hint, color: "var(--mp-warn, #E0771B)" } }, "有 " + counts.warn + " 处版本要求对不上（点橙色节点看原因）") : null,
-            h("span", { style: { ...hint, marginLeft: "auto" } }, "来源：插件的 package.json 声明（依赖、peerDependencies、engines 与 dsh 清单）"))))
+            h("span", { style: { ...hint, marginLeft: "auto" } }, "来源：插件的 package.json 声明（依赖、peerDependencies、engines 与 dsh 清单")))))
     }
 
     // —— 社区资源 ——

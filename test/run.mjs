@@ -3294,6 +3294,12 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
   assert(source.includes('setPinned'), '节点右下角的固定图标要能切换')
   assert(source.includes('related.has(node.id)'), '固定后非相关节点要压淡')
   assert(source.includes('共享 ×'), '第三行要标共享次数')
+  assert(source.includes('const TREE_COL = 340'), '两列之间要留出线走的空间（列距 340）')
+  assert(source.includes('const left = a.x <= b.x ? a : b'), '连线要从左边节点的右边出发、接到右边节点的左边')
+  assert(source.includes('const x1 = left.x + TREE_NODE_W'), '起点是左节点的右边缘')
+  assert(source.includes('const x2 = right.x'), '终点是右节点的左边缘')
+  assert(source.includes('linesOnTop'), '连线画在节点上面还是下面要能切')
+  assert(source.includes('const layers = linesOnTop ? [nodeLayer, edgeLayer] : [edgeLayer, nodeLayer]'), '按开关调换绘制顺序')
 })
 
 for (const [state, name, detail] of results) {
