@@ -2442,9 +2442,11 @@ window.__ModuleLoader__.load({
 
       // 界面风格：做成跟「打包策略」一样的三选一卡片；每张卡的配色用的是它自己那套（写死的 hex），
       // 所以不管当前是哪种风格，卡片上看到的就是点下去之后的样子。
+      // 新版卡片的色带：上了主题就跟着主题走（所见即所得）；经典 / 原生这两档没有我们的主题色，就用固定的展示色
+      const followTheme = !classicUiNow && !(theme && theme.id === "native")
       const UI_CHOICES = [
-        { id: "new", title: "新版", note: "分区卡片、章节跳转；卡片、页签、按钮和文字都跟着下面选的主题走。", primary: "var(--mp-primary, #1B7BE8)", accent: "var(--mp-accent, #16C2C8)", page: "var(--mp-card, #ffffff)" }, // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
-        { id: "classic", title: "经典（改版前）", note: "一个颜色都不注入，设置项平铺，完全跟着宿主黑白主题。", primary: "#5B6573", accent: "#9AA4B4", page: "#F7F8FA" }, // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
+        { id: "new", title: "新版", note: "分区卡片、章节跳转；卡片、页签、按钮和文字都跟着下面选的主题走。", primary: followTheme ? "var(--mp-primary, #1B7BE8)" : "#1B7BE8", accent: followTheme ? "var(--mp-accent, #16C2C8)" : "#16C2C8", page: followTheme ? "var(--mp-card, #ffffff)" : "#EEF5FF" }, // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
+        { id: "classic", title: "经典（改版前）", note: "不上美化：方角、无卡片底、无阴影、页签平铺。", primary: "#8A919C", accent: "#C2C8D2", page: "transparent" }, // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
       ]
       const styleBox = h("div", { id: "mp-set-style", style: settingsCard },
         h("div", { style: row },

@@ -125,7 +125,7 @@ export function renderPage({ panel = 'SettingsPanel', props = {}, themeId = 'mis
   return `<!doctype html><html><head><meta charset="utf-8"><style>
 ${css}
 :root{${hostVars}}
-html,body{margin:0;padding:0;background:${host};font-family:"Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;color:#2a2e35}
+html,body{margin:0;padding:0;background:${host};font-family:"Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;color:${hostDark ? '#e8eaee' : '#2a2e35'}}
 body{padding:16px}
 *{box-sizing:border-box}
 button,input,select{font-family:inherit}
