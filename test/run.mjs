@@ -3299,7 +3299,8 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
   assert(source.includes('const x1 = left.x + TREE_NODE_W'), '起点是左节点的右边缘')
   assert(source.includes('const x2 = right.x'), '终点是右节点的左边缘')
   assert(source.includes('linesOnTop'), '连线画在节点上面还是下面要能切')
-  assert(source.includes('const layers = linesOnTop ? [nodeLayer, edgeLayer] : [edgeLayer, nodeLayer]'), '按开关调换绘制顺序')
+  assert(source.includes('key: "edges-under"') && source.includes('key: "edges-over"'), '连线用两遍 group 互斥显示来切层级')
+  assert(source.includes('display: linesOnTop ? "none" : "inline"'), '默认连线在下')
 })
 
 for (const [state, name, detail] of results) {
