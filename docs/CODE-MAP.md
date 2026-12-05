@@ -132,7 +132,7 @@ Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进�
 
 - `runtimeFreshness` L60
 
-### `client.js`（5300 行）
+### `client.js`（5372 行）
 
 客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 四块界面 + 悬浮进度窗
 
@@ -433,7 +433,7 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `testBounds` L113
 - `satisfies` L129（导出）
 
-### `lib/store.mjs`（283 行）
+### `lib/store.mjs`（286 行）
 
 本地状态：settings.json / history.json / 目录路径 / 默认配置与 clamp
 
@@ -444,18 +444,18 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `HOSTS_VERSION` L48（导出常量）
 - `NET_VERSION` L50（导出常量）
 - `DEFAULT_CONFIG` L52（导出常量）
-- `pathsFor` L129（导出）
-- `clampConfig` L142（导出）
-- `loadConfig` L192（导出）
-- `writeJsonAtomic` L215（导出）
-- `saveConfig` L222（导出）
-- `readHistory` L228（导出）
-- `appendHistory` L237（导出）
-- `clearHistory` L245（导出）
-- `removeHistory` L251（导出）
-- `appendLog` L258（导出）
-- `slugify` L268（导出）
-- `ensureDir` L279（导出）
+- `pathsFor` L131（导出）
+- `clampConfig` L144（导出）
+- `loadConfig` L195（导出）
+- `writeJsonAtomic` L218（导出）
+- `saveConfig` L225（导出）
+- `readHistory` L231（导出）
+- `appendHistory` L240（导出）
+- `clearHistory` L248（导出）
+- `removeHistory` L254（导出）
+- `appendLog` L261（导出）
+- `slugify` L271（导出）
+- `ensureDir` L282（导出）
 
 ### `lib/subplugins.mjs`（142 行）
 
@@ -492,7 +492,7 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `playTestJob` L69（导出）
 - `testPayload` L100（导出）
 
-### `lib/theme.mjs`（187 行）
+### `lib/theme.mjs`（201 行）
 
 配色：四套预设（雾蓝/墨绿/暮紫/跟宿主）与自定义主色+附属色，算成 --mp-* CSS 变量（只作用于本插件界面）
 
@@ -502,12 +502,13 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `isHexColor` L67（导出）
 - `mix` L72
 - `readableOn` L90（导出）
-- `themeOf` L102（导出）
-- `rgba` L117
-- `themeVars` L130（导出）
-- `themeActive` L164（导出）
-- `themeCss` L168（导出）
-- `themeOptions` L176（导出）
+- `blend` L103
+- `themeOf` L114（导出）
+- `rgba` L129
+- `themeVars` L142（导出）
+- `themeActive` L178（导出）
+- `themeCss` L182（导出）
+- `themeOptions` L190（导出）
 
 ### `lib/yamlish.mjs`（419 行）
 
