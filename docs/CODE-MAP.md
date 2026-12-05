@@ -130,7 +130,7 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 
 Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度
 
-### `client.js`（4995 行）
+### `client.js`（5016 行）
 
 客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 四块界面 + 悬浮进度窗
 
@@ -490,21 +490,22 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `playTestJob` L69（导出）
 - `testPayload` L100（导出）
 
-### `lib/theme.mjs`（164 行）
+### `lib/theme.mjs`（187 行）
 
 配色：四套预设（雾蓝/墨绿/暮紫/跟宿主）与自定义主色+附属色，算成 --mp-* CSS 变量（只作用于本插件界面）
 
-- `THEME_PRESETS` L22（导出常量）
-- `THEME_IDS` L58（导出常量）
-- `DEFAULT_THEME_ID` L59（导出常量）
-- `isHexColor` L63（导出）
-- `mix` L68
-- `themeOf` L82（导出）
-- `rgba` L97
-- `themeVars` L110（导出）
-- `themeActive` L141（导出）
-- `themeCss` L145（导出）
-- `themeOptions` L153（导出）
+- `THEME_PRESETS` L26（导出常量）
+- `THEME_IDS` L62（导出常量）
+- `DEFAULT_THEME_ID` L63（导出常量）
+- `isHexColor` L67（导出）
+- `mix` L72
+- `readableOn` L90（导出）
+- `themeOf` L102（导出）
+- `rgba` L117
+- `themeVars` L130（导出）
+- `themeActive` L164（导出）
+- `themeCss` L168（导出）
+- `themeOptions` L176（导出）
 
 ### `lib/yamlish.mjs`（419 行）
 
@@ -570,6 +571,7 @@ YAML 子集：只服务 cordis.patch.yml 的读写
 - **改界面文案**：`client.js` 里的中文字面量；`locale/zh.json`、`locale/en.json` 的 `meta.title/description`；`README.md`；`docs/DETAIL.md`；注意测试里有硬断言（例如旧名「整合包市场」不许出现）；市场介绍那段统一改 `docs/MARKET.txt`，再跑 `dev/tools/market-text.mjs` 同步。
 - **加一个附属小插件**：`lib/subplugins.mjs` 的 `SUBPLUGINS` → 新目录的 `manifest.json`（id/apiVersion/configKey/routes）与 `index.mjs`（导出 `*Routes()`）→ `index.js` 的 `mountSubRoutes(...)` → `lib/store.mjs` 的 `DEFAULT_CONFIG` 加开关键 → `lib/plugin-graph.mjs` 的 `SUB_FILES` → `package.json` 的 `files` → `client.js` 的卡片与设置页。
 - **给源文件加/改代码标注**：标注块在文件最上面的 `/** … */`（`@file` 必须等于相对路径，`@role/@risk/@touch` 必需），改完跑 `POST /api/annotate/check` 或 `lib/annotate.mjs` 的 `checkAnnotations()` 自检；新文件加进 `runtimeFiles` 的扫描范围即可。
+- **看整套代码结构**：`docs/ANNOTATIONS.md`（`dev/tools/annotations.mjs` 生成，一页列出每个文件的职责 / 能力 / 改坏的后果），比翻源码快；它过期了 `test/run.mjs` 会红。
 - **改完固定收尾**：`test/run.mjs`、`DSH_MODPACK_OFFLINE=1 test/host-smoke.mjs`、`dev/tools/sync.cjs`、`dev/tools/verify.cjs`、`dev/tools/map.mjs`（刷新本文件）；界面改动可用 `dev/tools/ui-preview.mjs` 导出 HTML 截图核对。
 
 ## 5. 检索示例

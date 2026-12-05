@@ -1,7 +1,7 @@
 /**
  * @file client.js
  * @role 客户端半边：左侧栏「整合包」的全部界面（单文件 React），页签 打包 / 安装导入 / 社区资源 / 插件管理 / 设置与记录，外加进度悬浮窗与插件树浮层
- * @sub 界面、页签、插件管理面板、附属小插件清单、插件树浮层、进度窗（只显示）
+ * @sub 界面、页签、插件管理面板、附属小插件清单、插件树浮层、进度窗（只显示）、配色与界面风格（--mp-* 变量）
  * @exports apply / Page / Home / MarketPanel / PluginBrowser / ModpackBrowser / PluginManagerPanel / SubpluginList / PluginTreeOverlay
  * @reads 只读 /dsh-modpack-kit/api/* 的返回；不碰文件、不发第三方请求（市场 AI 搜索除外，转发给插件市场）
  * @writes 不直接写任何东西：所有写操作都是 POST 给 host
@@ -77,6 +77,18 @@ window.__ModuleLoader__.load({
       const num = Number.parseInt(String(hex).slice(1), 16)
       return "rgba(" + ((num >> 16) & 255) + "," + ((num >> 8) & 255) + "," + (num & 255) + "," + alpha + ")"
     }
+    // 与 lib/theme.mjs 的 readableOn 同一套算法：底色亮就用黑字，暗就用白字。
+    // 之前一律写死 #ffffff，遇到琥珀 / 樱粉 / 青这类浅色底就白字看不见。
+    const readableOn = (hex) => {
+      if (!hexOk(hex)) return "#ffffff" // lint-allow-color：前景色只有黑 / 白两种，不参与主题变量
+      const channel = (offset) => {
+        const value = Number.parseInt(String(hex).slice(offset, offset + 2), 16) / 255
+        return value <= 0.03928 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)
+      }
+      const luminance = 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
+      // 0.35 是折中阈值，与 lib/theme.mjs 保持一致：深色底白字、浅色底黑字。
+      return luminance > 0.35 ? "#1b1d21" : "#ffffff" // lint-allow-color：同上，按底色亮度二选一
+    }
     const localThemeVars = (primary, accent) => {
       if (!hexOk(primary)) return {}
       const page = shade(primary, "white", 0.94)
@@ -84,9 +96,12 @@ window.__ModuleLoader__.load({
         "--mp-primary": primary,
         "--mp-primary-strong": shade(primary, "black", 0.18),
         "--mp-primary-soft": shade(primary, "white", 0.88),
-        "--mp-on-primary": "#ffffff",
+        "--mp-on-primary": readableOn(primary),
         "--mp-accent": hexOk(accent) ? accent : primary,
+        "--mp-accent-strong": shade(hexOk(accent) ? accent : primary, "black", 0.62),
         "--mp-accent-soft": shade(hexOk(accent) ? accent : primary, "white", 0.86),
+        "--mp-on-accent": readableOn(hexOk(accent) ? accent : primary),
+        "--mp-on-soft": shade(primary, "black", 0.74),
         "--mp-line": shade(primary, "white", 0.8),
         "--mp-line-strong": shade(primary, "white", 0.62),
         "--mp-hover": shade(primary, "white", 0.92),
@@ -112,7 +127,7 @@ window.__ModuleLoader__.load({
         return { id: "custom", label: "自定义", primary, accent, vars: localThemeVars(primary, accent) }
       }
       const pair = THEME_FALLBACK[wanted]
-      if (!pair) return { id: "native", label: "跟 DSH 原生（黑白）", primary: "", accent: "", vars: {} }
+      if (!pair) return { id: "native", label: "跟 DSH 原生（黑 / 白）", primary: "", accent: "", vars: {} }
       return { id: wanted, label: wanted, primary: pair[0], accent: pair[1], vars: localThemeVars(pair[0], pair[1]) }
     }
     const setLiveTheme = (next) => {
@@ -2313,7 +2328,7 @@ window.__ModuleLoader__.load({
         { id: "mist", label: "雾蓝（PCL 色系）", recommended: true, primary: "#1B7BE8", accent: "#16C2C8", note: "标题栏蓝 + 青，白卡片、浅蓝渐变底", swatch: ["#1B7BE8", "#16C2C8", "#EEF5FF"] }, // lint-allow-color：预设色板
         { id: "forest", label: "墨绿 + 琥珀", primary: "#2E7D6B", accent: "#E0A33E", note: "安静一点，适合长时间看列表", swatch: ["#2E7D6B", "#E0A33E", "#F2F7F5"] }, // lint-allow-color：预设色板
         { id: "dusk", label: "暮紫 + 樱粉", primary: "#6A5AE0", accent: "#F2A0A8", note: "夜间观感更柔，暗色下偏蓝紫", swatch: ["#6A5AE0", "#F2A0A8", "#F4F2FF"] }, // lint-allow-color：预设色板
-        { id: "native", label: "跟 DSH 原生（黑白）", primary: "", accent: "", note: "不注入任何颜色，完全跟着宿主主题走", swatch: [] },
+        { id: "native", label: "跟 DSH 原生（黑 / 白）", primary: "", accent: "", note: "底色是黑是白，跟着系统的夜间 / 白天走；不注入任何颜色", swatch: [] },
       ] // lint-allow-color：预设色板，就是这几个颜色本身
       const providedPresets = Array.isArray(props.status && props.status.themePresets) ? props.status.themePresets : []
       const presets = providedPresets.length ? providedPresets : LOCAL_PRESETS
@@ -2326,7 +2341,7 @@ window.__ModuleLoader__.load({
           h("span", { style: { flex: "2", background: themeVarsNow["--mp-primary"] || "var(--dsw-alias-bg-l1, var(--mp-on-primary, #fff))" } }),
           h("span", { style: { flex: "1", background: themeVarsNow["--mp-accent"] || "var(--mp-line, var(--dsw-alias-bg-l2, #eee))" } }),
           h("span", { style: { flex: "3", background: themeVarsNow["--mp-page"] || "var(--dsw-alias-bg-l1, var(--mp-on-primary, #fff))" } })),
-        h("div", { style: hint }, "主色管重点（主按钮、选中页签），附属色管强调（选中竖条、开关、进度条）。选「跟 DSH 原生」就一个颜色都不注入，完全跟着宿主主题走。"),
+        h("div", { style: hint }, "主色管重点（主按钮、选中页签），附属色管强调（筛选胶囊、开关、进度条）。选「跟 DSH 原生（黑 / 白）」时一个颜色都不注入，底色是黑是白跟着系统的夜间 / 白天走。"),
         h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
           presets.map((preset) => {
             const on = String(cfg.themeId || "mist") === preset.id
@@ -2367,13 +2382,13 @@ window.__ModuleLoader__.load({
       // 界面风格：做成跟「打包策略」一样的三选一卡片；每张卡的配色用的是它自己那套（写死的 hex），
       // 所以不管当前是哪种风格，卡片上看到的就是点下去之后的样子。
       const UI_CHOICES = [
-        { id: "new", title: "新版（蓝白）", note: "蓝白配色、分区卡片、章节跳转；颜色跟着下面「配色与外观」走。", primary: "#1B7BE8", accent: "#16C2C8", page: "#EEF5FF" }, // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
+        { id: "new", title: "新版", note: "分区卡片、章节跳转；卡片、页签、按钮和文字都跟着下面选的主题走。", primary: "var(--mp-primary, #1B7BE8)", accent: "var(--mp-accent, #16C2C8)", page: "var(--mp-card, #ffffff)" }, // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
         { id: "classic", title: "经典（改版前）", note: "一个颜色都不注入，设置项平铺，完全跟着宿主黑白主题。", primary: "#5B6573", accent: "#9AA4B4", page: "#F7F8FA" }, // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
       ]
       const styleBox = h("div", { id: "mp-set-style", style: settingsCard },
         h("div", { style: row },
           h("span", { style: strong }, "界面风格"),
-          h("span", { style: { ...hint, marginLeft: "auto" } }, classicUiNow ? "现在是改版前的样子" : "现在是新版（蓝白）")),
+          h("span", { style: { ...hint, marginLeft: "auto" } }, classicUiNow ? "现在是改版前的样子" : "现在是新版")),
         h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
           UI_CHOICES.map((choice) => {
             const on = choice.id === (classicUiNow ? "classic" : "new")

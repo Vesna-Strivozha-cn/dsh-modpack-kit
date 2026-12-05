@@ -14,6 +14,7 @@ import { normalizeManifest } from '../lib/manifest.mjs'
 import { checkCompatibility } from '../lib/compat.mjs'
 import { buildPack, PackRefused, captureConfigs } from '../lib/pack.mjs'
 import { inspectPackBuffer, installPack } from '../lib/install.mjs'
+import { collectAnnotations } from '../lib/annotate.mjs'
 import { DEFAULT_CONFIG, clampConfig, appendHistory, readHistory, clearHistory, removeHistory } from '../lib/store.mjs'
 import { listInstalled } from '../lib/profile.mjs'
 import { assertAllowedUrl, parseCurlResponse, NET_DEFAULTS } from '../lib/net.mjs'
@@ -22,7 +23,7 @@ import { renderPanel } from '../dev/tools/ui-preview.mjs'
 import { marketSummary, searchMarket, findMarketPack } from '../lib/modpack-catalog.mjs'
 import { parseMarketText, diffTargets, communityInHeadline } from '../dev/tools/market-text.mjs'
 import { testModeOn, playTestJob, testStepsFor, testNote } from '../lib/testmode.mjs'
-import { THEME_PRESETS, themeOf, themeVars, themeCss, isHexColor, themeOptions } from '../lib/theme.mjs'
+import { THEME_PRESETS, themeOf, themeVars, themeCss, isHexColor, themeOptions, readableOn } from '../lib/theme.mjs'
 import { buildRelations } from '../lib/plugin-graph.mjs'
 
 const results = []
@@ -2306,7 +2307,7 @@ test('设置页真的能渲染出「界面风格」与「配色与外观」两�
   for (const word of ['界面风格', '配色与外观', '测试模式', '附属小插件', '显示位置', '最近记录']) {
     assert(text.includes(word), '设置页渲染里要有「' + word + '」')
   }
-  assert(text.includes('新版（蓝白）') && text.includes('经典（改版前）'), '界面风格两种都要能选')
+  assert(text.includes('新版') && text.includes('经典（改版前）'), '界面风格两种都要能选')
   // 经典模式：配色块整块不出现
   seen.length = 0
   walk(mod.SettingsPanel({ status: { ...status, uiStyle: 'classic' }, onOpenTree: () => {} }))
@@ -3063,6 +3064,52 @@ await testAsync('测试模式：所有写本机 / 联网的入口都只演流程
   assert(clientText.includes('patch({ testMode: v })'), '开关要能写回设置')
   assert(clientText.includes('所有操作只走流程'), '开关文案要说清是只走流程')
 })
+
+// —— 配色可读性：浅底黑字、深底白字 ——
+{
+  const mist = themeVars(themeOf({ themeId: 'mist' }))
+  const forest = themeVars(themeOf({ themeId: 'forest' }))
+  const dusk = themeVars(themeOf({ themeId: 'dusk' }))
+  assert(mist['--mp-on-primary'] === '#ffffff', '雾蓝的蓝底要配白字')
+  assert(forest['--mp-on-accent'] === '#1b1d21', '琥珀这种浅色底要配黑字，不能白字糊住')
+  assert(dusk['--mp-on-accent'] === '#1b1d21', '樱粉也是浅色底，要黑字')
+  assert(readableOn('#ffffff') === '#1b1d21' && readableOn('#000000') === '#ffffff', 'readableOn 两头要正确')
+  for (const id of ['mist', 'forest', 'dusk']) {
+    const vars = themeVars(themeOf({ themeId: id }))
+    assert(/^#[0-9a-f]{6}$/u.test(vars['--mp-accent-strong']), id + ' 要有 accent-strong（浅底上的深一档强调色）')
+  }
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const cli = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
+  assert(cli.includes('const readableOn = (hex) =>'), '客户端要自己算一份可读前景色（宿主回包没有 theme 时也能用）')
+  assert(cli.includes('var(--mp-on-primary, #fff)'), '主按钮/标题带上的字要用 --mp-on-primary')
+  results.push(['ok', '配色可读性：深底白字、浅底黑字，accent-strong 有定义', ''])
+}
+
+// —— 文案：界面风格只说「新版」，原生预设讲清楚黑 / 白跟着系统 ——
+{
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const cli = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
+  assert(cli.includes('title: "新版"'), '界面风格卡标题就写「新版」，不再写死蓝白')
+  assert(!cli.includes('新版（蓝白）'), '不该再出现「新版（蓝白）」这种把配色调死的写法')
+  assert(cli.includes('跟着系统的夜间 / 白天走'), '「跟 DSH 原生」要说明黑 / 白跟着系统夜间白天')
+  assert(cli.includes('var(--mp-primary, #1B7BE8)'), '新版卡的色带要跟着当前主题走，而不是固定蓝')
+  results.push(['ok', '文案：界面风格叫「新版」，原生预设说明黑白跟系统走', ''])
+}
+
+// —— 标注总表与源码同步（docs/ANNOTATIONS.md 不能是旧的）——
+{
+  const { renderAnnotations } = await import('../dev/tools/annotations.mjs')
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const collected = collectAnnotations(root)
+  assert(collected.missing.length === 0, '源码里不能有漏标的文件：' + collected.missing.join('、'))
+  const target = path.join(root, 'docs', 'ANNOTATIONS.md')
+  const fresh = renderAnnotations(collected)
+  if (fs.existsSync(target)) {
+    const old = fs.readFileSync(target, 'utf8')
+    assert(old === fresh, 'docs/ANNOTATIONS.md 过期了，跑一次 dev/tools/annotations.mjs')
+  }
+  results.push(['ok', '代码标注：' + collected.counts.annotated + ' 个文件都标了，总表与源码一致', ''])
+}
 
 for (const [state, name, detail] of results) {
   if (state === 'ok') console.log('ok   ' + name)
