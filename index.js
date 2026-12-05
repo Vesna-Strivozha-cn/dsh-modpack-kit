@@ -1635,8 +1635,18 @@ const COVER_MAX_BYTES = 300 * 1024
           job.cancelled = false
           job.status = 'done'
           job.pct = 100
-          job.note = result.failed ? '更新完成，' + result.failed + ' 个没成功（点开看原因）' : '全部更新完成（' + result.updated + ' 个）'
-          job.data = { ...result, skipped: (job.data && job.data.skipped) || [] }
+          job.note = result.failed
+            ? '更新完成：' + result.updated + ' 个装上、' + result.failed + ' 个失败' + (result.unverified ? '、' + result.unverified + ' 个版本没变' : '')
+            : result.unverified
+              ? '更新完成：' + result.updated + ' 个装上，其中 ' + result.unverified + ' 个版本没变（仍在可更新里）'
+              : '全部更新完成（' + result.updated + ' 个，版本都核对过）'
+          job.data = {
+            ...result,
+            skipped: (job.data && job.data.skipped) || [],
+            // 装完的真实版本：界面按这个把「已经真更新掉的」从可更新里摘掉
+            verifiedNames: (result.results || []).filter((row) => row.ok && row.verified).map((row) => row.name),
+            unverifiedNames: (result.results || []).filter((row) => row.ok && row.verified === false).map((row) => row.name),
+          }
         } catch (error) {
           const message = String((error && error.message) || error)
           const running = job.steps.find((step) => step.state === 'running')

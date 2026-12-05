@@ -3460,7 +3460,22 @@ window.__ModuleLoader__.load({
             const body = await res.json()
             const list = body && Array.isArray(body.jobs) ? body.jobs : []
             const running = list.some((job) => job && job.status === "running" && ["install", "update", "reinstall", "backup"].includes(job.kind))
-            if (alive && !running) { setWatching(false); await load(true) }
+            if (alive && !running) {
+              // 任务刚结束：先按磁盘上的真实版本重读一次，再判断「哪些是真更新了、哪些还留在可更新里」
+              setWatching(false)
+              const done = list.filter((job) => job && job.kind === "update" && job.status === "done" && job.data).slice(-1)[0]
+              const verified = done && Array.isArray(done.data.verifiedNames) ? done.data.verifiedNames : []
+              const unverified = done && Array.isArray(done.data.unverifiedNames) ? done.data.unverifiedNames : []
+              const failedNames = done && Array.isArray(done.data.results) ? done.data.results.filter((row) => row && row.ok === false).map((row) => row.name) : []
+              await load(true)
+              if (verified.length || unverified.length || failedNames.length) {
+                const bits = []
+                if (verified.length) bits.push("已更新并核对 " + verified.length + " 个")
+                if (unverified.length) bits.push(unverified.length + " 个版本没变、仍留在可更新里（" + unverified.slice(0, 3).join("、") + (unverified.length > 3 ? " 等" : "") + "）")
+                if (failedNames.length) bits.push(failedNames.length + " 个失败（" + failedNames.slice(0, 3).join("、") + (failedNames.length > 3 ? " 等" : "") + "）")
+                setMsg(bits.join(" · "))
+              }
+            }
           } catch { /* 轮询失败下次再试 */ }
         }, 1200)
         return () => { alive = false; clearInterval(timer) }

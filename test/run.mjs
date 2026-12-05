@@ -2743,7 +2743,8 @@ test('装完 / 更新完不用手点刷新，列表自己重读（点完按钮�
   assert(source.includes('const [watching, setWatching] = useState(false)'), '要有一个「盯着后台任务」的开关')
   assert(source.includes('fetch(API + "/jobs")'), '要轮询任务队列，别靠人点刷新')
   assert(/\["install", "update", "reinstall", "backup"\]/.test(source), '装 / 更新 / 重装 / 备份跑完都算')
-  assert(source.includes('setWatching(false); await load(true)'), '跑完要自己重读列表')
+  assert(source.includes('setWatching(false)') && source.includes('await load(true)'), '跑完要自己重读列表')
+  assert(source.includes('done.data.verifiedNames'), '跑完还要按真实版本核对一遍')
   assert((source.match(/if \(res\.job\) setWatching\(true\)/g) || []).length >= 2, '一键更新与重装都要开始盯')
   const server = fs.readFileSync(path.join(root, 'index.js'), 'utf8')
   assert(server.includes('names: targets.map((item) => item.name)'), '一键更新要回 job')
@@ -3463,6 +3464,20 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     assert(cli.includes('onClick: () => checkUpdates(true)'), '可更新栏要能手动再查')
     assert(cli.includes('"检查更新")'), '按钮文案要是「检查更新」')
     results.push(['ok', '插件管理：打开即查更新，可更新栏可手动刷新', ''])
+  }
+
+  // 更新后按磁盘上的真实版本核对，并把成功的从可更新里摘掉
+  {
+    const pm = fs.readFileSync(new URL('../lib/plugin-manager.mjs', import.meta.url), 'utf8')
+    const idx = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+    const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    assert(pm.includes('const verified = Boolean(installed) && (!to || installed === to)'), '要以装完的真实版本判定是否更新成功')
+    assert(pm.includes('changed: installed !== before'), '要记录版本是否真的变了')
+    assert(pm.includes('const unverified = okRows.filter((row) => row.verified === false)'), '要单独统计版本没变的')
+    assert(idx.includes('verifiedNames: (result.results || []).filter((row) => row.ok && row.verified)'), '任务结果要带「真更新了」的名字')
+    assert(cli.includes('done.data.verifiedNames'), '界面要读这份名单')
+    assert(cli.includes('仍留在可更新里'), '版本没变的要明确说还在可更新里')
+    results.push(['ok', '更新：装完核对真实版本，成功的即时移出可更新', ''])
   }
 
 for (const [state, name, detail] of results) {
