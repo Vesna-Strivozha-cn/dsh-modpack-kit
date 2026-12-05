@@ -3205,6 +3205,41 @@ await testAsync('测试模式：所有写本机 / 联网的入口都只演流程
   results.push(['ok', '宿主变量名都在白名单里（' + used.size + ' 个）', ''])
 }
 
+await testAsync("插件树：勾中的插件要摊开自己的前置条件，长名字中间省略不糊成一片", async () => {
+  const { buildRelations, listTreeCandidates } = await import('../lib/plugin-graph.mjs')
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-tree-pre-'))
+  try {
+    const mk = (name, version, extra = {}) => {
+      const target = path.join(dir, 'node_modules', name)
+      fs.mkdirSync(target, { recursive: true })
+      fs.writeFileSync(path.join(target, 'package.json'), JSON.stringify({ name, version, ...extra }))
+    }
+    mk('dsh-x', '1.2.3', { dependencies: { 'dsh-y': '^2.0.0', 'dsh-gone': '^1.0.0' }, peerDependencies: { '@deepseek-ai/dsh-host': '>=0.1.5-rc.1' } })
+    mk('dsh-y', '1.0.0')
+    const rel = buildRelations(root, dir, {}, ['dsh-x'])
+    const node = rel.nodes.find((item) => item.id === 'plugin:dsh-x')
+    assertEqual(Boolean(node), true, '勾中的插件要有根节点')
+    assertEqual((node.requires || []).length, 3, '根节点要列全前置：2 个依赖 + 1 条版本要求')
+    assertEqual(String(node.requiresText).startsWith('前置 3 项'), true, '根节点写「前置 N 项」：' + node.requiresText)
+    assertEqual((node.missingRequires || []).includes('dsh-gone'), true, '缺的那条要单独标出来')
+    assertEqual(String(node.detail['前置条件']).includes('dsh-gone'), true, '详情里逐条列前置')
+    assertEqual(String(node.detail['前置条件']).includes('>=0.1.5-rc.1'), true, '版本要求也要列')
+    const row = listTreeCandidates(root, dir, {}, null).items.find((item) => item.name === 'dsh-x')
+    assertEqual(row && row.requires, 3, '候选清单要带「前置几项」')
+    assertEqual(row && row.missing, 1, '候选清单要带「缺几项」')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+  const cli = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
+  assertEqual(cli.includes('function treeLayout(nodes, edges)'), true, '布局要按边分列，不能只按节点自带 col 堆')
+  assertEqual(cli.includes('const layout = treeLayout(nodes, edges)'), true, '调用时把边传进去（列由边算出来）')
+  assertEqual(cli.includes('const hideRoutes = kind !== "compat" && !showRoutes'), true, '相关性视图默认把接口收起来，别把前置条件挤到一屏之外')
+  assertEqual(cli.includes('function treeEllipsis(text, max)'), true, '长名字要中间省略')
+  assertEqual(cli.includes('treeEllipsis(node.label, 26)'), true, '节点标题用中间省略')
+  assertEqual(cli.includes('treeCut(node.label, 20)'), false, '别再砍尾巴截成一排相同的盒子')
+})
+
 for (const [state, name, detail] of results) {
   if (state === 'ok') console.log('ok   ' + name)
   else console.log('FAIL ' + name + '\n' + detail)

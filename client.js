@@ -2755,24 +2755,71 @@ window.__ModuleLoader__.load({
     const TREE_KIND_TEXT = { plugin: "插件", dep: "依赖", peer: "版本要求", user: "被谁用", subplugin: "附属小插件", route: "接口" }
     const TREE_VERDICT_TEXT = { ok: "兼容", warn: "可能不兼容", unknown: "看不出来" }
 
-    function treeLayout(nodes) {
+    function treeLayout(nodes, edges) {
+      const list = Array.isArray(nodes) ? nodes : []
+      const byId = new Map(list.map((node) => [node.id, node]))
+      const parents = new Map()
+      const children = new Map()
+      for (const edge of Array.isArray(edges) ? edges : []) {
+        if (!byId.has(edge.from) || !byId.has(edge.to)) continue
+        if (!children.has(edge.from)) children.set(edge.from, [])
+        children.get(edge.from).push(edge.to)
+        if (!parents.has(edge.to)) parents.set(edge.to, [])
+        parents.get(edge.to).push(edge.from)
+      }
+      // 列只由「离根几步」决定：勾中的插件在 0，它要的（依赖 / 版本要求）在 1，要它的在 2
+      const roots = list.filter((node) => node.kind === "plugin" || node.kind === "main").map((node) => node.id)
+      const depth = new Map(roots.map((id) => [id, 0]))
+      const queue = roots.slice()
+      while (queue.length) {
+        const id = queue.shift()
+        for (const next of children.get(id) || []) {
+          if (depth.has(next)) continue
+          depth.set(next, Math.min(3, (depth.get(id) || 0) + 1))
+          queue.push(next)
+        }
+      }
+      for (const node of list) if (!depth.has(node.id)) depth.set(node.id, 1)
       const byCol = new Map()
-      for (const node of nodes || []) {
-        const col = Math.max(0, Math.min(3, Number(node.col) || 0))
+      for (const node of list) {
+        const col = Math.max(0, Math.min(3, depth.get(node.id) || 0))
         if (!byCol.has(col)) byCol.set(col, [])
         byCol.get(col).push(node)
       }
-      const cols = [...byCol.keys()].sort((a, b) => a - b)
       const placed = new Map()
-      let rows = 1
+      const yOf = new Map()
+      const cols = [...byCol.keys()].sort((a, b) => a - b)
       for (const col of cols) {
-        const list = byCol.get(col)
-        rows = Math.max(rows, list.length)
-        list.forEach((node, index) => {
-          placed.set(node.id, { node, x: col * TREE_COL, y: (index - (list.length - 1) / 2) * TREE_ROW })
-        })
+        const items = byCol.get(col).slice()
+        if (col > 0) {
+          // 按「父节点的纵向位置」排序：谁连着上面那个，就摆在它旁边，线不容易交叉
+          const score = (node) => {
+            const ys = (parents.get(node.id) || []).map((id) => yOf.get(id)).filter((value) => typeof value === "number")
+            return ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : Number.MAX_SAFE_INTEGER
+          }
+          items.sort((a, b) => score(a) - score(b) || String(a.label || "").localeCompare(String(b.label || "")))
+        }
+        let y = 0
+        for (const node of items) {
+          placed.set(node.id, { node, x: col * TREE_COL, y })
+          yOf.set(node.id, y)
+          y += TREE_ROW + (col === 0 ? 14 : 0)
+        }
       }
-      return { placed, cols: cols.length, rows }
+      const maxRows = cols.length ? Math.max(...cols.map((col) => (byCol.get(col) || []).length)) : 1
+      return { placed, cols: cols.length, rows: maxRows }
+    }
+
+    // 名字用「中间省略」：长名字前面几个字都一样（dsh-plugin-wallpaper-…）时，
+    // 砍尾巴会砍成一排相同的盒子，留头留尾才分得清是哪个。
+    function treeEllipsis(text, max) {
+      const value = String(text === undefined || text === null ? "" : text)
+      const chars = Array.from(value)
+      if (chars.length <= max) return value
+      const keep = Math.max(2, max - 1)
+      const head = Math.ceil(keep / 2)
+      const tail = Math.floor(keep / 2)
+      return chars.slice(0, head).join("") + "…" + chars.slice(chars.length - tail).join("")
     }
 
     function treeCut(text, max) {
@@ -2795,6 +2842,7 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState("")
       const [view, setView] = useState({ x: 150, y: 320, k: 1 })
       const [active, setActive] = useState("")
+      const [showRoutes, setShowRoutes] = useState(false)
       const [query, setQuery] = useState("")
       const holder = useRef(null)
       const drag = useRef(null)
@@ -2884,9 +2932,15 @@ window.__ModuleLoader__.load({
         setPicked((prev) => (prev.includes(name) ? prev.filter((item) => item !== name) : prev.concat([name]).slice(0, 12)))
       }
 
-      const layout = treeLayout(data ? data.nodes : [])
-      const nodes = (data && Array.isArray(data.nodes)) ? data.nodes : []
-      const edges = (data && Array.isArray(data.edges)) ? data.edges : []
+      // 相关性视图只留「插件 / 依赖 / 版本要求 / 被谁用」；接口那 13 个节点默认收起来，
+      // 否则一屏全是 /api/…，真正想知道的前置条件被挤到看不见。
+      const rawNodes = (data && Array.isArray(data.nodes)) ? data.nodes : []
+      const rawEdges = (data && Array.isArray(data.edges)) ? data.edges : []
+      const hideRoutes = kind !== "compat" && !showRoutes && !query.trim()
+      const nodes = hideRoutes ? rawNodes.filter((node) => node.kind !== "route" && node.kind !== "subplugin") : rawNodes
+      const kept = new Set(nodes.map((node) => node.id))
+      const edges = hideRoutes ? rawEdges.filter((edge) => kept.has(edge.from) && kept.has(edge.to)) : rawEdges
+      const layout = treeLayout(nodes, edges)
       const needle = query.trim().toLowerCase()
       const hit = (node) => !needle || String(node.label || "").toLowerCase().indexOf(needle) >= 0 || String(node.id || "").toLowerCase().indexOf(needle) >= 0
       const activeNode = active ? (layout.placed.get(active) || {}).node : null
@@ -2902,16 +2956,25 @@ window.__ModuleLoader__.load({
         h("input", { type: "checkbox", checked: picked.includes(item.name), onChange: () => togglePick(item.name), style: { marginTop: "2px" } }),
         h("span", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "1px" } },
           h("span", { style: { fontSize: "12.5px", wordBreak: "break-all" } }, item.title || item.name),
-          h("span", { style: { ...hint, fontSize: "11px" } }, (item.self ? "本插件 · " : item.installed ? "已装 · " : "市场 · ") + (item.version || "?") + (item.category ? " · " + item.category : ""))))
+          h("span", { style: { ...hint, fontSize: "11px" } },
+            (item.self ? "本插件 · " : item.installed ? "已装 · " : "市场 · ") + (item.version || "?") + (item.category ? " · " + item.category : ""),
+            item.installed && item.requires
+              ? h("span", { style: { marginLeft: "6px", color: item.missing ? "var(--mp-warn, #E0771B)" : "var(--mp-ok, #2bb673)" } },
+                "前置 " + item.requires + (item.missing ? " · 缺 " + item.missing : " · 齐"))
+              : null)))
 
       return h("div", { style: { position: "fixed", inset: 0, zIndex: 9999, background: "rgba(8, 10, 16, 0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: "24px" } },
         h("div", { style: { position: "relative", width: "min(1320px, 97vw)", height: "min(800px, 93vh)", background: "var(--mp-card, var(--dsw-alias-bg-base, #fff))", color: "var(--mp-text, var(--dsw-alias-label-primary))", borderRadius: "12px", border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", display: "flex", flexDirection: "column", overflow: "hidden" } },
           h("div", { style: { display: "flex", alignItems: "center", gap: "10px", padding: "12px 14px", borderBottom: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", flexWrap: "wrap" } },
             h("span", { style: { fontSize: "14px", fontWeight: 600 } }, "插件树"),
             h("span", { style: hint }, "勾插件看它的相关性 · 点节点看详情 · 滚轮缩放 · 按住空白拖动"),
+            h("span", { style: { ...hint, fontSize: "11px" } }, "第 1 列是勾中的插件、第 2 列是它要的、第 3 列是要它的；蓝=插件、黄=依赖、紫=版本要求、绿=被谁用；橙边=不满足、灰点=看不出来"),
             h("div", { style: { ...row, marginLeft: "10px" } },
               h("button", { type: "button", style: kind === "plugin" ? chipOn : chipBtn, onClick: () => setKind("plugin") }, "相关性"),
-              h("button", { type: "button", style: kind === "compat" ? chipOn : chipBtn, onClick: () => setKind("compat") }, "兼容性")),
+              h("button", { type: "button", style: kind === "compat" ? chipOn : chipBtn, onClick: () => setKind("compat") }, "兼容性"),
+              kind === "plugin"
+                ? h("button", { type: "button", style: showRoutes ? chipOn : chipBtn, title: "把附属小插件与它们各自的接口也画出来（节点会多很多）", onClick: () => setShowRoutes(!showRoutes) }, showRoutes ? "收起接口" : "显示接口")
+                : null),
             h("input", { style: { ...input, width: "170px", marginLeft: "auto" }, placeholder: "搜节点名或 id", value: query, onChange: (e) => setQuery(e.target.value) }),
             h("button", { type: "button", style: chipBtn, onClick: () => setView({ x: 150, y: 320, k: 1 }) }, "居中"),
             h("button", { type: "button", style: chipBtn, onClick: () => zoom(1.2) }, "放大"),
@@ -2980,8 +3043,9 @@ window.__ModuleLoader__.load({
                       },
                       h("rect", { width: TREE_NODE_W, height: TREE_NODE_H, rx: 9, fill: "var(--dsw-alias-bg-base, var(--mp-on-primary, #fff))", stroke: chosen ? color : color, strokeWidth: chosen ? 2.6 : 1.4 }),
                       h("rect", { width: 4, height: TREE_NODE_H, rx: 2, fill: color }),
-                      h("text", { x: 12, y: 21, fontSize: 12.5, fontWeight: 600, fill: "currentColor" }, treeCut(node.label, 20)),
-                      h("text", { x: 12, y: 39, fontSize: 10.5, fill: "rgba(128,128,128,0.95)" }, treeCut(node.sub || TREE_KIND_TEXT[node.kind] || node.kind, 26)),
+                      h("text", { x: 12, y: 21, fontSize: 12.5, fontWeight: 600, fill: "currentColor" }, treeEllipsis(node.label, 26)),
+                      h("text", { x: 12, y: 38, fontSize: 10, fill: "rgba(128,128,128,0.95)" }, treeEllipsis(node.sub || TREE_KIND_TEXT[node.kind] || node.kind, 30)),
+                      h("text", { x: 12, y: 50, fontSize: 9, fill: color }, treeEllipsis(TREE_KIND_TEXT[node.kind] || node.kind, 16)),
                       node.compat && node.compat !== "ok"
                         ? h("circle", { cx: TREE_NODE_W - 12, cy: 12, r: 4.5, fill: TREE_KIND_COLOR[node.compat] || "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))" })
                         : null)
@@ -5102,7 +5166,8 @@ window.__ModuleLoader__.load({
     exports.SettingsPanel = SettingsPanel
     exports.Icon = Icon
     exports.HOST_VARS = HOST_VARS // 预览器复用同一张「原生模式」映射表，避免两处各写一份
-    exports.CLASSIC_VARS = CLASSIC_VARS // 同理：预览器要能按经典模式出图，否则看到的还是「主题色」
+    exports.CLASSIC_VARS = CLASSIC_VARS
+    exports.__treeLayout = treeLayout // 只给预览与自检用：按同一份数据摆一遍，截图核对布局 // 同理：预览器要能按经典模式出图，否则看到的还是「主题色」
 
     return module.exports
   },
