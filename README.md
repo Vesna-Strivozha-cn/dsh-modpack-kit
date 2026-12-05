@@ -172,6 +172,8 @@ ELECTRON_RUN_AS_NODE=1 "<DeepSeek Harness.exe>" test/host-smoke.mjs    # HTTP �
 ELECTRON_RUN_AS_NODE=1 "<DeepSeek Harness.exe>" dev/tools/e2e-suite.mjs # 端到端
 ```
 
+界面改完想先看效果：`ELECTRON_RUN_AS_NODE=1 "<DeepSeek Harness.exe>" dev/tools/ui-preview.mjs SettingsPanel mist` 会导出一张 HTML（打印出来的路径），用无头浏览器截图即可当验收图；它渲染的是真组件，不是手画的 mock。
+
 改完源码要 `node dev/tools/sync.cjs` 同步到 profile 副本（profile 里是硬链接拷贝，不是软链），再 `node dev/tools/verify.cjs` 校验。
 
 目录：`index.js` 宿主路由、`client.js` 前端（React，单文件）、`lib/` 打包/安装/扫描/市场目录等纯 ESM、`assets/install-stub.mjs` 包内独立安装器、`docs/DETAIL.md` 插件详情页正文。
@@ -188,6 +190,8 @@ ELECTRON_RUN_AS_NODE=1 "<DeepSeek Harness.exe>" dev/tools/e2e-suite.mjs # 端到
 * 整片铺满：两屏（侧栏一屏、插件页一屏）的根节点都铺主题渐变，滚动时渐变跟着内容走，不会再露一条宿主的黑底；浮层、弹窗、插件树优先用主题卡片色，暗色主题下不会出现深底深字。
 * 界面上不再写死颜色：`dev/tools/lint.mjs` 会拦住 `client.js` 里没套 `var(--mp-*, 兜底)` 的色号，以后新加界面也不会漏掉主题（canvas 这类不解析 `var()` 的地方用 `lint-allow-color` 就地豁免）。
 * 新增「配色与外观」：设置里第一格，四套预设（雾蓝 PCL 色系 / 墨绿+琥珀 / 暮紫+樱粉 / 跟 DSH 原生黑白）+ 自定义主色与附属色两个 hex 输入。选了就**立刻换**（不用刷新）：整片界面都跟着走——标题带、页底渐变、页签胶囊、卡片底色与阴影、按钮、输入框、进度窗、插件树节点；选「跟 DSH 原生」就一个颜色都不注入。
+* 点一下配色就换，不用刷新：设置回包里就带着算好的变量；万一宿主是老版本（回包里没有主题），客户端按同一套规则自己算一份，选中的预设也改由本地配置决定——之前是等下一次拉状态，看着就像「按钮没变」。
+* 第二个颜色（附属色）真的用上：选中的筛选胶囊、页签下沿、进度条渐变、开关与复选框、设置页的章节条、卡片的淡色底；主色管按钮与标题带。
 * 「插件树」右侧改成按关系的固定口径显示：版本要求 → 要求方 → 已装版本 → 树来源 → 是否安装；没装的插件写「无 / 否」，不再空着。
 * 「插件管理」的子包缩进挂在父插件下面，父项带「▾ 子包 N」开关，收起后整组不画（不是变灰）。
 * 设置页重排：顶部一排章节（配色 / 测试模式 / 附属小插件 / 显示位置 / 扫描与安装 / 网络 / 信任清单 / 插件目录 / 社区资源 / 记录 / 位置）可直接跳，每块统一成左侧一条附属色的卡片。

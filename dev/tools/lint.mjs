@@ -82,6 +82,8 @@ for (const file of CLIENT_FILES) {
     if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) return
     // 个别地方（canvas 的 fillStyle、图片底色）不解析 var()，允许就地允许
     if (trimmed.includes('lint-allow-color')) return
+    // --mp-* 变量表本身就是「色号 → 变量名」的映射，写 hex 是它的职责
+    if (/^"--mp-[a-z0-9-]+":/u.test(trimmed)) return
     // 整行必须落在 var(--mp-…) 的兜底里，或者明确是遮罩用的 rgba/黑色
     const bare = line.replace(/var\(--mp-[a-z0-9-]+\s*,[^)]*(?:\{[^}]*\})?\)/gu, '')
     if (HEX_RE.test(bare)) {

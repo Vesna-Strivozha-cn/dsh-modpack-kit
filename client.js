@@ -63,6 +63,58 @@ window.__ModuleLoader__.load({
       const rootStyle = document.documentElement && document.documentElement.style
       if (rootStyle) for (const [key, value] of entries) rootStyle.setProperty(key, value)
     }
+    // 客户端自己算一份主题：正常的宿主会在 /settings 回包里带 theme，
+    // 但老版本宿主不带——这时按同一套规则本地算，保证「点一下就变」不依赖宿主版本。
+    const THEME_FALLBACK = { mist: ["#1B7BE8", "#16C2C8"], forest: ["#2E7D6B", "#E0A33E"], dusk: ["#6A5AE0", "#F2A0A8"] } // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
+    const hexOk = (value) => /^#[0-9a-fA-F]{6}$/u.test(String(value || ""))
+    const shade = (hex, target, weight) => {
+      const num = Number.parseInt(String(hex).slice(1), 16)
+      const to = target === "white" ? 255 : 0
+      const channel = (part) => Math.round(part + (to - part) * weight)
+      return "#" + [channel((num >> 16) & 255), channel((num >> 8) & 255), channel(num & 255)].map((v) => v.toString(16).padStart(2, "0")).join("")
+    }
+    const alphaOf = (hex, alpha) => {
+      const num = Number.parseInt(String(hex).slice(1), 16)
+      return "rgba(" + ((num >> 16) & 255) + "," + ((num >> 8) & 255) + "," + (num & 255) + "," + alpha + ")"
+    }
+    const localThemeVars = (primary, accent) => {
+      if (!hexOk(primary)) return {}
+      const page = shade(primary, "white", 0.94)
+      return {
+        "--mp-primary": primary,
+        "--mp-primary-strong": shade(primary, "black", 0.18),
+        "--mp-primary-soft": shade(primary, "white", 0.88),
+        "--mp-on-primary": "#ffffff",
+        "--mp-accent": hexOk(accent) ? accent : primary,
+        "--mp-accent-soft": shade(hexOk(accent) ? accent : primary, "white", 0.86),
+        "--mp-line": shade(primary, "white", 0.8),
+        "--mp-line-strong": shade(primary, "white", 0.62),
+        "--mp-hover": shade(primary, "white", 0.92),
+        "--mp-text": "#2a2e35",
+        "--mp-muted": "#77839a",
+        "--mp-card": "#ffffff",
+        "--mp-card-soft": shade(primary, "white", 0.97),
+        "--mp-page": page,
+        "--mp-page-grad": "linear-gradient(180deg," + page + " 0%,#ffffff 78%)",
+        "--mp-header": primary,
+        "--mp-header-soft": shade(primary, "white", 0.88),
+        "--mp-shadow": "0 2px 12px " + alphaOf(primary, 0.1),
+        "--mp-shadow-strong": "0 6px 22px " + alphaOf(primary, 0.16),
+        "--mp-radius": "10px",
+        "--mp-focus": "0 0 0 2px " + alphaOf(primary, 0.25),
+      }
+    }
+    const localTheme = (cfg) => {
+      const wanted = String((cfg && cfg.themeId) || "mist")
+      if (wanted === "custom") {
+        const primary = hexOk(cfg && cfg.themePrimary) ? cfg.themePrimary : "#1B7BE8" // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
+        const accent = hexOk(cfg && cfg.themeAccent) ? cfg.themeAccent : "#16C2C8" // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
+        return { id: "custom", label: "自定义", primary, accent, vars: localThemeVars(primary, accent) }
+      }
+      const pair = THEME_FALLBACK[wanted]
+      if (!pair) return { id: "native", label: "跟 DSH 原生（黑白）", primary: "", accent: "", vars: {} }
+      return { id: wanted, label: wanted, primary: pair[0], accent: pair[1], vars: localThemeVars(pair[0], pair[1]) }
+    }
     const setLiveTheme = (next) => {
       if (!next || !next.theme) return
       liveTheme.value = { theme: next.theme, uiStyle: next.uiStyle === "classic" ? "classic" : "new" }
@@ -88,7 +140,7 @@ window.__ModuleLoader__.load({
     const row = { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }
     const chip = { fontSize: "11px", padding: "1px 6px", borderRadius: "999px", border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", color: "var(--mp-muted, var(--dsw-alias-label-secondary))", background: "var(--mp-card-soft, transparent)" }
     const chipBtn = { ...chip, cursor: "pointer", background: "transparent", fontFamily: "inherit" }
-    const chipOn = { ...chipBtn, color: "var(--mp-primary-strong, var(--mp-text, var(--dsw-alias-label-primary)))", borderColor: "var(--mp-primary, var(--dsw-alias-fill-primary, #3b6cf6))", background: "var(--mp-primary-soft, transparent)" }
+    const chipOn = { ...chipBtn, color: "var(--mp-accent-strong, var(--mp-accent, #16C2C8))", borderColor: "var(--mp-accent, #16C2C8)", background: "var(--mp-accent-soft, transparent)", fontWeight: 600 }
 
     const LEVEL_COLOR = { high: "var(--mp-danger, #ff6b6b)", error: "var(--mp-danger, #ff6b6b)", medium: "var(--mp-warn, #ffb020)", warn: "var(--mp-warn, #ffb020)", low: "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))", info: "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))" }
     const FORMAT_TEXT = { full: "完整版（含插件本体）", lite: "轻量版（联网取包）", hybrid: "混合包（联网取包 + 配置）" }
@@ -447,7 +499,7 @@ window.__ModuleLoader__.load({
 
     function Switch(props) {
       return h("label", { title: props.title || undefined, style: { display: "inline-flex", gap: "6px", alignItems: "center", fontSize: "12.5px", cursor: props.disabled ? "not-allowed" : "pointer", opacity: props.disabled ? 0.45 : 1 } },
-        h("input", { type: "checkbox", checked: !!props.checked, disabled: !!props.disabled, onChange: (e) => props.onChange(e.target.checked) }),
+        h("input", { type: "checkbox", checked: !!props.checked, disabled: !!props.disabled, style: { accentColor: "var(--mp-accent, #16C2C8)", width: "14px", height: "14px" }, onChange: (e) => props.onChange(e.target.checked) }),
         props.label)
     }
 
@@ -597,7 +649,7 @@ window.__ModuleLoader__.load({
     function ProgressBar(props) {
       const pct = Math.max(0, Math.min(100, Math.round(props.pct || 0)))
       return h("div", { style: { height: "6px", borderRadius: "99px", background: "rgba(127,163,245,.18)", overflow: "hidden" } },
-        h("div", { style: { width: pct + "%", height: "100%", borderRadius: "99px", transition: "width .25s ease", background: props.tone || "linear-gradient(90deg,var(--mp-primary, var(--dsw-alias-fill-primary, #7FA3F5)),var(--mp-primary, #4C7DF0))" } }))
+        h("div", { style: { width: pct + "%", height: "100%", borderRadius: "99px", transition: "width .25s ease", background: props.tone || "linear-gradient(90deg, var(--mp-primary, var(--dsw-alias-fill-primary, #7FA3F5)) 0%, var(--mp-accent, #16C2C8) 100%)" } }))
     }
 
     // 进度窗：可以拖，拖过的位置记在浏览器本地；没有任务时自动收起，只留一枚唤出按钮。
@@ -2158,6 +2210,7 @@ window.__ModuleLoader__.load({
             mergeLiveConfig(data.config)
             // 配色 / 界面风格就在这一份回包里：直接换上，不用等人再点一次刷新
             if (data.theme) setLiveTheme({ theme: data.theme, uiStyle: data.uiStyle })
+            else if (data.config) setLiveTheme({ theme: localTheme(data.config), uiStyle: data.uiStyle || data.config.uiStyle })
             // 「社区资源」这一栏的开关键在这里：一关，标签立刻消失，不用等重新拉状态
             if (Object.prototype.hasOwnProperty.call(p, "showModpackMarket")) setMarketVisible(data.config.showModpackMarket !== false)
             setSaved("已保存")
@@ -2240,7 +2293,7 @@ window.__ModuleLoader__.load({
       // classic：卡片回到改版前的朴素样式（没有左侧色条、间距更松），也不显示配色块与章节跳转
       const settingsCard = classicUiNow
         ? { ...box, display: "flex", flexDirection: "column", gap: "8px" }
-        : { ...box, display: "flex", flexDirection: "column", gap: "10px", borderLeft: "3px solid var(--mp-accent, #16C2C8)", paddingLeft: "13px" }
+        : { ...box, display: "flex", flexDirection: "column", gap: "10px", borderLeft: "3px solid var(--mp-accent, #16C2C8)", paddingLeft: "13px", backgroundImage: "linear-gradient(100deg, var(--mp-accent-soft, transparent) 0%, transparent 24%)" }
       const SETTINGS_NAV = [["theme", "配色"], ["test", "测试模式"], ["sub", "附属小插件"], ["place", "显示位置"], ["scan", "扫描与安装"], ["net", "网络"], ["trust", "信任清单"], ["catalog", "插件目录"], ["market", "社区资源"], ["history", "记录"], ["paths", "位置"]]
       const jumpTo = (id) => {
         try {
@@ -2251,8 +2304,15 @@ window.__ModuleLoader__.load({
       }
 
       // 配色：预设卡片 + 自定义两个颜色。整套配色只在客户端用 --mp-* 变量取，宿主其它面板不受影响。
-      const theme = (props.status && props.status.theme) || { id: "mist", primary: "var(--mp-primary, var(--dsw-alias-fill-primary, #1B7BE8))", accent: "var(--mp-accent, #16C2C8)", vars: {} }
-      const presets = Array.isArray(props.status && props.status.themePresets) ? props.status.themePresets : []
+      const theme = localTheme(cfg)
+      const LOCAL_PRESETS = [
+        { id: "mist", label: "雾蓝（PCL 色系）", recommended: true, primary: "#1B7BE8", accent: "#16C2C8", note: "标题栏蓝 + 青，白卡片、浅蓝渐变底", swatch: ["#1B7BE8", "#16C2C8", "#EEF5FF"] }, // lint-allow-color：预设色板
+        { id: "forest", label: "墨绿 + 琥珀", primary: "#2E7D6B", accent: "#E0A33E", note: "安静一点，适合长时间看列表", swatch: ["#2E7D6B", "#E0A33E", "#F2F7F5"] }, // lint-allow-color：预设色板
+        { id: "dusk", label: "暮紫 + 樱粉", primary: "#6A5AE0", accent: "#F2A0A8", note: "夜间观感更柔，暗色下偏蓝紫", swatch: ["#6A5AE0", "#F2A0A8", "#F4F2FF"] }, // lint-allow-color：预设色板
+        { id: "native", label: "跟 DSH 原生（黑白）", primary: "", accent: "", note: "不注入任何颜色，完全跟着宿主主题走", swatch: [] },
+      ] // lint-allow-color：预设色板，就是这几个颜色本身
+      const providedPresets = Array.isArray(props.status && props.status.themePresets) ? props.status.themePresets : []
+      const presets = providedPresets.length ? providedPresets : LOCAL_PRESETS
       const themeVarsNow = (theme && theme.vars) || {}
       const themeBox = h("div", { style: settingsCard },
         h("div", { style: row },
@@ -2265,7 +2325,7 @@ window.__ModuleLoader__.load({
         h("div", { style: hint }, "主色管重点（主按钮、选中页签），附属色管强调（选中竖条、开关、进度条）。选「跟 DSH 原生」就一个颜色都不注入，完全跟着宿主主题走。"),
         h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
           presets.map((preset) => {
-            const on = theme.id === preset.id
+            const on = String(cfg.themeId || "mist") === preset.id
             return h("button", {
               key: "theme-" + preset.id,
               type: "button",
@@ -2290,9 +2350,9 @@ window.__ModuleLoader__.load({
           })),
         h("div", { style: row },
           h("span", { style: label }, "主色"),
-          h("input", { style: { ...input, width: "104px" }, value: String(cfg.themePrimary || ""), placeholder: "var(--mp-primary, var(--dsw-alias-fill-primary, #1B7BE8))", onChange: (e) => setField("themePrimary", e.target.value) }),
+          h("input", { style: { ...input, width: "104px" }, value: String(cfg.themePrimary || ""), placeholder: "#1B7BE8", onChange: (e) => setField("themePrimary", e.target.value) }), // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
           h("span", { style: label }, "附属色"),
-          h("input", { style: { ...input, width: "104px" }, value: String(cfg.themeAccent || ""), placeholder: "var(--mp-accent, #16C2C8)", onChange: (e) => setField("themeAccent", e.target.value) }),
+          h("input", { style: { ...input, width: "104px" }, value: String(cfg.themeAccent || ""), placeholder: "#16C2C8", onChange: (e) => setField("themeAccent", e.target.value) }), // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
           h("button", {
             style: btn, type: "button", disabled: busy,
             onClick: () => patch({ themeId: "custom", themePrimary: String(cfg.themePrimary || ""), themeAccent: String(cfg.themeAccent || "") }),
@@ -2303,8 +2363,8 @@ window.__ModuleLoader__.load({
       // 界面风格：做成跟「打包策略」一样的三选一卡片；每张卡的配色用的是它自己那套（写死的 hex），
       // 所以不管当前是哪种风格，卡片上看到的就是点下去之后的样子。
       const UI_CHOICES = [
-        { id: "new", title: "新版（蓝白）", note: "蓝白配色、分区卡片、章节跳转；颜色跟着下面「配色与外观」走。", primary: "var(--mp-primary, var(--dsw-alias-fill-primary, #1B7BE8))", accent: "var(--mp-accent, #16C2C8)", page: "var(--mp-page, #EEF5FF)" },
-        { id: "classic", title: "经典（改版前）", note: "一个颜色都不注入，设置项平铺，完全跟着宿主黑白主题。", primary: "var(--mp-text, #5B6573)", accent: "var(--mp-muted, #9AA4B4)", page: "var(--mp-card-soft, #F7F8FA)" },
+        { id: "new", title: "新版（蓝白）", note: "蓝白配色、分区卡片、章节跳转；颜色跟着下面「配色与外观」走。", primary: "#1B7BE8", accent: "#16C2C8", page: "#EEF5FF" }, // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
+        { id: "classic", title: "经典（改版前）", note: "一个颜色都不注入，设置项平铺，完全跟着宿主黑白主题。", primary: "#5B6573", accent: "#9AA4B4", page: "#F7F8FA" }, // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
       ]
       const styleBox = h("div", { id: "mp-set-style", style: settingsCard },
         h("div", { style: row },
@@ -2341,8 +2401,7 @@ window.__ModuleLoader__.load({
         h("div", { style: hint }, "两边随时能换，不影响已存的配置与整合包。"))
 
       return h("div", { style: { display: "flex", flexDirection: "column", gap: classicUiNow ? "14px" : "12px" } },
-        styleBox,
-        h("div", { style: { ...settingsCard, borderLeft: "3px solid var(--mp-primary, #2f6bf3)" } },
+        h("div", { style: { ...settingsCard, borderLeft: "3px solid var(--mp-accent, #16C2C8)" } },
           h("div", { style: { ...strong, fontSize: "15px" } }, "设置"),
           h("div", { style: hint }, "改了就生效（除注明要重启 DSH 的）。下面按「常改的在上」排，点标签直接跳过去。"),
           saved ? h("div", { style: { ...hint, color: "var(--mp-primary, #2f6bf3)" } }, saved) : null),
@@ -2350,8 +2409,11 @@ window.__ModuleLoader__.load({
           ? null
           : h("div", { style: { display: "flex", flexWrap: "wrap", gap: "6px" } },
             SETTINGS_NAV.map(([key, label]) => h("button", {
-              key: "snav-" + key, type: "button", style: { ...chipBtn, fontSize: "12px" }, onClick: () => jumpTo(key),
+              key: "snav-" + key, type: "button",
+              style: { ...chipBtn, fontSize: "12px", borderColor: "var(--mp-accent-soft, #D7F6F8)", color: "var(--mp-accent-strong, var(--mp-accent, #16C2C8))", background: "var(--mp-accent-soft, #D7F6F8)" },
+              onClick: () => jumpTo(key),
             }, label))),
+        styleBox,
         classicUiNow ? null : themeBox,
         h("div", { id: "mp-set-test", style: { display: "flex", flexDirection: "column", gap: "6px" } }, testModeBox),
         h("div", { id: "mp-set-scan", style: settingsCard },
@@ -4640,10 +4702,14 @@ window.__ModuleLoader__.load({
           background: tab === key ? "var(--mp-primary, var(--dsw-alias-fill-primary, #3b6cf6))" : "var(--mp-card, transparent)",
           color: tab === key ? "var(--mp-on-primary, #fff)" : "var(--mp-text, var(--dsw-alias-label-primary))",
           borderRadius: "999px",
-          boxShadow: tab === key ? "var(--mp-shadow, none)" : "none",
+          boxShadow: tab === key ? "var(--mp-shadow, none), inset 0 -2.5px 0 0 var(--mp-accent, #16C2C8)" : "none",
         },
       }, text)
 
+      // 上了主题就把整块内容装进一张主题卡片里：五个页签（打包 / 安装 / 社区 / 插件管理 / 设置）看到的是同一套面板底，而不是只有设置页有卡片
+      const panelSurface = themed
+        ? { background: "var(--mp-card, transparent)", borderRadius: "var(--mp-radius, 10px)", border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", boxShadow: "var(--mp-shadow, none)", padding: "14px" }
+        : null
       const panels = [
         tab === "pack" ? h(PackPanel, { key: "pack-" + gen, status, jobs, result: packResult, setResult: savePackResult, focus }) : null,
         tab === "install" ? h(InstallPanel, { key: "install-" + gen, status }) : null,
@@ -4701,7 +4767,7 @@ window.__ModuleLoader__.load({
           eggNode,
           unlagNode,
             treeNode,
-            panels,
+            h("div", { style: panelSurface }, panels),
             footNote,
             h(RepoFooter, null)),
           h(JobDock, { jobs, onOpenResult: openResult })
@@ -4738,7 +4804,7 @@ window.__ModuleLoader__.load({
           h("div", { style: row }, tabs.map(([key, text]) => tabBtn(key, text)), envLine, refreshNote ? h("span", { style: hint }, refreshNote) : null, refreshMsg ? h("span", { style: { ...hint, color: "var(--mp-danger, #ff6b6b)" } }, refreshMsg) : null, treeBtn, recallBtn, refreshBtn),
           eggNode,
           treeNode,
-          panels,
+          h("div", { style: panelSurface }, panels),
           footNote,
           h(RepoFooter, null)),
         h(JobDock, { jobs, onOpenResult: openResult })

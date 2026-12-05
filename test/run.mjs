@@ -18,6 +18,7 @@ import { DEFAULT_CONFIG, clampConfig, appendHistory, readHistory, clearHistory, 
 import { listInstalled } from '../lib/profile.mjs'
 import { assertAllowedUrl, parseCurlResponse, NET_DEFAULTS } from '../lib/net.mjs'
 import { readMarketGroups, groupViews, applyMarketGroups } from '../lib/groups.mjs'
+import { renderPanel } from '../dev/tools/ui-preview.mjs'
 import { marketSummary, searchMarket, findMarketPack } from '../lib/modpack-catalog.mjs'
 import { parseMarketText, diffTargets, communityInHeadline } from '../dev/tools/market-text.mjs'
 import { testModeOn, playTestJob, testStepsFor, testNote } from '../lib/testmode.mjs'
@@ -2730,6 +2731,40 @@ test('装完 / 更新完不用手点刷新，列表自己重读（点完按钮�
   const server = fs.readFileSync(path.join(root, 'index.js'), 'utf8')
   assert(server.includes('names: targets.map((item) => item.name)'), '一键更新要回 job')
   assert(server.includes('json(res, 200, { ok: true, job: publicJob(job), target })'), '重装要回 job')
+})
+
+test('点一下配色就换：不等刷新，选中状态的按钮当场跟着变', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const cli = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
+  assert(cli.includes('const localTheme = (cfg) =>'), '客户端要能自己算一份主题，老宿主也能当场换')
+  assert(cli.includes('else if (data.config) setLiveTheme({ theme: localTheme(data.config)'), '回包里没带 theme 也要当场换')
+  assert(cli.includes('const theme = localTheme(cfg)'), '设置页的当前主题要按本地配置算')
+  assert(cli.includes('String(cfg.themeId || "mist") === preset.id'), '选中的预设要由配置决定，不能由旧的 status 决定')
+})
+
+test('第二个颜色（附属色）在界面上真的看得见：胶囊、进度条、页签下沿、开关、章节条', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const cli = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
+  assert(cli.includes('const chipOn = { ...chipBtn, color: "var(--mp-accent-strong'), '选中的胶囊要用附属色')
+  assert(cli.includes('var(--mp-accent, #16C2C8) 100%)'), '进度条要是主色到附属色的渐变')
+  assert(cli.includes('inset 0 -2.5px 0 0 var(--mp-accent'), '选中的页签下沿要有附属色')
+  assert(cli.includes('accentColor: "var(--mp-accent, #16C2C8)"'), '开关 / 复选框要跟着附属色走')
+  assert(cli.includes('borderColor: "var(--mp-accent-soft, #D7F6F8)"'), '设置页的章节条要用附属色')
+})
+
+test('界面预览工具能真的渲染出面板（不再只靠源码里 grep）', () => {
+  const html = renderPanel('SettingsPanel', {
+    status: {
+      dshVersion: '0.3.0', installed: [], pluginVersion: '0.3.0', uiStyle: 'new',
+      theme: null, themePresets: [], subplugins: [], placements: { sidebar: true, settings: true },
+      config: { uiStyle: 'new', themeId: 'mist', themePrimary: '', themeAccent: '', showSubplugins: true },
+    },
+    onOpenTree: () => {},
+  })
+  assert(html.includes('界面风格'), '预览里要能看见「界面风格」')
+  assert(html.includes('配色与外观'), '预览里要能看见「配色与外观」')
+  assert(html.includes('测试模式'), '预览里要能看见「测试模式」')
+  assert(html.includes('var(--mp-'), '样式里要真的引用主题变量')
 })
 
 test('换主题不等渲染、不等刷新：直接把变量写到样式表与 html 上', () => {
