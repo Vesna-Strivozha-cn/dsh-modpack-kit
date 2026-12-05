@@ -1040,6 +1040,25 @@ await step('配色：status 带预设与变量，改成自定义 / 跟宿主原�
   assert.equal(afterDirty.data.theme.primary, '#1B7BE8', '坏颜色退回预设色')
 })
 
+await step('配色：保存那一刻就把新变量回给界面（不用刷新），经典模式一个都不给', async () => {
+  const save = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { uiStyle: 'new', themeId: 'custom', themePrimary: '#1B7BE8', themeAccent: '#16C2C8' } } })
+  assert.equal(save.code, 200, '保存配色')
+  assert.ok(save.data.theme && save.data.theme.vars, '保存的响应里就要带 theme.vars')
+  assert.equal(save.data.theme.vars['--mp-primary'], '#1B7BE8', '主色变量当场回给界面')
+  assert.equal(save.data.theme.vars['--mp-page-grad'] !== undefined, true, '页底渐变也要一起回')
+  assert.equal(save.data.theme.themed, true, 'themed 标记：整片上色')
+  assert.equal(save.data.uiStyle, 'new')
+  assert.ok(Array.isArray(save.data.themePresets) && save.data.themePresets.length === 4, '顺便把预设清单带上')
+
+  const classic = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { uiStyle: 'classic' } } })
+  assert.equal(classic.code, 200)
+  assert.deepEqual(classic.data.theme.vars, {}, '经典模式不注入任何颜色')
+  assert.equal(classic.data.theme.themed, false)
+  const back = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { uiStyle: 'new', themeId: 'mist' } } })
+  assert.equal(back.code, 200)
+  assert.equal(back.data.theme.vars['--mp-primary'], '#1B7BE8', '切回新版颜色立刻回来')
+})
+
 await step('测试模式：写本机与联网的入口都只演流程，不真动手', async () => {
   const dirBefore = (await call('/dsh-modpack-kit/api/packs')).data.items.map((item) => item.name).sort()
   const on = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { testMode: true } } })

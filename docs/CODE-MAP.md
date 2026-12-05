@@ -55,50 +55,50 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 
 | 路由 | 行 |
 | --- | --- |
-| `status` | 409 |
-| `settings` | 415 |
-| `catalog` | 436 |
-| `catalog/status` | 446 |
-| `catalog/lookup` | 458 |
-| `catalog/sync` | 469 |
-| `catalog/search` | 480 |
-| `market` | 515 |
-| `market/search` | 533 |
-| `market/sync` | 557 |
-| `upload/status` | 571 |
-| `upload/token` | 588 |
-| `upload/preview` | 614 |
-| `upload/submit` | 692 |
-| `market/preview` | 942 |
-| `market/download` | 985 |
-| `versions` | 1072 |
-| `pack/plan` | 1382 |
-| `plugin/install` | 1394 |
-| `plugins` | 1442 |
-| `plugins/toggle` | 1451 |
-| `plugins/reveal` | 1473 |
-| `plugins/icon` | 1485 |
-| `plugins/update-all` | 1502 |
-| `plugins/reinstall` | 1588 |
-| `pack` | 1673 |
-| `jobs/ack` | 1701 |
-| `jobs/dismiss` | 1736 |
-| `jobs/clear` | 1749 |
-| `jobs/cancel` | 1768 |
-| `jobs` | 1791 |
-| `download` | 1798 |
-| `save` | 1826 |
-| `packs` | 1870 |
-| `packs/open` | 1886 |
-| `packs/remove` | 1901 |
-| `pack/drop` | 1930 |
-| `inspect` | 1995 |
-| `install` | 2208 |
-| `install/replace` | 2221 |
-| `history` | 2247 |
-| `history/clear` | 2253 |
-| `history/remove` | 2259 |
-| `plugin-summary` | 2267 |
+| `status` | 412 |
+| `settings` | 418 |
+| `catalog` | 448 |
+| `catalog/status` | 458 |
+| `catalog/lookup` | 470 |
+| `catalog/sync` | 481 |
+| `catalog/search` | 492 |
+| `market` | 527 |
+| `market/search` | 545 |
+| `market/sync` | 569 |
+| `upload/status` | 583 |
+| `upload/token` | 600 |
+| `upload/preview` | 626 |
+| `upload/submit` | 704 |
+| `market/preview` | 954 |
+| `market/download` | 997 |
+| `versions` | 1084 |
+| `pack/plan` | 1394 |
+| `plugin/install` | 1406 |
+| `plugins` | 1454 |
+| `plugins/toggle` | 1463 |
+| `plugins/reveal` | 1485 |
+| `plugins/icon` | 1497 |
+| `plugins/update-all` | 1514 |
+| `plugins/reinstall` | 1600 |
+| `pack` | 1685 |
+| `jobs/ack` | 1713 |
+| `jobs/dismiss` | 1748 |
+| `jobs/clear` | 1761 |
+| `jobs/cancel` | 1780 |
+| `jobs` | 1803 |
+| `download` | 1810 |
+| `save` | 1838 |
+| `packs` | 1882 |
+| `packs/open` | 1898 |
+| `packs/remove` | 1913 |
+| `pack/drop` | 1942 |
+| `inspect` | 2007 |
+| `install` | 2220 |
+| `install/replace` | 2233 |
+| `history` | 2259 |
+| `history/clear` | 2265 |
+| `history/remove` | 2271 |
+| `plugin-summary` | 2279 |
 
 > 全部挂在 `/dsh-modpack-kit/api/` 下；路由体统一 `if (!needPost(req, res)) return` + `await readJsonBody(req)`，不要再写 `fenced()`。
 
@@ -126,11 +126,11 @@ docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）
 
 ## 3. 文件职责与符号
 
-### `index.js`（2356 行）
+### `index.js`（2368 行）
 
 Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度
 
-### `client.js`（4748 行）
+### `client.js`（4864 行）
 
 客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 四块界面 + 悬浮进度窗
 
@@ -431,7 +431,7 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `testBounds` L113
 - `satisfies` L129（导出）
 
-### `lib/store.mjs`（280 行）
+### `lib/store.mjs`（283 行）
 
 本地状态：settings.json / history.json / 目录路径 / 默认配置与 clamp
 
@@ -442,18 +442,18 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `HOSTS_VERSION` L48（导出常量）
 - `NET_VERSION` L50（导出常量）
 - `DEFAULT_CONFIG` L52（导出常量）
-- `pathsFor` L127（导出）
-- `clampConfig` L140（导出）
-- `loadConfig` L189（导出）
-- `writeJsonAtomic` L212（导出）
-- `saveConfig` L219（导出）
-- `readHistory` L225（导出）
-- `appendHistory` L234（导出）
-- `clearHistory` L242（导出）
-- `removeHistory` L248（导出）
-- `appendLog` L255（导出）
-- `slugify` L265（导出）
-- `ensureDir` L276（导出）
+- `pathsFor` L129（导出）
+- `clampConfig` L142（导出）
+- `loadConfig` L192（导出）
+- `writeJsonAtomic` L215（导出）
+- `saveConfig` L222（导出）
+- `readHistory` L228（导出）
+- `appendHistory` L237（导出）
+- `clearHistory` L245（导出）
+- `removeHistory` L251（导出）
+- `appendLog` L258（导出）
+- `slugify` L268（导出）
+- `ensureDir` L279（导出）
 
 ### `lib/subplugins.mjs`（142 行）
 
@@ -490,7 +490,7 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `playTestJob` L69（导出）
 - `testPayload` L100（导出）
 
-### `lib/theme.mjs`（136 行）
+### `lib/theme.mjs`（164 行）
 
 配色：四套预设（雾蓝/墨绿/暮紫/跟宿主）与自定义主色+附属色，算成 --mp-* CSS 变量（只作用于本插件界面）
 
@@ -500,9 +500,11 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `isHexColor` L63（导出）
 - `mix` L68
 - `themeOf` L82（导出）
-- `themeVars` L97（导出）
-- `themeCss` L117（导出）
-- `themeOptions` L125（导出）
+- `rgba` L97
+- `themeVars` L110（导出）
+- `themeActive` L141（导出）
+- `themeCss` L145（导出）
+- `themeOptions` L153（导出）
 
 ### `lib/yamlish.mjs`（419 行）
 

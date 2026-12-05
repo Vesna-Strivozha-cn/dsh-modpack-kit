@@ -39,7 +39,7 @@ import { resolveCommunity } from './lib/community.mjs'
 import { findSubplugin, subEnabled, listSubplugins } from './lib/subplugins.mjs'
 import { listManaged, setPluginEnabled, reinstallPlugin, resolveReinstallVersion, revealPluginDir, isValidPluginName, isValidVersion, pluginIcon, updatableItems, updatePlugins } from './lib/plugin-manager.mjs'
 import { whoAmI, openPackPullRequest, entryFileName, packFileName, ensureRelease, uploadReleaseAsset } from './lib/github.mjs'
-import { themeOf, themeVars, themeOptions } from './lib/theme.mjs'
+import { themeActive, themeOf, themeVars, themeOptions } from './lib/theme.mjs'
 import { parseYaml } from './lib/yamlish.mjs'
 import { readPatch } from './lib/profile.mjs'
 import { buildReadme } from './lib/manifest.mjs'
@@ -116,7 +116,7 @@ export default {
         theme: (() => {
           const theme = themeOf(config)
           // 界面风格选「经典（改版前）」时干脆不给变量：客户端就算漏判也注入不了颜色
-          return { ...theme, vars: config.uiStyle === 'classic' ? {} : themeVars(theme) }
+          return { ...theme, vars: config.uiStyle === 'classic' ? {} : themeVars(theme), themed: themeActive(theme, config.uiStyle) }
         })(),
         themePresets: themeOptions(),
         // 界面风格：classic = 改版前的界面（客户端据此不注入配色、设置页回平铺列表）
@@ -431,7 +431,16 @@ export default {
         return
       }
       config = saveConfig(next)
-      json(res, 200, { ok: true, config })
+      // 改完立刻把配色也算回去：界面拿这一份就地重挂主题变量，不用等下一次 /status
+      const themeNow = themeOf(config)
+      json(res, 200, {
+        ok: true,
+        config,
+        uiStyle: config.uiStyle === 'classic' ? 'classic' : 'new',
+        theme: { ...themeNow, vars: config.uiStyle === 'classic' ? {} : themeVars(themeNow), themed: themeActive(themeNow, config.uiStyle) },
+        themed: themeActive(themeNow, config.uiStyle),
+        themePresets: themeOptions(),
+      })
     })
 
     // —— 插件目录：分类、词条、分页搜索都照插件市场的来 ——

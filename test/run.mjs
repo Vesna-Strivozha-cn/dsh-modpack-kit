@@ -2314,6 +2314,34 @@ test('设置页真的能渲染出「界面风格」与「配色与外观」两�
   assert(classicText.includes('界面风格'), '经典模式下仍要能切回新版')
 })
 
+test('配色改完立刻生效，且整片界面都跟着主题走（不是只有一条线）', () => {
+  const server = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  // 保存配色那条接口要顺手把「算好的变量」回给界面，界面据此就地重挂，不用等下一次 /status
+  assert(server.includes('theme: { ...themeNow, vars: config.uiStyle === \'classic\' ? {} : themeVars(themeNow)'), '保存设置要回 theme + vars')
+  assert(server.includes('themePresets: themeOptions(),\n      })'), '保存设置还要回预设清单')
+  // 客户端：模块级 liveTheme + 设置页推进 + Page 订阅
+  for (const mark of ['const liveTheme = { value: null, listeners: new Set() }', 'const setLiveTheme = (next) =>', 'if (data.theme) setLiveTheme(', 'liveTheme.listeners.add(fn)']) {
+    assert(cli.includes(mark), '缺这一段就做不到「点完立刻变」：' + mark)
+  }
+  // 整片上色：页底渐变、标题带、圆角、卡片阴影都要有 token
+  for (const token of ['--mp-page-grad', '--mp-header', '--mp-radius', '--mp-shadow']) {
+    assert(cli.includes(token), '整片换色缺 token：' + token)
+  }
+  assert(cli.includes('background: themed ? "var(--mp-page-grad)"'), '未嵌入时整页要铺主题底')
+  assert(cli.includes('background: "var(--mp-header, var(--mp-primary))"'), '要有整条标题带')
+  assert(cli.includes('const themed = props.themeOn === true'), 'Home 要接 themed 开关')
+  // 没有漏网的裸色：这些宿主色必须都套在 --mp-* 兜底里，否则换了主题还是原来的灰
+  const bare = (raw, wrapped) => cli.split(raw).length - cli.split(wrapped).length
+  assertEqual(bare('var(--dsw-alias-border-l2)', 'var(--mp-line, var(--dsw-alias-border-l2))'), 0, '描边色还有没套 token 的')
+  assertEqual(bare('var(--dsw-alias-label-primary)', 'var(--mp-text, var(--dsw-alias-label-primary))'), 0, '正文色还有没套 token 的')
+  assertEqual(bare('var(--dsw-alias-label-tertiary)', 'var(--mp-muted, var(--dsw-alias-label-tertiary))'), 0, '次要文字还有没套 token 的')
+  // 主题层的 token 清单要够铺满整片（至少 20 个）
+  const theme = fs.readFileSync(new URL('../lib/theme.mjs', import.meta.url), 'utf8')
+  const tokens = (theme.match(/'--mp-[a-z-]+'/gu) || []).length
+  assert(tokens >= 20, '主题变量太少（' + tokens + ' 个），铺不满整个界面')
+})
+
 test('插件树右侧：版本要求 / 要求方 / 已装版本 / 树来源 / 是否安装 按这个顺序给', () => {
   const dir = tmpDir('graph-detail')
   const mods = path.join(dir, 'node_modules')
