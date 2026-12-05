@@ -3879,6 +3879,11 @@ window.__ModuleLoader__.load({
               onClick: () => setAskBulk({ names: bulkReady.map((item) => item.name) }),
             }, "一键更新 (" + bulkReady.length + ")")
             : null,
+          // 可更新栏里有行、但一个都不能批量动（全是停用的或按路径装的）时说明一句，
+          // 否则看到「可更新 (3)」却没有一键更新，会以为按钮坏了。
+          data && tab === "updated" && bulkReady.length === 0 && bulkSkipped.length
+            ? h("span", { style: { ...hint, marginLeft: "4px" } }, "这一栏有 " + bulkSkipped.length + " 个可更新，但都是停用的或按路径装的，不在一键更新范围里")
+            : null,
           data && data.marketPresent === false ? h("span", { style: { ...hint, marginLeft: "auto" } }, "没装插件市场也能开关，只是停用写进配置层") : null),
         error ? h(Notice, { tone: "bad" }, error) : null,
         msg ? h(Notice, { tone: "ok" }, msg) : null,

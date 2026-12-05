@@ -3497,6 +3497,23 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     results.push(['ok', '同步目录：一次启动只自动同步一次，之后只认手动', ''])
   }
 
+  // 可更新栏的三种情形：有能批量动的（有按钮）、只有停用/本地的（没按钮但有说明）、全更新完了（空栏）
+  {
+    const base = [
+      { name: 'dsh-a', enabled: true, version: '1.0.0', hasUpdate: true, latestVersion: '2.0.0' },
+      { name: 'dsh-b', enabled: false, version: '1.0.0', hasUpdate: true, latestVersion: '2.0.0' },
+    ]
+    const withAll = renderPanel('PluginManagerPanel', { snapshot: { ok: true, items: base, counts: { all: 2, enabled: 1, disabled: 1, updatable: 2 }, groups: [] }, initialTab: 'updated' })
+    assert(withAll.includes('一键更新 (1)'), '有能批量动的就要给一键更新，数量只算启用且按版本装的')
+    const onlySkipped = renderPanel('PluginManagerPanel', { snapshot: { ok: true, items: [base[1]], counts: { all: 1, enabled: 0, disabled: 1, updatable: 1 }, groups: [] }, initialTab: 'updated' })
+    assert(!onlySkipped.includes('一键更新 '), '全是停用的就不该出现一键更新')
+    assert(onlySkipped.includes('不在一键更新范围里'), '没有一键更新时要说明为什么没有')
+    const done = renderPanel('PluginManagerPanel', { snapshot: { ok: true, items: [{ name: 'dsh-a', enabled: true, version: '2.0.0', hasUpdate: false }], counts: { all: 1, enabled: 1, disabled: 0, updatable: 0 }, groups: [] }, initialTab: 'updated' })
+    assert(!done.includes('一键更新 '), '全部更新完（hasUpdate 都是 false）就不该再有按钮')
+    assert(done.includes('可更新 (0)'), '更新完计数要回到 0')
+    results.push(['ok', '可更新栏：能动的才给一键更新，停用的说明原因，更新完自动消失', ''])
+  }
+
 for (const [state, name, detail] of results) {
   if (state === 'ok') console.log('ok   ' + name)
   else console.log('FAIL ' + name + '\n' + detail)
