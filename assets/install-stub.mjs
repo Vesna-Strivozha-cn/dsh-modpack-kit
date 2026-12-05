@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * DSH 整合包独立安装器（由 dsh-modpack-hub（整合包工坊）打包时写入包内 install/install.mjs）。
+ * DSH 整合包独立安装器（由 dsh-modpack-kit 打包时写入包内 install/install.mjs）。
  *
  * 不依赖任何插件：只要本机有 DSH 与 Node 20+，解压后即可安装。
  *

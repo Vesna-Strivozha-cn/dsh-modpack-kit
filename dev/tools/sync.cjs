@@ -9,12 +9,7 @@ const path = require('path')
 const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'package.json'), 'utf8'))
 const SRC = path.resolve(__dirname, '..', '..')
 const PROFILE = process.env.DSH_PROFILE_DIR || 'C:/Users/ADMIN/.dsh/profiles/desktop'
-// 改名过渡：profile 里可能还挂着旧包名（dsh-modpack-kit）。找不到新名字的副本就退回旧名字，
-// 这样本地验证还能继续；等主人按新名字重装之后自动就走新目录。
-const LEGACY_NAME = 'dsh-modpack-kit'
-const DEST = fs.existsSync(path.join(PROFILE, 'node_modules', pkg.name))
-  ? path.join(PROFILE, 'node_modules', pkg.name)
-  : path.join(PROFILE, 'node_modules', LEGACY_NAME)
+const DEST = path.join(PROFILE, 'node_modules', pkg.name)
 const SKIP = new Set(['node_modules', '.git', 'dev', 'test'])
 
 function copyTree(s, d) {

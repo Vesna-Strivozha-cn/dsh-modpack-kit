@@ -1,4 +1,4 @@
-# 整合包工坊（dsh-modpack-hub）
+# 整合包（dsh-modpack-kit）
 
 > 谁说dsh不能整整合包呢？（你说这几个插件整一块不牛逼坏了）
 
@@ -24,7 +24,7 @@
 ## 安装
 
 ```bash
-dsh plugin --profile desktop add dsh-modpack-hub
+dsh plugin --profile desktop add dsh-modpack-kit
 ```
 
 重启 DSH 后左侧栏出现「整合包」；设置页与插件页里也能打开（三处各一个开关，至少留一处）。
@@ -54,4 +54,4 @@ dsh plugin --profile desktop add dsh-modpack-hub
 * 轻量包必须联网，且市场里得有那个版本；`file:` / `link:` 依赖在市场里一律显示「本地安装」。
 * 许可证：PolyForm Noncommercial 1.0.0，仅限非商业用途；商用请另行联系作者。
 
-项目地址：[https://github.com/Vesna-Strivozha-cn/dsh-modpack-hub](https://github.com/Vesna-Strivozha-cn/dsh-modpack-hub) —— 如果它省了时间，欢迎点个 Star。
+项目地址：[https://github.com/Vesna-Strivozha-cn/dsh-modpack-kit](https://github.com/Vesna-Strivozha-cn/dsh-modpack-kit) —— 如果它省了时间，欢迎点个 Star。

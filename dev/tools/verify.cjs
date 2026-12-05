@@ -9,11 +9,7 @@ const crypto = require('crypto')
 const SRC = path.resolve(__dirname, '..', '..')
 const pkg = JSON.parse(fs.readFileSync(path.join(SRC, 'package.json'), 'utf8'))
 const PROFILE = process.env.DSH_PROFILE_DIR || 'C:/Users/ADMIN/.dsh/profiles/desktop'
-// 与 sync.cjs 同一条过渡逻辑：profile 里还挂着旧包名时也照样校验
-const LEGACY_NAME = 'dsh-modpack-kit'
-const DEST = fs.existsSync(path.join(PROFILE, 'node_modules', pkg.name))
-  ? path.join(PROFILE, 'node_modules', pkg.name)
-  : path.join(PROFILE, 'node_modules', LEGACY_NAME)
+const DEST = path.join(PROFILE, 'node_modules', pkg.name)
 const SKIP = new Set(['node_modules', '.git', 'dev', 'test', '.gitignore', '.npmignore'])
 
 let same = 0
