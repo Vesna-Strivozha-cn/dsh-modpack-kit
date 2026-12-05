@@ -96,18 +96,23 @@ function escapeAttr(text) {
   return String(text).replace(/"/gu, '&quot;')
 }
 
-export function renderPanel(name, props) {
-  const mod = loadClientModule()
+function renderPanelWith(mod, name, props) {
   const component = mod[name]
   if (typeof component !== 'function') throw new Error('没有这个界面组件：' + name)
   return toHtml(createElement(component, props))
 }
 
-export function renderPage({ panel = 'SettingsPanel', props = {}, themeId = 'mist', width = 1280, hostDark = false } = {}) {
+export function renderPanel(name, props) {
+  return renderPanelWith(loadClientModule(), name, props)
+}
+
+export function renderPage({ panel = 'SettingsPanel', props = {}, themeId = 'mist', width = 1280, hostDark = false, tab = '' } = {}) {
   const theme = themeOf({ themeId })
   const vars = themeVars(theme)
   const css = ':root{' + Object.entries(vars).map(([key, value]) => key + ':' + value + ';').join('') + '}'
-  const inner = renderPanel(panel, props)
+  const mod = loadClientModule()
+  if (tab && typeof mod.__setPageTab === 'function') mod.__setPageTab(tab) // 主界面是单页签结构，靠这个钩子把初始页签摆到想看的那一页
+  const inner = renderPanelWith(mod, panel, props)
   const host = hostDark ? '#1b1c1f' : '#f4f5f7'
   return `<!doctype html><html><head><meta charset="utf-8"><style>
 ${css}

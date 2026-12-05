@@ -537,6 +537,10 @@ window.__ModuleLoader__.load({
     }
 
     function Notice(props) {
+      // 没有任何内容就别画空卡片：以前 children 为空时会留一个空边框块
+      const kids = Array.isArray(props.children) ? props.children : [props.children]
+      const blank = !kids.some((kid) => kid !== null && kid !== undefined && kid !== false && kid !== "")
+      if (blank) return null
       return h("div", { style: { ...box, borderColor: props.tone === "warn" ? "var(--mp-warn, #ffb020)" : props.tone === "bad" ? "var(--mp-danger, #ff6b6b)" : "var(--mp-line, var(--dsw-alias-border-l2))", background: "var(--mp-hover, var(--dsw-alias-bg-l2, transparent))", fontSize: "12px", lineHeight: "18px" } }, props.children)
     }
 
@@ -4702,7 +4706,7 @@ window.__ModuleLoader__.load({
           background: tab === key ? "var(--mp-primary, var(--dsw-alias-fill-primary, #3b6cf6))" : "var(--mp-card, transparent)",
           color: tab === key ? "var(--mp-on-primary, #fff)" : "var(--mp-text, var(--dsw-alias-label-primary))",
           borderRadius: "999px",
-          boxShadow: tab === key ? "var(--mp-shadow, none), inset 0 -2.5px 0 0 var(--mp-accent, #16C2C8)" : "none",
+          boxShadow: tab === key ? "var(--mp-shadow, none)" : "none",
         },
       }, text)
 
@@ -4978,6 +4982,8 @@ window.__ModuleLoader__.load({
     exports.MarketPanel = MarketPanel
     // 自测用：社区资源那层「切页签也保留」的状态存在模块里，测试要能塞一份进去看恢复得对不对
     exports.__marketUi = marketUi
+    // 自测用：页签状态也是模块级的，dev/tools/ui-preview.mjs 与测试要能直接把初始页签摆好再渲染
+    exports.__setPageTab = (tab) => { pageUi.tab = tab }
     exports.PluginBrowser = PluginBrowser
     exports.PluginManagerPanel = PluginManagerPanel
     exports.SubpluginList = SubpluginList

@@ -2747,7 +2747,7 @@ test('第二个颜色（附属色）在界面上真的看得见：胶囊、进�
   const cli = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
   assert(cli.includes('const chipOn = { ...chipBtn, color: "var(--mp-accent-strong'), '选中的胶囊要用附属色')
   assert(cli.includes('var(--mp-accent, #16C2C8) 100%)'), '进度条要是主色到附属色的渐变')
-  assert(cli.includes('inset 0 -2.5px 0 0 var(--mp-accent'), '选中的页签下沿要有附属色')
+  assert(!cli.includes('inset 0 -2.5px 0 0'), '选中的页签要纯色，不要底部那条色线')
   assert(cli.includes('accentColor: "var(--mp-accent, #16C2C8)"'), '开关 / 复选框要跟着附属色走')
   assert(cli.includes('borderColor: "var(--mp-accent-soft, #D7F6F8)"'), '设置页的章节条要用附属色')
 })
