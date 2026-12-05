@@ -1,4 +1,4 @@
-# 整合包（dsh-modpack-kit）
+# 整合包工坊（dsh-modpack-kit）
 
 > 谁说dsh不能整整合包呢？（你说这几个插件整一块不牛逼坏了）
 

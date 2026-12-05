@@ -4897,13 +4897,13 @@ window.__ModuleLoader__.load({
             },
           },
             h("div", { style: { display: "flex", flexDirection: "column", gap: "3px", minWidth: 0 } },
-              h("div", { style: { fontSize: "19px", fontWeight: 600, letterSpacing: "0.2px" } }, "整合包"),
+              h("div", { style: { fontSize: "19px", fontWeight: 600, letterSpacing: "0.2px" } }, "整合包工坊"),
               h("div", { style: { fontSize: "11.5px", opacity: 0.88, lineHeight: "16px" } },
                 ((status && status.config && status.config.tagline) || "谁说 dsh 不能整整合包呢？（你说这几个插件整一块不牛逼坏了）"))),
             h("div", { style: { marginLeft: "auto", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", fontSize: "11.5px", opacity: 0.9 } },
               h("span", null, "打包 · 安装 · 社区 · 插件管理")))
             : h("div", { style: { display: "flex", alignItems: "baseline", gap: "10px", flexWrap: "wrap" } },
-              h("h2", { style: { margin: 0, fontSize: "20px", fontWeight: 600 } }, "整合包"),
+              h("h2", { style: { margin: 0, fontSize: "20px", fontWeight: 600 } }, "整合包工坊"),
               h("span", { style: hint }, ((status && status.config && status.config.tagline) || "谁说 dsh 不能整整合包呢？（你说这几个插件整一块不牛逼坏了）"))),
           h("div", { style: row }, tabs.map(([key, text]) => tabBtn(key, text)), envLine, refreshNote ? h("span", { style: hint }, refreshNote) : null, refreshMsg ? h("span", { style: { ...hint, color: "var(--mp-danger, #ff6b6b)" } }, refreshMsg) : null, treeBtn, recallBtn, refreshBtn),
           eggNode,
@@ -5014,14 +5014,14 @@ window.__ModuleLoader__.load({
     // 三处显示位各自注册什么。开关一翻就整组挂上 / 整组撤掉，不动别的插件。
     const PLACEMENT_MOUNTS = {
       settings: () => [
-        { slot: "settings.section", spec: { name: "settings.section", id: "dsh-modpack-kit", order: 45, label: () => "整合包" }, Comp: () => h(Page, { surface: "settings" }) },
-        { slot: "settings.plugins.tab", spec: { name: "settings.plugins.tab", id: "dsh-modpack-kit", order: 70, label: () => "整合包" }, Comp: () => h(Page, { surface: "plugins" }) },
+        { slot: "settings.section", spec: { name: "settings.section", id: "dsh-modpack-kit", order: 45, label: () => "整合包工坊" }, Comp: () => h(Page, { surface: "settings" }) },
+        { slot: "settings.plugins.tab", spec: { name: "settings.plugins.tab", id: "dsh-modpack-kit", order: 70, label: () => "整合包工坊" }, Comp: () => h(Page, { surface: "plugins" }) },
       ],
       pluginsTab: () => [
-        { slot: "plugins.tab", spec: { name: "plugins.tab", id: "dsh-modpack-kit", order: 1, label: () => "整合包" }, Comp: () => h(Page, { surface: "plugins" }) },
+        { slot: "plugins.tab", spec: { name: "plugins.tab", id: "dsh-modpack-kit", order: 1, label: () => "整合包工坊" }, Comp: () => h(Page, { surface: "plugins" }) },
       ],
       sidebar: () => [
-        { slot: "sidebar.panellist", spec: { name: "sidebar.panellist", id: "dsh-modpack-kit", order: 60, label: () => "整合包" }, Comp: Icon },
+        { slot: "sidebar.panellist", spec: { name: "sidebar.panellist", id: "dsh-modpack-kit", order: 60, label: () => "整合包工坊" }, Comp: Icon },
         { slot: "main", spec: { name: "main", key: "dsh-modpack-kit" }, Comp: () => h(Page, { surface: "sidebar" }) },
       ],
     }

@@ -1805,16 +1805,16 @@ test('选插件界面：分组头不再算兼容，明细代码一并清掉', ()
   assert(host.includes('compat: compatFor(inspected.manifest)'), 'inspect 的兼容检查要保留')
 })
 
-test('显示名：侧栏、设置、插件页与页面标题都叫「整合包」', () => {
+test('显示名：侧栏、设置、插件页与页面标题都叫「整合包工坊」', () => {
   const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   const labels = source.match(/label: \(\) => "[^"]+"/g) || []
   const pluginLabels = labels.filter((line) => line.includes('整合包'))
   assertEqual(pluginLabels.length, 4)
-  for (const line of pluginLabels) assertEqual(line, 'label: () => "整合包"')
+  for (const line of pluginLabels) assertEqual(line, 'label: () => "整合包工坊"')
   assert(!source.includes('整合包modpack-kit'), '不该再留着「整合包modpack-kit」')
-  assert(source.includes('fontWeight: 600 } }, "整合包")'), '页面标题也应是「整合包」')
+  assert(source.includes('fontWeight: 600 } }, "整合包工坊")'), '页面标题也应是「整合包工坊」')
   const zh = JSON.parse(fs.readFileSync(new URL('../locale/zh.json', import.meta.url), 'utf8'))
-  assertEqual(zh.meta.title, '整合包')
+  assertEqual(zh.meta.title, '整合包工坊')
 })
 
 test('启动时就补挂槽位：自己拉状态并重试几次，别等用户先去看设置', () => {
