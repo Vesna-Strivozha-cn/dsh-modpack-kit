@@ -1006,8 +1006,8 @@ await step('界面风格：经典（改版前）不注入任何颜色，切回�
   const classic = await call('/dsh-modpack-kit/api/status')
   assert.equal(classic.data.uiStyle, 'classic', '状态要标 classic')
   assert.deepEqual(classic.data.theme.vars, {}, '经典模式一个颜色变量都不给')
-  const again = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { uiStyle: 'new' } } })
-  assert.equal(again.code, 200, '切回新版')
+  const again = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { uiStyle: 'new', themeId: 'forest' } } })
+  assert.equal(again.code, 200, '切回新版，主题也摆回默认（这步会改配置，要还原干净）')
   const fresh = await call('/dsh-modpack-kit/api/status')
   assert.equal(fresh.data.uiStyle, 'new')
   assert.ok(fresh.data.theme.vars['--mp-primary'], '新版要把颜色变量给回来')
@@ -1017,7 +1017,7 @@ await step('配色：status 带预设与变量，改成自定义 / 跟宿主原�
   const base = await call('/dsh-modpack-kit/api/status')
   assert.equal(base.data.theme.id, 'forest', '默认是墨绿')
   assert.equal(base.data.theme.primary, '#2E7D6B', '默认主色')
-  assert.equal(base.data.themePresets.length, 3, '三套预设')
+  assert.equal(base.data.themePresets.length, 4, '四套预设（雾蓝保留、只是不推荐）')
   assert.ok(base.data.theme.vars['--mp-accent'], '要带算好的变量')
 
   const custom = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { themeId: 'custom', themePrimary: '#112233', themeAccent: '#445566' } } })
@@ -1048,7 +1048,7 @@ await step('配色：保存那一刻就把新变量回给界面（不用刷新�
   assert.equal(save.data.theme.vars['--mp-page-grad'] !== undefined, true, '页底渐变也要一起回')
   assert.equal(save.data.theme.themed, true, 'themed 标记：整片上色')
   assert.equal(save.data.uiStyle, 'new')
-  assert.ok(Array.isArray(save.data.themePresets) && save.data.themePresets.length === 3, '顺便把预设清单带上（雾蓝下线后剩三套）')
+  assert.ok(Array.isArray(save.data.themePresets) && save.data.themePresets.length === 4, '顺便把预设清单带上')
 
   const classic = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { uiStyle: 'classic' } } })
   assert.equal(classic.code, 200)
@@ -1057,10 +1057,11 @@ await step('配色：保存那一刻就把新变量回给界面（不用刷新�
   const back = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { uiStyle: 'new', themeId: 'forest' } } })
   assert.equal(back.code, 200)
   assert.equal(back.data.theme.vars['--mp-primary'], '#2E7D6B', '切回新版颜色立刻回来')
-  // 老配置里的雾蓝要顺到墨绿，不能当成不认识
+  // 雾蓝还在，只是不再是推荐、也不再是默认
   const legacy = await call('/dsh-modpack-kit/api/settings', { method: 'POST', body: { patch: { themeId: 'mist' } } })
   assert.equal(legacy.code, 200)
-  assert.equal(legacy.data.theme.id, 'forest', '雾蓝已下线，老配置顺到墨绿')
+  assert.equal(legacy.data.theme.id, 'mist', '选雾蓝就是雾蓝')
+  assert.equal(legacy.data.theme.vars['--mp-primary'], '#1B7BE8', '雾蓝的主色要回来')
 })
 
 await step('测试模式：写本机与联网的入口都只演流程，不真动手', async () => {

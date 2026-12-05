@@ -2217,14 +2217,15 @@ test('体量词条与水槽：按插件总数自动分档，类型太杂归到�
   // 语言按钮高亮跟当前语言走：切页回来不能停在中文
 })
 
-test('配色：三套预设（默认墨绿）+ 自定义两个颜色，看不懂的颜色退回默认而不是把界面弄花', () => {
-  assert(THEME_PRESETS.length === 3, '预设应该是三套（雾蓝那套已下线）')
-  assertEqual(themeOptions().map((item) => item.id), ['forest', 'dusk', 'native'], '预设顺序照界面来')
+test('配色：四套预设（默认墨绿）+ 自定义两个颜色，看不懂的颜色退回默认而不是把界面弄花', () => {
+  assert(THEME_PRESETS.length === 4, '预设应该是四套（雾蓝保留，只是不再推荐）')
+  assertEqual(themeOptions().map((item) => item.id), ['forest', 'mist', 'dusk', 'native'], '预设顺序照界面来')
   assert(themeOptions()[0].recommended === true, '第一套是推荐（墨绿 + 琥珀）')
   assert(!isHexColor('red') && !isHexColor('#12345') && isHexColor('#1B7BE8'), '只认 #rrggbb')
   const byDefault = themeOf({})
   assertEqual([byDefault.id, byDefault.primary, byDefault.accent], ['forest', '#2E7D6B', '#E0A33E'], '默认是墨绿')
-  assertEqual(themeOf({ themeId: 'mist' }).id, 'forest', '老配置里的雾蓝要顺到墨绿，不能当成不认识')
+  assertEqual(themeOf({ themeId: 'mist' }).id, 'mist', '雾蓝自己还在，选它就还是雾蓝')
+  assertEqual(themeOptions().filter((item) => item.recommended).length, 1, '只留一个「推荐」')
   const custom = themeOf({ themeId: 'custom', themePrimary: '#112233', themeAccent: '#445566' })
   assertEqual([custom.primary, custom.accent], ['#112233', '#445566'], '自定义色照配置走')
   const broken = themeOf({ themeId: 'custom', themePrimary: 'nope', themeAccent: '#445566' })
@@ -3162,7 +3163,7 @@ await testAsync('测试模式：所有写本机 / 联网的入口都只演流程
   assert(forest['--mp-on-accent'] === '#1b1d21', '琥珀这种浅色底要配黑字，不能白字糊住')
   assert(dusk['--mp-on-accent'] === '#1b1d21', '樱粉也是浅色底，要黑字')
   assert(readableOn('#ffffff') === '#1b1d21' && readableOn('#000000') === '#ffffff', 'readableOn 两头要正确')
-  for (const id of ['forest', 'dusk']) {
+  for (const id of ['forest', 'mist', 'dusk']) {
     const vars = themeVars(themeOf({ themeId: id }))
     assert(/^#[0-9a-f]{6}$/u.test(vars['--mp-accent-strong']), id + ' 要有 accent-strong（浅底上的深一档强调色）')
   }

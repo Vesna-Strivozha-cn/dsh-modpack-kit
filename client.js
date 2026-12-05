@@ -178,8 +178,6 @@ window.__ModuleLoader__.load({
       }
     }
     const localTheme = (cfg) => {
-      // 雾蓝那套已经下线，老配置读到就顺到墨绿
-      if (cfg && cfg.themeId === "mist") cfg = { ...cfg, themeId: "forest" }
       const wanted = String((cfg && cfg.themeId) || "forest")
       if (wanted.startsWith("saved:")) {
         const list = Array.isArray(cfg && cfg.customThemes) ? cfg.customThemes : []
@@ -2416,6 +2414,7 @@ window.__ModuleLoader__.load({
       const theme = (liveTheme.value && liveTheme.value.theme) || localTheme(cfg)
       const LOCAL_PRESETS = [
         { id: "forest", label: "墨绿 + 琥珀", recommended: true, primary: "#2E7D6B", accent: "#E0A33E", note: "默认。安静的墨绿标题带 + 琥珀点缀，长时间看列表不累", swatch: ["#2E7D6B", "#E0A33E", "#F2F7F5"] }, // lint-allow-color：预设色板
+        { id: "mist", label: "雾蓝（PCL 色系）", primary: "#1B7BE8", accent: "#16C2C8", note: "标题栏蓝 + 青，白卡片、浅蓝渐变底", swatch: ["#1B7BE8", "#16C2C8", "#EEF5FF"] }, // lint-allow-color：预设色板
         { id: "dusk", label: "暮紫 + 樱粉", primary: "#6A5AE0", accent: "#F2A0A8", note: "夜间观感更柔，暗色下偏蓝紫", swatch: ["#6A5AE0", "#F2A0A8", "#F4F2FF"] }, // lint-allow-color：预设色板
         { id: "native", label: "跟 DSH 原生（黑 / 白）", primary: "", accent: "", note: "底色是黑是白，跟着系统的夜间 / 白天走；不注入任何颜色", swatch: [] },
       ] // lint-allow-color：预设色板，就是这几个颜色本身
