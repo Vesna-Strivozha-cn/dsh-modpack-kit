@@ -2348,6 +2348,18 @@ test('配色改完立刻生效，且整片界面都跟着主题走（不是只�
   assert(tokens >= 20, '主题变量太少（' + tokens + ' 个），铺不满整个界面')
 })
 
+test('运行中这份是不是旧的：磁盘上的文件比加载时刻新就提示重启', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const idx = fs.readFileSync(path.join(root, 'index.js'), 'utf8')
+  const cli = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
+  for (const mark of ['const LOADED_AT = Date.now()', 'function runtimeFreshness()', 'newestMtime: Math.round(newest)', 'stale: newest > LOADED_AT + 1500', 'runtime: (() => {']) {
+    assert(idx.includes(mark), '服务端要能报「磁盘文件比运行中这份新」：' + mark)
+  }
+  assert(cli.includes('插件文件已更新'), '界面上要有「插件文件已更新」的提示')
+  assert(cli.includes('完全退出 DSH 再打开'), '提示要说清楚怎么才算重启，而不是含糊的「重启一下」')
+  assert(cli.includes('const rt = status && status.runtime'), '提示要读 status.runtime')
+})
+
 test('插件树右侧：版本要求 / 要求方 / 已装版本 / 树来源 / 是否安装 按这个顺序给', () => {
   const dir = tmpDir('graph-detail')
   const mods = path.join(dir, 'node_modules')

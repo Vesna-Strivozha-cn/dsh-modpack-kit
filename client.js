@@ -4766,6 +4766,15 @@ window.__ModuleLoader__.load({
       const panelSurface = themed
         ? { background: "var(--mp-card, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1, transparent)))", borderRadius: "var(--mp-radius, 10px)", border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", boxShadow: "var(--mp-shadow, none)", padding: "14px" }
         : null
+      const rt = status && status.runtime
+      const staleNode = rt && rt.stale
+        ? h("div", {
+          style: { ...box, borderColor: "var(--mp-warn, var(--dsw-alias-state-warn-primary, #E0A33E))", background: "var(--mp-card-soft, transparent)", display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" },
+          title: "运行中的这份在 " + new Date(rt.loadedAt).toLocaleString() + " 读入；磁盘上 " + (rt.newestFile || "文件") + " 在 " + new Date(rt.newestMtime).toLocaleString() + " 被改过",
+        },
+          h("span", { style: { ...strong, color: "var(--mp-warn, var(--dsw-alias-state-warn-primary, #E0A33E))" } }, "插件文件已更新"),
+          h("span", { style: hint }, "运行中的这份是在 " + new Date(rt.loadedAt).toLocaleString() + " 读入的。完全退出 DSH 再打开（不是关窗口），新代码才会生效；浏览器里看的话再 Ctrl+Shift+R 强刷一次。"))
+        : null
       const panels = [
         tab === "pack" ? h(PackPanel, { key: "pack-" + gen, status, jobs, result: packResult, setResult: savePackResult, focus }) : null,
         tab === "install" ? h(InstallPanel, { key: "install-" + gen, status }) : null,
@@ -4823,7 +4832,7 @@ window.__ModuleLoader__.load({
           eggNode,
           unlagNode,
             treeNode,
-            h("div", { style: panelSurface }, panels),
+            staleNode, h("div", { style: panelSurface }, panels),
             footNote,
             h(RepoFooter, null)),
           h(JobDock, { jobs, onOpenResult: openResult })
@@ -4860,7 +4869,7 @@ window.__ModuleLoader__.load({
           h("div", { style: row }, tabs.map(([key, text]) => tabBtn(key, text)), envLine, refreshNote ? h("span", { style: hint }, refreshNote) : null, refreshMsg ? h("span", { style: { ...hint, color: "var(--mp-danger, #ff6b6b)" } }, refreshMsg) : null, treeBtn, recallBtn, refreshBtn),
           eggNode,
           treeNode,
-          h("div", { style: panelSurface }, panels),
+          staleNode, h("div", { style: panelSurface }, panels),
           footNote,
           h(RepoFooter, null)),
         h(JobDock, { jobs, onOpenResult: openResult })

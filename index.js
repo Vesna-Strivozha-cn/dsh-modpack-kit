@@ -52,6 +52,22 @@ const VERSION = (() => {
 })()
 // 插件自己的根目录：附属小插件读源码标注、读清单都从这里出发（不许由请求决定）
 const ROOT = path.dirname(fileURLToPath(import.meta.url))
+// 这份代码是什么时候被加载进进程的：客户端用「磁盘文件比它新」来判断要不要提示重启。
+const LOADED_AT = Date.now()
+// 只看自己这层的入口文件，够用来判断「磁盘上有人改过、但这一份还是旧的」
+const RUNTIME_FILES = ['index.js', 'client.js', 'lib/subplugins.mjs', 'lib/theme.mjs', 'community/index.mjs', 'annotate/index.mjs', 'plugin-tree/index.mjs']
+
+function runtimeFreshness() {
+  let newest = 0
+  let newestFile = ''
+  for (const rel of RUNTIME_FILES) {
+    try {
+      const st = fs.statSync(path.join(ROOT, rel))
+      if (st.mtimeMs > newest) { newest = st.mtimeMs; newestFile = rel }
+    } catch {}
+  }
+  return { loadedAt: LOADED_AT, newestMtime: Math.round(newest), newestFile, stale: newest > LOADED_AT + 1500 }
+}
 const PENDING_TTL = 30 * 60 * 1000
 const PENDING_MAX = 4
 const PENDING_BYTES = 512 * 1024 * 1024
@@ -135,6 +151,10 @@ export default {
         // 附属小插件清单：本插件下面挂着谁、各自几个接口、是内置还是外部实现、开没开
         subplugins: (() => {
           try { return listSubplugins(ROOT, dir, config) } catch { return [] }
+        })(),
+        // 磁盘上的文件是不是比运行中的这份新：界面据此提示「重启 DSH 才生效」
+        runtime: (() => {
+          try { return runtimeFreshness() } catch { return null }
         })(),
         placements: {
           settings: config.showInSettings !== false,
