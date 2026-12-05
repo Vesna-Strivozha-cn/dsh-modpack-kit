@@ -2814,6 +2814,33 @@ test('换主题不等渲染、不等刷新：直接把变量写到样式表与 h
     assert(cli.includes('themeCard: String(cfg.themeCard || "")'), '套用自定义要把卡片底色一起交上去')
     assert(cli.includes('"--mp-card": cardColor'), '本地兜底算法也要认卡片底色')
   }
+  // 存下来的自定义配色：最多两套，themeId 用 saved:1 / saved:2 指过去
+  {
+    const cfg = clampConfig({
+      themeId: 'saved:2',
+      customThemes: [
+        { primary: '#112233', accent: '#445566', card: '' },
+        { primary: '#778899', accent: 'blue', card: '#ABCDEF' },
+        { primary: '#999999', accent: '#888888' },
+        { primary: 'nope' },
+      ],
+    })
+    assertEqual(cfg.customThemes.length, 2, '自定义配色最多留两套')
+    assertEqual(cfg.customThemes[1].accent, '#778899', '附属色看不懂就用主色顶上')
+    assertEqual(cfg.customThemes[1].card, '#ABCDEF', '卡片底色合法就留着')
+    assertEqual(cfg.themeId, 'saved:2', 'themeId 允许 saved:1 / saved:2')
+    assertEqual(clampConfig({ themeId: 'saved:3' }).themeId, 'mist', '越界的 saved:N 退回预设')
+    const theme = themeOf(cfg)
+    assertEqual(theme.primary, '#778899', 'saved:2 指到第二套配色')
+    assertEqual(theme.card, '#ABCDEF', 'saved 的卡片底色也带出来')
+    assertEqual(themeOf({ themeId: 'saved:1', customThemes: [] }).id, 'mist', '存的那套没了就退回预设')
+    assert(cli.includes('const savedThemes = Array.isArray(cfg.customThemes)'), '设置页要读存下来的配色')
+    assert(cli.includes('const saveTheme = () =>'), '要有「存成自定义」的动作')
+    assert(cli.includes('const removeSaved = (index) =>'), '存下来的配色要能删')
+    assert(cli.includes('"存成自定义（" + savedThemes.length + "/2）"'), '按钮上要显示已存几套（最多两套）')
+    assert(cli.includes('themeId: "saved:" + next.length'), '存完之后直接切到那套')
+    assert(cli.includes('patch({ themeId: preset.id, themePrimary: String(preset.primary || "")'), '点预设卡要把颜色填到输入框并立刻套用')
+  }
   // 原生模式的面板卡：社区 / 插件管理两页也要有外壳，只有经典才真的不套
   assert(cli.includes('const panelSurface = props.plain === true'), '原生模式也要套面板卡，别只判主题是否上色')
   // 启停：优先交给插件市场热切换，当场生效；测试模式不许真点

@@ -166,7 +166,7 @@ ELECTRON\_RUN\_AS\_NODE=1 "<DeepSeek Harness.exe>" dev/tools/e2e-suite.mjs # 端
 
 改完源码要 `node dev/tools/sync.cjs` 同步到 profile 副本（profile 里是硬链接拷贝，不是软链），再 `node dev/tools/verify.cjs` 校验。
 
-一次跑完全部门禁：`node dev/tools/gates.cjs`（单测 / 烟测 / lint / 市场文案 / 源码标注 / 同步 / 路由核对，约 27 秒；加 `--fast` 跳过端到端）。失败就停在那一条，不用一条条手动跑。
+交接看 `docs/STATUS.md`（当前在做什么 / 下一步 / 卡点）。一次跑完全部门禁：`node dev/tools/gates.cjs`（单测 / 烟测 / lint / 市场文案 / 源码标注 / 同步 / 路由核对，约 27 秒；加 `--fast` 跳过端到端）。失败就停在那一条，不用一条条手动跑。
 
 目录：`index.js` 宿主路由、`client.js` 前端（React，单文件）、`lib/` 打包/安装/扫描/市场目录等纯 ESM、`assets/install-stub.mjs` 包内独立安装器、`docs/DETAIL.md` 插件详情页正文。
 

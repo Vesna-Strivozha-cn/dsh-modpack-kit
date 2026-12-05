@@ -179,6 +179,14 @@ window.__ModuleLoader__.load({
     }
     const localTheme = (cfg) => {
       const wanted = String((cfg && cfg.themeId) || "mist")
+      if (wanted.startsWith("saved:")) {
+        const list = Array.isArray(cfg && cfg.customThemes) ? cfg.customThemes : []
+        const saved = list[Number(wanted.slice(6)) - 1]
+        if (saved && hexOk(saved.primary)) {
+          const accent = hexOk(saved.accent) ? saved.accent : saved.primary
+          return { id: wanted, label: "自定义 " + wanted.slice(6), primary: saved.primary, accent, card: hexOk(saved.card) ? saved.card : "", vars: localThemeVars(saved.primary, accent, saved.card) }
+        }
+      }
       if (wanted === "custom") {
         const primary = hexOk(cfg && cfg.themePrimary) ? cfg.themePrimary : "#1B7BE8" // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
         const accent = hexOk(cfg && cfg.themeAccent) ? cfg.themeAccent : "#16C2C8" // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
@@ -2415,6 +2423,29 @@ window.__ModuleLoader__.load({
       const themeVarsNow = (theme && theme.vars && Object.keys(theme.vars).length)
         ? theme.vars
         : (theme && theme.id === "native" ? HOST_VARS : (classicUiNow ? CLASSIC_VARS : {}))
+      // 存下来的配色（最多两套）：themeId 用 saved:1 / saved:2 指过去
+      const savedThemes = Array.isArray(cfg.customThemes) ? cfg.customThemes.slice(0, 2) : []
+      const removeSaved = (index) => {
+        const next = savedThemes.filter((_, i2) => i2 !== index)
+        const body = { customThemes: next }
+        if (String(cfg.themeId || "") === "saved:" + index) {
+          const keep = savedThemes[index - 1] || {}
+          body.themeId = "custom"
+          body.themePrimary = String(keep.primary || "")
+          body.themeAccent = String(keep.accent || "")
+          body.themeCard = String(keep.card || "")
+        }
+        patch(body)
+      }
+      const saveTheme = () => {
+        const entry = {
+          primary: String(cfg.themePrimary || theme.primary || ""),
+          accent: String(cfg.themeAccent || theme.accent || ""),
+          card: String(cfg.themeCard || ""),
+        }
+        const next = savedThemes.concat([entry]).slice(0, 2)
+        patch({ customThemes: next, themeId: "saved:" + next.length, themePrimary: entry.primary, themeAccent: entry.accent, themeCard: entry.card })
+      }
       const themeBox = h("div", { style: settingsCard },
         h("div", { style: row },
           h("span", { style: strong }, "配色与外观"),
@@ -2424,31 +2455,53 @@ window.__ModuleLoader__.load({
           h("span", { style: { flex: "1", background: themeVarsNow["--mp-accent"] || "var(--mp-line, var(--dsw-alias-bg-layer-2, #eee))" } }),
           h("span", { style: { flex: "3", background: themeVarsNow["--mp-page"] || "var(--dsw-alias-bg-layer-1, var(--mp-on-primary, #fff))" } })),
         h("div", { style: hint }, "主色管重点（主按钮、选中页签），附属色管强调（筛选胶囊、开关、进度条）。选「跟 DSH 原生（黑 / 白）」时一个颜色都不注入，底色是黑是白跟着系统的夜间 / 白天走。"),
-        h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
-          presets.map((preset) => {
+        (() => {
+          // 预设卡和「你存下来的」用同一种卡：点一下套用，颜色同时填到下面三个输入框里
+          const cards = presets.map((preset) => ({ ...preset, savedIndex: 0 })).concat(savedThemes.map((saved, index) => ({
+            id: "saved:" + (index + 1),
+            label: "自定义 " + (index + 1),
+            primary: saved.primary,
+            accent: saved.accent,
+            card: saved.card || "",
+            note: "你存下来的这套；点一下套用，右上角可以删",
+            swatch: [saved.primary, saved.accent, saved.card].filter((color) => hexOk(color)),
+            savedIndex: index + 1,
+          })))
+          return h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } }, cards.map((preset) => {
             const on = String(cfg.themeId || "mist") === preset.id
-            return h("button", {
+            return h("div", {
               key: "theme-" + preset.id,
-              type: "button",
-              disabled: busy,
-              onClick: () => patch({ themeId: preset.id }),
+              role: "button",
+              title: "套用这套配色，并把颜色填到下面",
+              onClick: () => {
+                if (busy) return
+                patch({ themeId: preset.id, themePrimary: String(preset.primary || ""), themeAccent: String(preset.accent || ""), themeCard: String(preset.card || "") })
+              },
               style: {
-                textAlign: "left", cursor: busy ? "default" : "pointer", fontFamily: "inherit", padding: "10px", borderRadius: "10px",
-                display: "flex", flexDirection: "column", gap: "6px",
-                // 用预设自己的颜色画边框与底：不管当前是哪套配色，卡片上看到的就是点下去的样子
+                position: "relative", textAlign: "left", cursor: busy ? "default" : "pointer", padding: "10px", borderRadius: "10px",
+                display: "flex", flexDirection: "column", gap: "6px", maxWidth: "236px",
+                // 用这套配色自己的颜色画边框：不管当前是哪套，卡片上看到的就是点下去的样子
                 border: on ? "1.5px solid " + (preset.primary || "var(--mp-muted, var(--dsw-alias-label-tertiary))") : "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))",
                 background: cardSurface,
                 color: "var(--mp-text, var(--dsw-alias-label-primary))",
               },
             },
-              h("span", { style: { ...strong, fontSize: "12.5px", color: "var(--mp-text, var(--dsw-alias-label-primary))" } }, preset.label + (preset.recommended ? " · 推荐" : "")),
+              preset.savedIndex
+                ? h("button", {
+                  type: "button", title: "删掉这套配色",
+                  onClick: (event) => { event.stopPropagation(); removeSaved(preset.savedIndex) },
+                  style: { position: "absolute", top: "3px", right: "3px", background: "transparent", border: "0", color: "var(--mp-muted, var(--dsw-alias-label-tertiary))", cursor: "pointer", fontSize: "12px", lineHeight: "14px", padding: "2px 4px" },
+                }, "✕")
+                : null,
+              h("span", { style: { ...strong, fontSize: "12.5px", paddingRight: preset.savedIndex ? "12px" : "0", color: "var(--mp-text, var(--dsw-alias-label-primary))" } }, preset.label + (preset.recommended ? " · 推荐" : "")),
               h("span", { style: { display: "flex", gap: "4px" } },
                 (preset.swatch || []).map((color, index) => h("span", {
                   key: "sw-" + preset.id + "-" + index,
                   style: { width: "26px", height: "10px", borderRadius: "3px", background: color, border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))" },
                 }))),
               h("span", { style: { ...hint, fontSize: "11.5px" } }, preset.note || ""))
-          })),
+          }))
+        })(),
         h("div", { style: row },
           h("span", { style: label }, "主色"),
           h("input", { style: { ...input, width: "104px" }, value: String(cfg.themePrimary || ""), placeholder: "#1B7BE8", onChange: (e) => setField("themePrimary", e.target.value) }), // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
@@ -2457,11 +2510,16 @@ window.__ModuleLoader__.load({
           h("span", { style: label }, "卡片底色"),
           h("input", { style: { ...input, width: "104px" }, value: String(cfg.themeCard || ""), placeholder: "#FFFFFF", onChange: (e) => setField("themeCard", e.target.value) }), // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
           h("button", {
+            style: btn, type: "button", disabled: busy || savedThemes.length >= 2,
+            title: savedThemes.length >= 2 ? "最多存两套；先删一套再存" : "把上面三个颜色存成一张卡，之后点一下就能用",
+            onClick: saveTheme,
+          }, "存成自定义（" + savedThemes.length + "/2）"),
+          h("button", {
             style: btn, type: "button", disabled: busy,
             onClick: () => patch({ themeId: "custom", themePrimary: String(cfg.themePrimary || ""), themeAccent: String(cfg.themeAccent || ""), themeCard: String(cfg.themeCard || "") }),
           }, "套用自定义"),
           h("button", { style: btn, type: "button", disabled: busy, onClick: () => patch({ themeId: "mist", themePrimary: "", themeAccent: "", themeCard: "" }) }, "恢复默认")),
-        h("div", { style: hint }, "自定义要两个颜色都填成 #RRGGBB；填错会被忽略、退回预设色。卡片底色留空就是白卡（跟主题），填了只换卡片、不动主色与附属色。"))
+        h("div", { style: hint }, "点任意一张卡就会把它的颜色填到上面、并立刻套用。改造完想留着，点「存成自定义」——最多存两套，卡片会跟你挑的预设排在一起，右上角能删。三个颜色都要 #RRGGBB；填错会被忽略、退回预设色。"))
 
       // 界面风格：做成跟「打包策略」一样的三选一卡片；每张卡的配色用的是它自己那套（写死的 hex），
       // 所以不管当前是哪种风格，卡片上看到的就是点下去之后的样子。

@@ -79,6 +79,7 @@ md.push('assets/install-stub.mjs  打进包里的独立安装器（裸 DSH 用�
 md.push('test/*.mjs          单元 / 宿主集成 / 联网 / 假 React 渲染')
 md.push('dev/tools/*.mjs     一次性验证工具（基准、矩阵、沙箱、同步、校验、代码地图）')
 md.push('docs/DETAIL.md      插件详情页正文（locale 的 meta.detail 指向它）')
+md.push('docs/STATUS.md      交接卡：当前在做什么、下一步、卡点（每完成一个里程碑就重写）')
 md.push('```')
 md.push('')
 md.push('## 1. 功能 → 去哪找')
