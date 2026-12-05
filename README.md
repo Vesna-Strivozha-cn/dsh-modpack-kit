@@ -1,8 +1,10 @@
-# 整合包（dsh-modpack-kit）
+# 整合包工坊（dsh-modpack-hub）
 
 > 谁说dsh不能整整合包呢？（你说这几个插件整一块不牛逼坏了）
 >
-> npm：https://www.npmjs.com/package/dsh-modpack-kit
+> npm：https://www.npmjs.com/package/dsh-modpack-hub
+
+> 改过名：以前叫 `dsh-modpack-kit`，现在叫 `dsh-modpack-hub`（中文名「整合包工坊」）。接口前缀与本地状态目录仍是 `dsh-modpack-kit`，这是固定的内部命名，不用管它。已装旧包的，卸掉旧的再装新的即可，配置与下载都在原来的目录里。
 
 类似 HMCL / PCL 的 DSH 整合包工具：把多个 DSH 插件连同各自的配置与数据打成一个 `.dshpack`，一次装好；纯净版 DSH 也能装。
 
@@ -23,18 +25,18 @@
 ## 安装码
 
 ```bash
-dsh plugin --profile desktop add dsh-modpack-kit
+dsh plugin --profile desktop add dsh-modpack-hub
 ```
 
 不经过 npm，也可以直接从 GitHub 装：
 
 ```bash
-dsh plugin --profile desktop add github:Vesna-Strivozha-cn/dsh-modpack-kit
+dsh plugin --profile desktop add github:Vesna-Strivozha-cn/dsh-modpack-hub
 ```
 
 重启 DSH 后左侧栏出现「整合包」；设置页与插件页里也能打开（三处各一个开关，至少留一处）。
 
-npm 包页：[https://www.npmjs.com/package/dsh-modpack-kit](https://www.npmjs.com/package/dsh-modpack-kit)（不想装 npm 的话上面那条 GitHub 直装也行）。
+npm 包页：[https://www.npmjs.com/package/dsh-modpack-hub](https://www.npmjs.com/package/dsh-modpack-hub)（不想装 npm 的话上面那条 GitHub 直装也行）。
 
 ## 打包策略
 
@@ -252,9 +254,9 @@ ELECTRON_RUN_AS_NODE=1 "<DeepSeek Harness.exe>" dev/tools/e2e-suite.mjs # 端到
 * 本插件只负责打包、校验与安装，不对包内第三方插件的行为负责；安装前请确认来源可信。
 * 合规：不提供绕过授权、破解或规避平台规则的任何能力；打包与安装都在本机 DSH 内完成，不上传你的配置与数据。
 
-项目地址：[https://github.com/Vesna-Strivozha-cn/dsh-modpack-kit](https://github.com/Vesna-Strivozha-cn/dsh-modpack-kit) —— 如果它省了时间，欢迎点个 Star。
+项目地址：[https://github.com/Vesna-Strivozha-cn/dsh-modpack-hub](https://github.com/Vesna-Strivozha-cn/dsh-modpack-hub) —— 如果它省了时间，欢迎点个 Star。
 
-npm 包页：[https://www.npmjs.com/package/dsh-modpack-kit](https://www.npmjs.com/package/dsh-modpack-kit)
+npm 包页：[https://www.npmjs.com/package/dsh-modpack-hub](https://www.npmjs.com/package/dsh-modpack-hub)
 
 ### 上传别人也能用的整合包
 
