@@ -2220,12 +2220,12 @@ test('体量词条与水槽：按插件总数自动分档，类型太杂归到�
 test('配色：四套预设（默认墨绿）+ 自定义两个颜色，看不懂的颜色退回默认而不是把界面弄花', () => {
   assert(THEME_PRESETS.length === 4, '预设应该是四套（雾蓝保留，只是不再推荐）')
   assertEqual(themeOptions().map((item) => item.id), ['forest', 'mist', 'dusk', 'native'], '预设顺序照界面来')
-  assert(themeOptions()[0].recommended === true, '第一套是推荐（墨绿 + 琥珀）')
+  assert(themeOptions().every((item) => item.recommended === undefined), '卡面上不再有「推荐」二字')
   assert(!isHexColor('red') && !isHexColor('#12345') && isHexColor('#1B7BE8'), '只认 #rrggbb')
   const byDefault = themeOf({})
   assertEqual([byDefault.id, byDefault.primary, byDefault.accent], ['forest', '#2E7D6B', '#E0A33E'], '默认是墨绿')
   assertEqual(themeOf({ themeId: 'mist' }).id, 'mist', '雾蓝自己还在，选它就还是雾蓝')
-  assertEqual(themeOptions().filter((item) => item.recommended).length, 1, '只留一个「推荐」')
+  assert(!fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8').includes('" · 推荐"'), '界面不渲染推荐标')
   const custom = themeOf({ themeId: 'custom', themePrimary: '#112233', themeAccent: '#445566' })
   assertEqual([custom.primary, custom.accent], ['#112233', '#445566'], '自定义色照配置走')
   const broken = themeOf({ themeId: 'custom', themePrimary: 'nope', themeAccent: '#445566' })
@@ -2287,7 +2287,7 @@ test('设置页真的能渲染出「界面风格」与「配色与外观」两�
   const status = {
     ok: true, profile: 'desktop', uiStyle: 'new',
     theme: { id: 'mist', primary: '#1B7BE8', accent: '#16C2C8', vars: { '--mp-primary': '#1B7BE8' } },
-    themePresets: [{ id: 'forest', label: '墨绿 + 琥珀', primary: '#2E7D6B', accent: '#E0A33E', swatch: ['#2E7D6B', '#E0A33E', '#F2F7F5'], note: '默认', recommended: true }],
+    themePresets: [{ id: 'forest', label: '墨绿 + 琥珀', primary: '#2E7D6B', accent: '#E0A33E', swatch: ['#2E7D6B', '#E0A33E', '#F2F7F5'], note: '默认' }],
     config: { showInSettings: true, showInSidebar: true, testMode: false, themeId: 'mist', themePrimary: '', themeAccent: '', catalogPageSize: 20 },
     placements: { settings: true, sidebar: true, pluginsTab: false },
     subplugins: [], history: [], paths: {},
