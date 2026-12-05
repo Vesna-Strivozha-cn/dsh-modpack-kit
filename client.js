@@ -2467,8 +2467,9 @@ window.__ModuleLoader__.load({
             swatch: [saved.primary, saved.accent, saved.card].filter((color) => hexOk(color)),
             savedIndex: index + 1,
           })))
-          return h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } }, cards.map((preset) => {
-            const on = String(cfg.themeId || "mist") === preset.id
+          // 等宽网格：四张卡（含存下来的）宽度一致，换行也不会一宽一窄
+          return h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(178px, 1fr))", gap: "8px" } }, cards.map((preset) => {
+            const on = String(cfg.themeId || theme.id || "forest") === preset.id
             return h("div", {
               key: "theme-" + preset.id,
               role: "button",
@@ -2479,7 +2480,7 @@ window.__ModuleLoader__.load({
               },
               style: {
                 position: "relative", textAlign: "left", cursor: busy ? "default" : "pointer", padding: "10px", borderRadius: "10px",
-                display: "flex", flexDirection: "column", gap: "6px", maxWidth: "236px",
+                display: "flex", flexDirection: "column", gap: "6px", minWidth: "0",
                 // 用这套配色自己的颜色画边框：不管当前是哪套，卡片上看到的就是点下去的样子
                 border: on ? "1.5px solid " + (preset.primary || "var(--mp-muted, var(--dsw-alias-label-tertiary))") : "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))",
                 background: cardSurface,
