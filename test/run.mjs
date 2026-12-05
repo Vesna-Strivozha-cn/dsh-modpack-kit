@@ -3418,6 +3418,40 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     results.push(['ok', '分组头：一键启用 / 一键禁用只作用于直接依赖', ''])
   }
 
+  // 宿主实际加载的是 dsh.profile.bundles：不在名单里的直接依赖要算停用，启用时能加回去
+  {
+    const { listManaged: listB, setPluginEnabled: setB } = await import('../lib/plugin-manager.mjs')
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mp-bundles-'))
+    const profile = path.join(tmp, 'profiles', 'p1')
+    const mk = (name, spec, files) => {
+      const dir = path.join(profile, 'node_modules', name)
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, version: '1.0.0' }))
+      for (const [file, body] of Object.entries(files || {})) fs.writeFileSync(path.join(dir, file), body)
+      return dir
+    }
+    mk('dsh-on', '1.0.0')
+    mk('dsh-off', 'file:D:/x/dsh-off')
+    fs.writeFileSync(path.join(profile, 'package.json'), JSON.stringify({
+      name: 'p1',
+      private: true,
+      dependencies: { 'dsh-on': '1.0.0', 'dsh-off': 'file:D:/x/dsh-off' },
+      dsh: { profile: { bundles: ['dsh-on'] } },
+    }))
+    const view = listB(profile, {})
+    const on = view.items.find((it) => it.name === 'dsh-on')
+    const off = view.items.find((it) => it.name === 'dsh-off')
+    assert(on && on.enabled === true, '在 bundles 名单里的要算启用')
+    assert(off && off.enabled === false, '从 bundles 名单里摘掉的直接依赖要算停用（' + JSON.stringify(off && { e: off.enabled, b: off.bundleDisabled }) + '）')
+    assert(off && off.bundleDisabled === true, '要标出停用原因是 bundles')
+    assert(off && off.source === 'local', 'file: 装的来源是本地，不看市场目录里有没有')
+    setB(profile, 'dsh-off', true)
+    const after = JSON.parse(fs.readFileSync(path.join(profile, 'package.json'), 'utf8'))
+    assert((after.dsh.profile.bundles || []).includes('dsh-off'), '启用时要重新登记进 dsh.profile.bundles')
+    fs.rmSync(tmp, { recursive: true, force: true })
+    results.push(['ok', '启停：以 dsh.profile.bundles 为准，来源按装法区分', ''])
+  }
+
 for (const [state, name, detail] of results) {
   if (state === 'ok') console.log('ok   ' + name)
   else console.log('FAIL ' + name + '\n' + detail)
