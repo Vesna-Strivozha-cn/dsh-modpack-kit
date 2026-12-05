@@ -26,7 +26,7 @@ const PURPOSE = {
   'lib/store.mjs': '本地状态：settings.json / history.json / 目录路径 / 默认配置与 clamp',
   'lib/tar.mjs': '读 .tgz（npm 包）',
   'lib/testmode.mjs': '测试模式：开着时把打包/下载/安装/更新/重装/启停/上传都变成只走流程（进度与弹窗照常）',
-  'lib/theme.mjs': '配色：四套预设（雾蓝/墨绿/暮紫/跟宿主）与自定义主色+附属色，算成 --mp-* CSS 变量（只作用于本插件界面）',
+  'lib/theme.mjs': '配色：三套预设（墨绿（默认）/暮紫/跟宿主）与自定义主色+附属色，算成 --mp-* CSS 变量（只作用于本插件界面）',
   'lib/yamlish.mjs': 'YAML 子集：只服务 cordis.patch.yml 的读写',
   'lib/zip.mjs': '最小 ZIP 读写（node:zlib，无依赖）',
   'lib/annotate.mjs': '代码标注协议：解析每个源文件头部的 @file/@role/… 块，跑全仓自检',

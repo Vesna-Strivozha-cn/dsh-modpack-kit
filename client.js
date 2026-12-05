@@ -178,7 +178,9 @@ window.__ModuleLoader__.load({
       }
     }
     const localTheme = (cfg) => {
-      const wanted = String((cfg && cfg.themeId) || "mist")
+      // 雾蓝那套已经下线，老配置读到就顺到墨绿
+      if (cfg && cfg.themeId === "mist") cfg = { ...cfg, themeId: "forest" }
+      const wanted = String((cfg && cfg.themeId) || "forest")
       if (wanted.startsWith("saved:")) {
         const list = Array.isArray(cfg && cfg.customThemes) ? cfg.customThemes : []
         const saved = list[Number(wanted.slice(6)) - 1]
@@ -2413,8 +2415,7 @@ window.__ModuleLoader__.load({
       // 配色：预设卡片 + 自定义两个颜色。整套配色只在客户端用 --mp-* 变量取，宿主其它面板不受影响。
       const theme = (liveTheme.value && liveTheme.value.theme) || localTheme(cfg)
       const LOCAL_PRESETS = [
-        { id: "mist", label: "雾蓝（PCL 色系）", recommended: true, primary: "#1B7BE8", accent: "#16C2C8", note: "标题栏蓝 + 青，白卡片、浅蓝渐变底", swatch: ["#1B7BE8", "#16C2C8", "#EEF5FF"] }, // lint-allow-color：预设色板
-        { id: "forest", label: "墨绿 + 琥珀", primary: "#2E7D6B", accent: "#E0A33E", note: "安静一点，适合长时间看列表", swatch: ["#2E7D6B", "#E0A33E", "#F2F7F5"] }, // lint-allow-color：预设色板
+        { id: "forest", label: "墨绿 + 琥珀", recommended: true, primary: "#2E7D6B", accent: "#E0A33E", note: "默认。安静的墨绿标题带 + 琥珀点缀，长时间看列表不累", swatch: ["#2E7D6B", "#E0A33E", "#F2F7F5"] }, // lint-allow-color：预设色板
         { id: "dusk", label: "暮紫 + 樱粉", primary: "#6A5AE0", accent: "#F2A0A8", note: "夜间观感更柔，暗色下偏蓝紫", swatch: ["#6A5AE0", "#F2A0A8", "#F4F2FF"] }, // lint-allow-color：预设色板
         { id: "native", label: "跟 DSH 原生（黑 / 白）", primary: "", accent: "", note: "底色是黑是白，跟着系统的夜间 / 白天走；不注入任何颜色", swatch: [] },
       ] // lint-allow-color：预设色板，就是这几个颜色本身
@@ -2504,9 +2505,9 @@ window.__ModuleLoader__.load({
         })(),
         h("div", { style: row },
           h("span", { style: label }, "主色"),
-          h("input", { style: { ...input, width: "104px" }, value: String(cfg.themePrimary || ""), placeholder: "#1B7BE8", onChange: (e) => setField("themePrimary", e.target.value) }), // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
+          h("input", { style: { ...input, width: "104px" }, value: String(cfg.themePrimary || ""), placeholder: theme.primary || "#2E7D6B", onChange: (e) => setField("themePrimary", e.target.value) }), // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
           h("span", { style: label }, "附属色"),
-          h("input", { style: { ...input, width: "104px" }, value: String(cfg.themeAccent || ""), placeholder: "#16C2C8", onChange: (e) => setField("themeAccent", e.target.value) }), // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
+          h("input", { style: { ...input, width: "104px" }, value: String(cfg.themeAccent || ""), placeholder: theme.accent || "#E0A33E", onChange: (e) => setField("themeAccent", e.target.value) }), // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
           h("span", { style: label }, "卡片底色"),
           h("input", { style: { ...input, width: "104px" }, value: String(cfg.themeCard || ""), placeholder: "#FFFFFF", onChange: (e) => setField("themeCard", e.target.value) }), // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
           h("button", {
@@ -2518,7 +2519,7 @@ window.__ModuleLoader__.load({
             style: btn, type: "button", disabled: busy,
             onClick: () => patch({ themeId: "custom", themePrimary: String(cfg.themePrimary || ""), themeAccent: String(cfg.themeAccent || ""), themeCard: String(cfg.themeCard || "") }),
           }, "套用自定义"),
-          h("button", { style: btn, type: "button", disabled: busy, onClick: () => patch({ themeId: "mist", themePrimary: "", themeAccent: "", themeCard: "" }) }, "恢复默认")),
+          h("button", { style: btn, type: "button", disabled: busy, onClick: () => patch({ themeId: "forest", themePrimary: "", themeAccent: "", themeCard: "" }) }, "恢复默认")),
         h("div", { style: hint }, "点任意一张卡就会把它的颜色填到上面、并立刻套用。改造完想留着，点「存成自定义」——最多存两套，卡片会跟你挑的预设排在一起，右上角能删。三个颜色都要 #RRGGBB；填错会被忽略、退回预设色。"))
 
       // 界面风格：做成跟「打包策略」一样的三选一卡片；每张卡的配色用的是它自己那套（写死的 hex），

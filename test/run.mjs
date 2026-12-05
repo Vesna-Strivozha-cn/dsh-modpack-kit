@@ -2217,28 +2217,29 @@ test('体量词条与水槽：按插件总数自动分档，类型太杂归到�
   // 语言按钮高亮跟当前语言走：切页回来不能停在中文
 })
 
-test('配色：四套预设 + 自定义两个颜色，看不懂的颜色退回默认而不是把界面弄花', () => {
-  assert(THEME_PRESETS.length === 4, '预设应该有四套')
-  assertEqual(themeOptions().map((item) => item.id), ['mist', 'forest', 'dusk', 'native'], '预设顺序照界面来')
-  assert(themeOptions()[0].recommended === true, '第一套是推荐（PCL 色系）')
+test('配色：三套预设（默认墨绿）+ 自定义两个颜色，看不懂的颜色退回默认而不是把界面弄花', () => {
+  assert(THEME_PRESETS.length === 3, '预设应该是三套（雾蓝那套已下线）')
+  assertEqual(themeOptions().map((item) => item.id), ['forest', 'dusk', 'native'], '预设顺序照界面来')
+  assert(themeOptions()[0].recommended === true, '第一套是推荐（墨绿 + 琥珀）')
   assert(!isHexColor('red') && !isHexColor('#12345') && isHexColor('#1B7BE8'), '只认 #rrggbb')
-  const mist = themeOf({})
-  assertEqual([mist.id, mist.primary, mist.accent], ['mist', '#1B7BE8', '#16C2C8'], '默认是雾蓝')
+  const byDefault = themeOf({})
+  assertEqual([byDefault.id, byDefault.primary, byDefault.accent], ['forest', '#2E7D6B', '#E0A33E'], '默认是墨绿')
+  assertEqual(themeOf({ themeId: 'mist' }).id, 'forest', '老配置里的雾蓝要顺到墨绿，不能当成不认识')
   const custom = themeOf({ themeId: 'custom', themePrimary: '#112233', themeAccent: '#445566' })
   assertEqual([custom.primary, custom.accent], ['#112233', '#445566'], '自定义色照配置走')
   const broken = themeOf({ themeId: 'custom', themePrimary: 'nope', themeAccent: '#445566' })
-  assertEqual(broken.primary, '#1B7BE8', '坏掉的主色退回预设色，不把界面弄透明')
+  assertEqual(broken.primary, '#2E7D6B', '坏掉的主色退回预设色，不把界面弄透明')
   const unknown = themeOf({ themeId: 'nonsense' })
-  assertEqual(unknown.id, 'mist', '不认识的预设 id 退回默认')
+  assertEqual(unknown.id, 'forest', '不认识的预设 id 退回默认')
   const native = themeVars(themeOf({ themeId: 'native' }))
   assertEqual(Object.keys(native), [], '跟 DSH 原生时一个变量都不注入')
-  const vars = themeVars(mist)
-  assert(vars['--mp-primary'] === '#1B7BE8' && vars['--mp-accent'] === '#16C2C8', '主色与附属色要落在变量上')
+  const vars = themeVars(byDefault)
+  assert(vars['--mp-primary'] === '#2E7D6B' && vars['--mp-accent'] === '#E0A33E', '主色与附属色要落在变量上')
   assert(Object.keys(vars).length >= 10, '变量要成组给：主/附属/描边/悬停/正文/卡片/页底')
-  assert(themeCss(mist).startsWith(':root{') && themeCss(themeOf({ themeId: 'native' })) === '', 'native 不产出 CSS')
+  assert(themeCss(byDefault).startsWith(':root{') && themeCss(themeOf({ themeId: 'native' })) === '', 'native 不产出 CSS')
   // 落库要 clamp：clampConfig 不认识的 id 与坏颜色都要清掉
   const clamped = clampConfig({ themeId: 'nonsense', themePrimary: '#zzzzzz', themeAccent: '#16C2C8' })
-  assertEqual([clamped.themeId, clamped.themePrimary, clamped.themeAccent], ['mist', '', '#16C2C8'], '设置层要把不合法值洗干净')
+  assertEqual([clamped.themeId, clamped.themePrimary, clamped.themeAccent], ['forest', '', '#16C2C8'], '设置层要把不合法值洗干净')
   // 服务端必须把 theme 与 themePresets 带进 status
   const source = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
   assert(source.includes('themePresets: themeOptions()'), 'status 要带预设清单')
@@ -2285,7 +2286,7 @@ test('设置页真的能渲染出「界面风格」与「配色与外观」两�
   const status = {
     ok: true, profile: 'desktop', uiStyle: 'new',
     theme: { id: 'mist', primary: '#1B7BE8', accent: '#16C2C8', vars: { '--mp-primary': '#1B7BE8' } },
-    themePresets: [{ id: 'mist', label: '雾蓝（PCL 色系）', primary: '#1B7BE8', accent: '#16C2C8', swatch: ['#1B7BE8', '#16C2C8', '#EEF5FF'], note: '', recommended: true }],
+    themePresets: [{ id: 'forest', label: '墨绿 + 琥珀', primary: '#2E7D6B', accent: '#E0A33E', swatch: ['#2E7D6B', '#E0A33E', '#F2F7F5'], note: '默认', recommended: true }],
     config: { showInSettings: true, showInSidebar: true, testMode: false, themeId: 'mist', themePrimary: '', themeAccent: '', catalogPageSize: 20 },
     placements: { settings: true, sidebar: true, pluginsTab: false },
     subplugins: [], history: [], paths: {},
@@ -2830,11 +2831,11 @@ test('换主题不等渲染、不等刷新：直接把变量写到样式表与 h
     assertEqual(cfg.customThemes[1].accent, '#778899', '附属色看不懂就用主色顶上')
     assertEqual(cfg.customThemes[1].card, '#ABCDEF', '卡片底色合法就留着')
     assertEqual(cfg.themeId, 'saved:2', 'themeId 允许 saved:1 / saved:2')
-    assertEqual(clampConfig({ themeId: 'saved:3' }).themeId, 'mist', '越界的 saved:N 退回预设')
+    assertEqual(clampConfig({ themeId: 'saved:3' }).themeId, 'forest', '越界的 saved:N 退回预设')
     const theme = themeOf(cfg)
     assertEqual(theme.primary, '#778899', 'saved:2 指到第二套配色')
     assertEqual(theme.card, '#ABCDEF', 'saved 的卡片底色也带出来')
-    assertEqual(themeOf({ themeId: 'saved:1', customThemes: [] }).id, 'mist', '存的那套没了就退回预设')
+    assertEqual(themeOf({ themeId: 'saved:1', customThemes: [] }).id, 'forest', '存的那套没了就退回预设')
     assert(cli.includes('const savedThemes = Array.isArray(cfg.customThemes)'), '设置页要读存下来的配色')
     assert(cli.includes('const saveTheme = () =>'), '要有「存成自定义」的动作')
     assert(cli.includes('const removeSaved = (index) =>'), '存下来的配色要能删')
@@ -3154,14 +3155,14 @@ await testAsync('测试模式：所有写本机 / 联网的入口都只演流程
 
 // —— 配色可读性：浅底黑字、深底白字 ——
 {
-  const mist = themeVars(themeOf({ themeId: 'mist' }))
+  const forestVars = themeVars(themeOf({ themeId: 'forest' }))
   const forest = themeVars(themeOf({ themeId: 'forest' }))
   const dusk = themeVars(themeOf({ themeId: 'dusk' }))
-  assert(mist['--mp-on-primary'] === '#ffffff', '雾蓝的蓝底要配白字')
+  assert(forestVars['--mp-on-primary'] === '#ffffff', '墨绿底要配白字')
   assert(forest['--mp-on-accent'] === '#1b1d21', '琥珀这种浅色底要配黑字，不能白字糊住')
   assert(dusk['--mp-on-accent'] === '#1b1d21', '樱粉也是浅色底，要黑字')
   assert(readableOn('#ffffff') === '#1b1d21' && readableOn('#000000') === '#ffffff', 'readableOn 两头要正确')
-  for (const id of ['mist', 'forest', 'dusk']) {
+  for (const id of ['forest', 'dusk']) {
     const vars = themeVars(themeOf({ themeId: id }))
     assert(/^#[0-9a-f]{6}$/u.test(vars['--mp-accent-strong']), id + ' 要有 accent-strong（浅底上的深一档强调色）')
   }
