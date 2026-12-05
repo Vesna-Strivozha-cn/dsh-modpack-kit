@@ -2755,6 +2755,10 @@ test('第二个颜色（附属色）在界面上真的看得见：胶囊、进�
   assert(!cli.includes('inset 0 -2.5px 0 0'), '选中的页签要纯色，不要底部那条色线')
   assert(cli.includes('accentColor: "var(--mp-accent, var(--dsw-alias-brand-primary, #16C2C8))"'), '开关 / 复选框要跟着附属色走，经典模式退回宿主主色')
   assert(cli.includes('borderColor: "var(--mp-accent-soft, #D7F6F8)"'), '设置页的章节条要用附属色')
+  // 主人明确说过：卡片左边那条竖线不要；附属小插件卡改成标题前一颗小圆点，原生模式下圆点走宿主文字色
+  assert(!cli.includes('borderLeft: "3px solid'), '卡片左侧不该再有竖色条')
+  assert(cli.includes('background: subTone(sub, props)'), '附属小插件卡要改成小圆点，而不是左侧色条')
+  assert(cli.includes('if (props && props.native) return "var(--mp-muted'), '原生模式下圆点不能硬上我们自己的颜色')
 })
 
 test('界面预览工具能真的渲染出面板（不再只靠源码里 grep）', () => {

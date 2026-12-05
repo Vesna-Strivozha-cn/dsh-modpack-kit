@@ -2344,7 +2344,7 @@ window.__ModuleLoader__.load({
       // classic：卡片回到改版前的朴素样式（没有左侧色条、间距更松），也不显示配色块与章节跳转
       const settingsCard = classicUiNow
         ? { ...box, display: "flex", flexDirection: "column", gap: "8px" }
-        : { ...box, display: "flex", flexDirection: "column", gap: "10px", borderLeft: "3px solid var(--mp-accent, #16C2C8)", paddingLeft: "13px", backgroundImage: "linear-gradient(100deg, var(--mp-accent-soft, transparent) 0%, transparent 24%)" }
+        : { ...box, display: "flex", flexDirection: "column", gap: "10px" }
       const SETTINGS_NAV = [["theme", "配色"], ["test", "测试模式"], ["sub", "附属小插件"], ["place", "显示位置"], ["scan", "扫描与安装"], ["net", "网络"], ["trust", "信任清单"], ["catalog", "插件目录"], ["market", "社区资源"], ["history", "记录"], ["paths", "位置"]]
       const jumpTo = (id) => {
         try {
@@ -2453,7 +2453,7 @@ window.__ModuleLoader__.load({
         h("div", { style: hint }, "两边随时能换，不影响已存的配置与整合包。"))
 
       return h("div", { style: { display: "flex", flexDirection: "column", gap: classicUiNow ? "14px" : "12px" } },
-        h("div", { style: { ...settingsCard, borderLeft: "3px solid var(--mp-accent, #16C2C8)" } },
+        h("div", { style: { ...settingsCard } },
           h("div", { style: { ...strong, fontSize: "15px" } }, "设置"),
           h("div", { style: hint }, "改了就生效（除注明要重启 DSH 的）。下面按「常改的在上」排，点标签直接跳过去。"),
           saved ? h("div", { style: { ...hint, color: "var(--mp-primary, #2f6bf3)" } }, saved) : null),
@@ -2619,6 +2619,7 @@ window.__ModuleLoader__.load({
             ? h("div", { style: hint }, "已隐藏。打开上面这个开关，才会列出本插件下面有哪些附属小插件。")
             : h(SubpluginList, {
               status: props.status,
+              native: theme.id === "native",
               onToggle: (sub, value) => {
                 if (!sub || !sub.configKey) return
                 patch({ [sub.configKey]: value })
@@ -2646,8 +2647,10 @@ window.__ModuleLoader__.load({
     // ===== [区块] 附属小插件：设置里的清单卡（属于谁、几条接口、开关）=====
     // 每个附属小插件都是自己一层代码（community/、annotate/、plugin-tree/）：卡片只负责把「它属于主体」说清楚，
     // 开关回写的是设置里的 configKey，关掉后 host 那边整层 404（这里不做假隐藏）。
-    function subTone(sub) {
+    function subTone(sub, props) {
       const id = String((sub && sub.id) || "")
+      // 原生模式下不硬塞自己的颜色：圆点跟宿主次要文字色，卡片本身就吃 HOST_VARS
+      if (props && props.native) return "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))"
       if (id.indexOf("community") >= 0) return "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))"
       if (id.indexOf("annotate") >= 0) return "var(--mp-accent, #8B5CF6)"
       return "var(--mp-primary, #4C7DF0)"
@@ -2673,8 +2676,9 @@ window.__ModuleLoader__.load({
           setBusy(false)
         }
       }
-      return h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "6px", borderLeft: "3px solid " + subTone(sub), paddingLeft: "11px" } },
+      return h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "6px" } },
         h("div", { style: row },
+          h("span", { style: { width: "8px", height: "8px", borderRadius: "999px", flex: "0 0 auto", background: subTone(sub, props) } }),
           h("span", { style: strong }, sub.label || sub.id || "附属小插件"),
           h("span", { style: { ...mono, color: "var(--mp-muted, var(--dsw-alias-label-tertiary))" } }, sub.id || ""),
           h("span", { style: chip }, "apiVersion " + (sub.apiVersion || 1)),
@@ -2707,7 +2711,7 @@ window.__ModuleLoader__.load({
       const subs = (props.status && Array.isArray(props.status.subplugins)) ? props.status.subplugins : []
       if (!subs.length) return h("div", { style: hint }, "当前运行的 DSH 还没加载附属小插件清单（重启一次 DSH 后再看）。")
       return h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
-        subs.map((sub) => h(SubpluginCard, { key: sub.id, sub, onToggle: (v) => props.onToggle(sub, v), onOpenTree: props.onOpenTree })))
+        subs.map((sub) => h(SubpluginCard, { key: sub.id, sub, native: props.native === true, onToggle: (v) => props.onToggle(sub, v), onOpenTree: props.onOpenTree })))
     }
 
     // 插件树：根不是「整合包」，而是你自己勾的那些插件——看它们的依赖、被依赖、peers 与兼容判定。
