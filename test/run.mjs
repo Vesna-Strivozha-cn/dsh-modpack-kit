@@ -2798,9 +2798,15 @@ test('换主题不等渲染、不等刷新：直接把变量写到样式表与 h
   assert(cli.includes('}, [themeVars, classicUi])'), '切到自定义改了色也要重跑（只盯 id 不会动）')
   assert(cli.includes('clearThemeVars'), '跟宿主原生 / 经典界面时要能删干净')
   assert(cli.includes('const CLASSIC_VARS = {'), '经典模式要有自己那套「朴素」变量')
+  // 悬浮窗整块用附属色打底：底色、字色、进度条、按钮都要跟着换，不能只换一层皮
+  assert(cli.includes('const dockBg = "var(--mp-accent'), '悬浮窗要用附属色打底')
+  assert(cli.includes('const dockInk = "var(--mp-on-accent'), '悬浮窗文字要用 on-accent，深色附属色下才看得见')
+  assert(cli.includes('const dockChip = { ...chipBtn, color: dockInk'), '悬浮窗里的按钮要跟着 on-accent')
+  assert(cli.includes('const track = props.track ||'), '进度条要能传轨道底色，附属色底上默认淡蓝轨道看不见')
+  assert(cli.includes('track: "rgba(255,255,255,.3)"'), '悬浮窗里的进度条要用半透明白轨道')
   assert(cli.includes('exports.CLASSIC_VARS = CLASSIC_VARS'), '预览器要能拿经典那套变量出图，否则看到的还是主题色')
   // 悬浮窗（胶囊 + 展开面板）也得吃主题，并且经典模式下跟着朴素
-  assert(cli.includes('background: "var(--mp-card, var(--dsw-alias-card-fill, rgba(24,26,31,.97)))"'), '悬浮窗要用 --mp-card，别直接写宿主 card-fill')
+  assert(cli.includes('const dockBg = "var(--mp-accent'), '悬浮窗底色改成附属色了，这里断言要跟着换')
   assert(cli.includes('boxShadow: "var(--mp-shadow-strong, 0 10px 30px rgba(0,0,0,.35))"'), '悬浮窗阴影要跟主题走')
   // 插件管理行里不要再把组名当词条重复
   assert(!cli.includes('item.group ? chipTag(item.group, "") : null'), '组名已经是分组标题，不该再当词条')

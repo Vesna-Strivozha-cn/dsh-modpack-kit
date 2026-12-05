@@ -726,8 +726,11 @@ window.__ModuleLoader__.load({
 
     function ProgressBar(props) {
       const pct = Math.max(0, Math.min(100, Math.round(props.pct || 0)))
-      return h("div", { style: { height: "6px", borderRadius: "99px", background: "rgba(127,163,245,.18)", overflow: "hidden" } },
-        h("div", { style: { width: pct + "%", height: "100%", borderRadius: "99px", transition: "width .25s ease", background: props.tone || "linear-gradient(90deg, var(--mp-primary, var(--dsw-alias-brand-primary, #7FA3F5)) 0%, var(--mp-accent, #16C2C8) 100%)" } }))
+      // 自己画底色的地方（比如悬浮窗用附属色打底）可以传 track / tone 覆盖：默认还是主色→附属色的渐变
+      const track = props.track || "rgba(127,163,245,.18)"
+      const fill = props.tone || "linear-gradient(90deg, var(--mp-primary, var(--dsw-alias-brand-primary, #7FA3F5)) 0%, var(--mp-accent, #16C2C8) 100%)"
+      return h("div", { style: { height: "6px", borderRadius: "99px", background: track, overflow: "hidden" } },
+        h("div", { style: { width: pct + "%", height: "100%", borderRadius: "99px", transition: "width .25s ease", background: fill } }))
     }
 
     // 进度窗：可以拖，拖过的位置记在浏览器本地；没有任务时自动收起，只留一枚唤出按钮。
@@ -842,6 +845,13 @@ window.__ModuleLoader__.load({
       }), [])
       const running = jobs.filter((job) => job.status === "running")
       const visible = !hidden && (pinned || running.length > 0)
+      // 悬浮窗整块用「附属色」打底（原生/经典模式跟着宿主或退成中性色），字用 on-accent 保证可读
+      const dockBg = "var(--mp-accent, var(--dsw-alias-brand-primary, #16C2C8))"
+      const dockLine = "var(--mp-accent-strong, var(--dsw-alias-brand-primary, #0E8F93))"
+      const dockInk = "var(--mp-on-accent, #ffffff)"
+      const dockSoft = { ...hint, color: dockInk, opacity: 0.88 }
+      const dockChip = { ...chipBtn, color: dockInk, borderColor: "currentColor", background: "transparent" }
+      const dockRule = { borderTop: "0.5px solid var(--mp-on-accent, #ffffff)", opacity: 0.28 }
 
       // 有任务开跑就自己冒出来（之前手动收起的也一并放出来）
       useEffect(() => {
@@ -927,9 +937,9 @@ window.__ModuleLoader__.load({
           gap: "6px",
           padding: "7px 11px",
           borderRadius: "999px",
-          border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))",
-          background: "var(--mp-card, var(--dsw-alias-card-fill, rgba(24,26,31,.97)))",
-          color: "var(--mp-text, var(--dsw-alias-label-primary))",
+          border: "0.5px solid " + dockLine,
+          background: dockBg,
+          color: dockInk,
           boxShadow: "var(--mp-shadow-strong, 0 6px 18px rgba(0,0,0,.28))",
           cursor: pos ? "grab" : "pointer",
           fontSize: "12px",
@@ -947,9 +957,9 @@ window.__ModuleLoader__.load({
           onPointerUp: endPillDrag,
           onPointerCancel: endPillDrag,
         },
-          h("span", { style: { width: "7px", height: "7px", borderRadius: "99px", background: running.length ? "var(--mp-primary, #4C7DF0)" : "rgba(127,163,245,.5)" } }),
+          h("span", { style: { width: "7px", height: "7px", borderRadius: "99px", background: dockInk, opacity: running.length ? 1 : 0.45 } }),
           "进度",
-          badge ? h("span", { style: { ...hint, marginLeft: "0", fontVariantNumeric: "tabular-nums" } }, String(badge)) : null)
+          badge ? h("span", { style: { ...dockSoft, marginLeft: "0", fontVariantNumeric: "tabular-nums" } }, String(badge)) : null)
       }
 
       const current = running[0] || jobs[0] || null
@@ -1013,8 +1023,9 @@ window.__ModuleLoader__.load({
           boxSizing: "border-box",
           padding: "10px 12px",
           borderRadius: "var(--mp-radius, 10px)",
-          border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))",
-          background: "var(--mp-card, var(--dsw-alias-card-fill, rgba(24,26,31,.97)))",
+          border: "0.5px solid " + dockLine,
+          background: dockBg,
+          color: dockInk,
           boxShadow: "var(--mp-shadow-strong, 0 10px 30px rgba(0,0,0,.35))",
           display: "flex",
           flexDirection: "column",
@@ -1030,13 +1041,13 @@ window.__ModuleLoader__.load({
           onPointerUp: endDrag,
           onPointerCancel: endDrag,
         },
-          h("span", { style: { fontSize: "12px", color: "var(--dsw-alias-label-secondary, var(--mp-muted, var(--dsw-alias-label-tertiary, #b6bac3)))", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, headText),
-          h("span", { style: { marginLeft: "auto", fontSize: "12px", fontVariantNumeric: "tabular-nums" } }, headPct + "%"),
-          running.length > 1 ? h("span", { style: { ...hint, marginLeft: "0" } }, "+" + (running.length - 1)) : null,
+          h("span", { style: { fontSize: "12px", color: dockInk, opacity: 0.9, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, headText),
+          h("span", { style: { marginLeft: "auto", fontSize: "12px", fontVariantNumeric: "tabular-nums", color: dockInk, fontWeight: 600 } }, headPct + "%"),
+          running.length > 1 ? h("span", { style: { ...dockSoft, marginLeft: "0" } }, "+" + (running.length - 1)) : null,
           jobs.length > 0
             ? h("button", {
               type: "button",
-              style: { ...chipBtn, marginLeft: "2px", padding: "2px 8px", lineHeight: "18px", flexShrink: 0 },
+              style: { ...dockChip, marginLeft: "2px", padding: "2px 8px", lineHeight: "18px", flexShrink: 0 },
               title: "清掉所有收尾与失败的进程（跑着的和停在风险点的留着）",
               onPointerDown: (event) => { if (event && event.stopPropagation) event.stopPropagation() },
               onClick: (event) => { if (event && event.stopPropagation) event.stopPropagation(); clearDone() },
@@ -1044,27 +1055,31 @@ window.__ModuleLoader__.load({
             : null,
           h("button", {
             type: "button",
-            style: { ...chipBtn, marginLeft: "2px", padding: "2px 8px", lineHeight: "18px", flexShrink: 0 },
+            style: { ...dockChip, marginLeft: "2px", padding: "2px 8px", lineHeight: "18px", flexShrink: 0 },
             title: "收起（有任务时还会再冒出来）",
             onPointerDown: (event) => { if (event && event.stopPropagation) event.stopPropagation() },
             onClick: (event) => { if (event && event.stopPropagation) event.stopPropagation(); setHidden(true); setPinned(false) },
           }, "收起")),
-        current ? h(ProgressBar, { pct: headPct, tone: current.status === "failed" ? "var(--mp-danger, #ff6b6b)" : current.status === "cancelled" ? "var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99))" : undefined }) : null,
+        current ? h(ProgressBar, {
+          pct: headPct,
+          track: "rgba(255,255,255,.3)",
+          tone: current.status === "failed" ? "var(--mp-danger, #ff6b6b)" : current.status === "cancelled" ? "rgba(255,255,255,.55)" : "var(--mp-on-accent, #ffffff)",
+        }) : null,
         open
           ? (jobs.length === 0
-            ? h("div", { style: hint }, "还没有打包或安装任务。开始一个就会出现在这里。")
+            ? h("div", { style: dockSoft }, "还没有打包或安装任务。开始一个就会出现在这里。")
             : h("div", { style: { display: "flex", flexDirection: "column", gap: "8px", marginTop: "2px" } },
-              jobs.map((job) => h("div", { key: job.id, style: { display: "flex", flexDirection: "column", gap: "4px", paddingTop: "7px", borderTop: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))" } },
+              jobs.map((job) => h("div", { key: job.id, style: { display: "flex", flexDirection: "column", gap: "4px", paddingTop: "7px", borderTop: "0.5px solid rgba(255,255,255,.32)" } },
                 h("div", { style: row },
-                  h("span", { style: { ...label, fontSize: "12.5px" } }, job.label || JOB_KIND_LABEL[job.kind] || "任务"),
-                  h("span", { style: { ...hint, marginLeft: "auto" } }, (JOB_STATUS_TEXT[job.status] || job.status) + " · " + Math.round(job.pct || 0) + "%")),
-                h("div", { style: hint }, job.note || ""),
+                  h("span", { style: { ...label, fontSize: "12.5px", color: dockInk } }, job.label || JOB_KIND_LABEL[job.kind] || "任务"),
+                  h("span", { style: { ...dockSoft, marginLeft: "auto" } }, (JOB_STATUS_TEXT[job.status] || job.status) + " · " + Math.round(job.pct || 0) + "%")),
+                h("div", { style: dockSoft }, job.note || ""),
                 // 分步骤的任务（重装插件）把每一步摊开：只加显示，判定与清空逻辑不动
                 job.steps && job.steps.length
                   ? h("div", { style: { display: "flex", flexDirection: "column", gap: "1px" } },
                     job.steps.map((step) => {
                       const mark = step.state === "done" ? "✓" : step.state === "running" ? "◐" : step.state === "failed" ? "✗" : step.state === "cancelled" ? "–" : "·"
-                      const tone = step.state === "done" ? "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" : step.state === "running" ? "var(--mp-primary, #4C7DF0)" : step.state === "failed" ? "var(--mp-danger, #ff6b6b)" : "var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99))"
+                      const tone = step.state === "failed" ? "var(--mp-danger, #ff9b9b)" : step.state === "done" ? dockInk : step.state === "running" ? dockInk : "rgba(255,255,255,.72)"
                       return h("div", { key: step.key || step.label, style: { ...hint, fontSize: "11px", color: tone } }, mark + " " + (step.label || "") + (step.note ? "：" + step.note : ""))
                     }))
                   : null,
@@ -1077,19 +1092,23 @@ window.__ModuleLoader__.load({
                         job.risk.groups.map((g) => (g.label || "") + "（高 " + ((g.counts && g.counts.high) || 0) + " / 中 " + ((g.counts && g.counts.medium) || 0) + "）").join("　"))
                       : null)
                   : null,
-                h(ProgressBar, { pct: job.pct, tone: job.status === "failed" || job.status === "paused" ? "var(--mp-danger, #ff6b6b)" : job.status === "cancelled" ? "var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99))" : undefined }),
+                h(ProgressBar, {
+                  pct: job.pct,
+                  track: "rgba(255,255,255,.3)",
+                  tone: job.status === "failed" || job.status === "paused" ? "var(--mp-danger, #ff6b6b)" : job.status === "cancelled" ? "rgba(255,255,255,.55)" : "var(--mp-on-accent, #ffffff)",
+                }),
                 h("div", { style: { display: "flex", flexWrap: "wrap", gap: "6px" } },
-                  job.status === "running" ? h("button", { style: { ...chipBtn }, onClick: () => stop(job.id) }, "终止") : null,
+                  job.status === "running" ? h("button", { style: { ...dockChip }, onClick: () => stop(job.id) }, "终止") : null,
                   job.status === "done" && job.kind === "pack" && job.data && job.data.token
                     ? h("button", {
-                      style: { ...chipBtn, color: "var(--mp-primary, #4C7DF0)", borderColor: "var(--mp-primary, #4C7DF0)" },
+                      style: { ...dockChip },
                       title: "跳到打包页的下载部分",
                       onClick: () => { if (typeof props.onOpenResult === "function") props.onOpenResult(job) },
                     }, "下载安装包")
                     : null,
                   job.kind === "upload" && job.status === "done" && job.data && job.data.pr && job.data.pr.url
                     ? h("a", {
-                      style: { ...chipBtn, color: "var(--mp-primary, #4C7DF0)", borderColor: "var(--mp-primary, #4C7DF0)", textDecoration: "none" },
+                      style: { ...dockChip, textDecoration: "none" },
                       href: job.data.pr.url,
                       target: "_blank",
                       rel: "noreferrer",
@@ -1097,18 +1116,18 @@ window.__ModuleLoader__.load({
                     }, "打开 PR #" + (job.data.pr.number || ""))
                     : null,
                   job.canAck
-                    ? h("button", { style: { ...chipBtn, color: "var(--mp-danger, #ff6b6b)", borderColor: "var(--mp-danger, #ff6b6b)" }, title: "忽略风险，在同一个任务里接着跑完", onClick: () => ack(job.id) }, "我知道在干什么")
+                    ? h("button", { style: { ...dockChip, fontWeight: 600, borderColor: "var(--mp-danger, #ff6b6b)" }, title: "忽略风险，在同一个任务里接着跑完", onClick: () => ack(job.id) }, "我知道在干什么")
                     : null,
                   job.status !== "running" && job.status !== "paused"
-                    ? h("button", { style: { ...chipBtn, color: "var(--dsw-alias-label-tertiary, var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99)))" }, title: "从列表里删掉这条记录", onClick: () => dismiss(job.id) }, job.status === "failed" ? "我已知晓" : "删除该进程")
+                    ? h("button", { style: { ...dockChip, opacity: 0.85 }, title: "从列表里删掉这条记录", onClick: () => dismiss(job.id) }, job.status === "failed" ? "我已知晓" : "删除该进程")
                     : null,
-                  job.error && job.status !== "paused" ? h("span", { style: { ...hint, color: "var(--mp-danger, #ff6b6b)" } }, job.error) : null)))))
-          : h("div", { style: { ...hint, fontSize: "10.5px" } },
+                  job.error && job.status !== "paused" ? h("span", { style: { ...dockSoft, color: "var(--mp-warn, #ffe08a)" } }, job.error) : null)))))
+          : h("div", { style: { ...dockSoft, fontSize: "10.5px" } },
             (running.length ? running.length + " 个任务进行中 · " : "") + "按住标题能拖动，点标题展开看详情、也能中途终止"),
         dockMsg
-          ? h("div", { style: { ...hint, fontSize: "10.5px", color: "var(--mp-danger, #ff6b6b)", display: "flex", gap: "6px", alignItems: "center" } },
+          ? h("div", { style: { ...dockSoft, fontSize: "10.5px", display: "flex", gap: "6px", alignItems: "center" } },
             dockMsg,
-            h("button", { style: { ...chipBtn, marginLeft: "auto" }, onClick: () => setDockMsg("") }, "知道了"))
+            h("button", { style: { ...dockChip, marginLeft: "auto" }, onClick: () => setDockMsg("") }, "知道了"))
           : null)
     }
 
@@ -5293,6 +5312,7 @@ window.__ModuleLoader__.load({
     exports.PluginManagerPanel = PluginManagerPanel
     exports.SubpluginList = SubpluginList
     exports.PluginTreeOverlay = PluginTreeOverlay
+    exports.__JobDock = JobDock // 只给离线预览与测试用：把悬浮窗单独渲染出来对配色
     exports.ModpackBrowser = ModpackBrowser
     exports.inject = inject
     exports.Page = Page
