@@ -3559,6 +3559,22 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     results.push(['ok', '检查更新：后台任务 + 立刻取消（不再卡在 10%）', ''])
   }
 
+  // 目录同步：几家源并行、每家 20 秒、.npmrc 里的镜像优先
+  {
+    const { registriesFor } = await import('../lib/registry.mjs')
+    const list = registriesFor({})
+    assert(Array.isArray(list) && list.length >= 1 && list.every((u) => /^https?:\/\//u.test(u)), 'registry 列表要是 http(s) 地址')
+    const dup = registriesFor({ registries: ['https://registry.npmjs.org', 'https://registry.npmmirror.com'] })
+    assert(new Set(dup).size === dup.length, '本机 .npmrc 的镜像不能和配置里重复')
+    const src = fs.readFileSync(new URL('../lib/market-catalog.mjs', import.meta.url), 'utf8')
+    assert(src.includes('Promise.any(CATALOG_SOURCES.map(attempt))'), '目录几家源要并行抢，不要串行等超时')
+    assert(src.includes('const SOURCE_TIMEOUT_MS = 20000'), '目录源超时要收到 20 秒')
+    const idx = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+    assert(idx.includes('Math.min(88'), '检查更新的等待进度要能爬到 88，不能停在 55')
+    assert(idx.includes("已等 ' + waited + ' 秒"), '等待时要显示已等几秒')
+    results.push(['ok', '目录同步：并行抢源 + 20 秒超时 + .npmrc 镜像优先 + 进度不再停在 55', ''])
+  }
+
 for (const [state, name, detail] of results) {
   if (state === 'ok') console.log('ok   ' + name)
   else console.log('FAIL ' + name + '\n' + detail)

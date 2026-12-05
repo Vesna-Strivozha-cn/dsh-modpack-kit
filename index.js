@@ -1505,9 +1505,14 @@ const COVER_MAX_BYTES = 300 * 1024
           job.note = '正在同步插件市场目录'
           if (job.cancelled) throw new JobCancelled('已取消')
           // 网络这一段没有真实进度：10 → 55 慢慢爬，至少让人看出它在动，而不是卡在 10%
+          const waitStart = Date.now()
           const creep = setInterval(() => {
             if (job.status !== 'running') return
-            job.pct = Math.min(55, Number(job.pct || 0) + 3)
+            // 网络这段没有真实进度：10 → 88 慢慢爬，并且把「已等几秒」写进说明，
+            // 否则一到 55 不动就会以为又卡死了
+            job.pct = Math.min(88, Number(job.pct || 0) + 3)
+            const waited = Math.round((Date.now() - waitStart) / 1000)
+            if (waited >= 3) job.note = '正在同步插件市场目录（已等 ' + waited + ' 秒）'
           }, 900)
           let synced
           try {
