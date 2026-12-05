@@ -145,9 +145,11 @@ window.__ModuleLoader__.load({
       // 0.35 是折中阈值，与 lib/theme.mjs 保持一致：深色底白字、浅色底黑字。
       return luminance > 0.35 ? "#1b1d21" : "#ffffff" // lint-allow-color：同上，按底色亮度二选一
     }
-    const localThemeVars = (primary, accent) => {
+    const localThemeVars = (primary, accent, card) => {
       if (!hexOk(primary)) return {}
       const page = shade(primary, "white", 0.94)
+      // 卡片底色单独一项：填了就用它，留空维持白卡（与 lib/theme.mjs 的规则一致）
+      const cardColor = hexOk(card) ? card : "#ffffff" // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
       return {
         "--mp-primary": primary,
         "--mp-primary-strong": shade(primary, "black", 0.18),
@@ -163,8 +165,8 @@ window.__ModuleLoader__.load({
         "--mp-hover": shade(primary, "white", 0.92),
         "--mp-text": "#2a2e35",
         "--mp-muted": "#77839a",
-        "--mp-card": "#ffffff",
-        "--mp-card-soft": shade(primary, "white", 0.97),
+        "--mp-card": cardColor, // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
+        "--mp-card-soft": hexOk(card) ? shade(cardColor, "black", 0.04) : shade(primary, "white", 0.97),
         "--mp-page": page,
         "--mp-page-grad": "linear-gradient(180deg," + page + " 0%,#ffffff 78%)",
         "--mp-header": primary,
@@ -180,11 +182,11 @@ window.__ModuleLoader__.load({
       if (wanted === "custom") {
         const primary = hexOk(cfg && cfg.themePrimary) ? cfg.themePrimary : "#1B7BE8" // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
         const accent = hexOk(cfg && cfg.themeAccent) ? cfg.themeAccent : "#16C2C8" // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
-        return { id: "custom", label: "自定义", primary, accent, vars: localThemeVars(primary, accent) }
+        return { id: "custom", label: "自定义", primary, accent, card: hexOk(cfg && cfg.themeCard) ? cfg.themeCard : "", vars: localThemeVars(primary, accent, cfg && cfg.themeCard) }
       }
       const pair = THEME_FALLBACK[wanted]
       if (!pair) return { id: "native", label: "跟 DSH 原生（黑 / 白）", primary: "", accent: "", vars: {} }
-      return { id: wanted, label: wanted, primary: pair[0], accent: pair[1], vars: localThemeVars(pair[0], pair[1]) }
+      return { id: wanted, label: wanted, primary: pair[0], accent: pair[1], card: hexOk(cfg && cfg.themeCard) ? cfg.themeCard : "", vars: localThemeVars(pair[0], pair[1], cfg && cfg.themeCard) }
     }
     const setLiveTheme = (next) => {
       if (!next || !next.theme) return
@@ -2452,12 +2454,14 @@ window.__ModuleLoader__.load({
           h("input", { style: { ...input, width: "104px" }, value: String(cfg.themePrimary || ""), placeholder: "#1B7BE8", onChange: (e) => setField("themePrimary", e.target.value) }), // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
           h("span", { style: label }, "附属色"),
           h("input", { style: { ...input, width: "104px" }, value: String(cfg.themeAccent || ""), placeholder: "#16C2C8", onChange: (e) => setField("themeAccent", e.target.value) }), // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
+          h("span", { style: label }, "卡片底色"),
+          h("input", { style: { ...input, width: "104px" }, value: String(cfg.themeCard || ""), placeholder: "#FFFFFF", onChange: (e) => setField("themeCard", e.target.value) }), // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
           h("button", {
             style: btn, type: "button", disabled: busy,
-            onClick: () => patch({ themeId: "custom", themePrimary: String(cfg.themePrimary || ""), themeAccent: String(cfg.themeAccent || "") }),
+            onClick: () => patch({ themeId: "custom", themePrimary: String(cfg.themePrimary || ""), themeAccent: String(cfg.themeAccent || ""), themeCard: String(cfg.themeCard || "") }),
           }, "套用自定义"),
-          h("button", { style: btn, type: "button", disabled: busy, onClick: () => patch({ themeId: "mist", themePrimary: "", themeAccent: "" }) }, "恢复默认")),
-        h("div", { style: hint }, "自定义要两个颜色都填成 #RRGGBB；填错会被忽略、退回预设色。暗色模式下用同色系深一点的那版。"))
+          h("button", { style: btn, type: "button", disabled: busy, onClick: () => patch({ themeId: "mist", themePrimary: "", themeAccent: "", themeCard: "" }) }, "恢复默认")),
+        h("div", { style: hint }, "自定义要两个颜色都填成 #RRGGBB；填错会被忽略、退回预设色。卡片底色留空就是白卡（跟主题），填了只换卡片、不动主色与附属色。"))
 
       // 界面风格：做成跟「打包策略」一样的三选一卡片；每张卡的配色用的是它自己那套（写死的 hex），
       // 所以不管当前是哪种风格，卡片上看到的就是点下去之后的样子。
@@ -3411,14 +3415,48 @@ window.__ModuleLoader__.load({
         return () => { alive = false }
       }, [])
 
+      // 插件市场自己也能改启用状态（热挂载）：这里静默跟一次，别让两页对不上
+      useEffect(() => {
+        let alive = true
+        const timer = setInterval(async () => {
+          if (!alive) return
+          if (props.status && props.status.testMode === true) return
+          try {
+            const body = await api("/plugins")
+            if (alive && body && Array.isArray(body.items)) setData(body)
+          } catch { /* 读不到就等下一轮 */ }
+        }, 8000)
+        return () => { alive = false; clearInterval(timer) }
+      }, [])
+
       const toggle = async (item) => {
         setBusy(item.name)
         setError("")
         setMsg("")
+        const want = !item.enabled
         try {
-          const res = await api("/plugins/toggle", { name: item.name, enabled: !item.enabled })
-          const notes = Array.isArray(res.notes) && res.notes.length ? "（" + res.notes.join("；") + "）" : ""
-          setMsg(item.name + " 已" + (item.enabled ? "停用" : "启用") + notes + " · 重启 DSH 后生效")
+          // 优先交给插件市场：/dsh-market/toggle 是热挂载/热卸载，当场生效、state.json 也由它自己保证一致。
+          // 市场没装、被停用或拒绝时，退回我们自己的写入（配置层 + 停用名单），那条路需要重启。
+          let live = false
+          let aliveNote = ""
+          const testModeOn = props.status && props.status.testMode === true
+          try {
+            if (testModeOn) throw new Error("测试模式：只走流程")
+            const res = await fetch("/dsh-market/toggle", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ name: item.name, enabled: want }),
+            })
+            const body = await res.json().catch(() => null)
+            if (!res.ok) throw new Error((body && (body.error || body.reason)) || "HTTP " + res.status)
+            live = true
+            aliveNote = body && body.restartRequired === true ? "（市场说这条要重启才彻底生效）" : ""
+          } catch (marketError) {
+            const res = await api("/plugins/toggle", { name: item.name, enabled: want })
+            const notes = Array.isArray(res.notes) && res.notes.length ? "（" + res.notes.join("；") + "）" : ""
+            aliveNote = notes + " · 重启 DSH 后生效"
+          }
+          setMsg(item.name + " 已" + (want ? "启用" : "停用") + (live ? " · 当场生效" : "") + aliveNote)
           await load(true)
         } catch (e) {
           setError(String((e && e.message) || e))
@@ -5019,9 +5057,11 @@ window.__ModuleLoader__.load({
       }, text)
 
       // 上了主题就把整块内容装进一张主题卡片里：五个页签（打包 / 安装 / 社区 / 插件管理 / 设置）看到的是同一套面板底，而不是只有设置页有卡片
-      const panelSurface = themed
-        ? { background: "var(--mp-card, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1, transparent)))", borderRadius: "var(--mp-radius, 10px)", border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", boxShadow: "var(--mp-shadow, none)", padding: "14px" }
-        : null
+      // 面板卡：主题与「跟 DSH 原生」都要（原生下 --mp-card / --mp-line 都指到宿主变量，出来就是宿主的卡片）；
+      // 只有经典模式才真的不套，那是「完全没有美化」的意思。
+      const panelSurface = props.plain === true
+        ? null
+        : { background: "var(--mp-card, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1, transparent)))", borderRadius: "var(--mp-radius, 10px)", border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", boxShadow: "var(--mp-shadow, none)", padding: "14px" }
       const rt = status && status.runtime
       const staleNode = rt && rt.stale
         ? h("div", {

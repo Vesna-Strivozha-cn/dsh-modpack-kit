@@ -2798,6 +2798,28 @@ test('换主题不等渲染、不等刷新：直接把变量写到样式表与 h
   assert(cli.includes('}, [themeVars, classicUi])'), '切到自定义改了色也要重跑（只盯 id 不会动）')
   assert(cli.includes('clearThemeVars'), '跟宿主原生 / 经典界面时要能删干净')
   assert(cli.includes('const CLASSIC_VARS = {'), '经典模式要有自己那套「朴素」变量')
+  // 卡片底色：能单独设，留空就跟主题的白卡
+  {
+    const plainCard = themeVars(themeOf({ themeId: 'mist' }))
+    assertEqual(plainCard['--mp-card'], '#ffffff', '不填卡片底色时是白卡')
+    const custom = themeOf({ themeId: 'mist', themeCard: '#f3f0ff' })
+    const vars = themeVars(custom)
+    assertEqual(vars['--mp-card'], '#f3f0ff', '填了卡片底色就用它当 --mp-card')
+    assert(vars['--mp-card-soft'] !== '#ffffff', '卡片底色的次要色要在它上面算，不是硬白')
+    assertEqual(themeVars(themeOf({ themeId: 'mist', themeCard: 'blue' }))['--mp-card'], '#ffffff', '看不懂的颜色忽略、退回白卡')
+    const cfg = clampConfig({ themeCard: '#ff0000' })
+    assertEqual(cfg.themeCard, '#ff0000', '配置里认 #rrggbb 的卡片底色')
+    assertEqual(clampConfig({ themeCard: 'red' }).themeCard, '', '配置里不认的卡片底色清空')
+    assert(cli.includes('setField("themeCard"'), '设置页要有卡片底色输入框')
+    assert(cli.includes('themeCard: String(cfg.themeCard || "")'), '套用自定义要把卡片底色一起交上去')
+    assert(cli.includes('"--mp-card": cardColor'), '本地兜底算法也要认卡片底色')
+  }
+  // 原生模式的面板卡：社区 / 插件管理两页也要有外壳，只有经典才真的不套
+  assert(cli.includes('const panelSurface = props.plain === true'), '原生模式也要套面板卡，别只判主题是否上色')
+  // 启停：优先交给插件市场热切换，当场生效；测试模式不许真点
+  assert(cli.includes('fetch("/dsh-market/toggle"'), '启停要优先走插件市场的热切换接口')
+  assert(cli.includes('测试模式：只走流程'), '测试模式不许真的去点市场')
+  assert(cli.includes('}, 8000)'), '插件管理页要静默跟一次市场那边的启停变化')
   // 悬浮窗整块用附属色打底：底色、字色、进度条、按钮都要跟着换，不能只换一层皮
   assert(cli.includes('const dockBg = "var(--mp-accent'), '悬浮窗要用附属色打底')
   assert(cli.includes('const dockInk = "var(--mp-on-accent'), '悬浮窗文字要用 on-accent，深色附属色下才看得见')

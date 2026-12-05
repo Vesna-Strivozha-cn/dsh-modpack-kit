@@ -106,9 +106,9 @@ export function renderPanel(name, props) {
   return renderPanelWith(loadClientModule(), name, props)
 }
 
-export function renderPage({ panel = 'SettingsPanel', props = {}, themeId = 'mist', uiStyle = 'new', width = 1280, hostDark = false, tab = '' } = {}) {
+export function renderPage({ panel = 'SettingsPanel', props = {}, themeId = 'mist', uiStyle = 'new', width = 1280, hostDark = false, tab = '', themeCard = '' } = {}) {
   const mod = loadClientModule()
-  const theme = themeOf({ themeId })
+  const theme = themeOf({ themeId, themeCard })
   // 三种界面风格各走各的注入，跟 client.js 的 Page 一致：
   // classic = 撤掉美化的那套朴素变量；native = 指到宿主变量；其余 = 主题变量
   const classicMap = uiStyle === 'classic' ? (mod.CLASSIC_VARS || {}) : null
