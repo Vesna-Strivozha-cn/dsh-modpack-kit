@@ -3632,7 +3632,7 @@ window.__ModuleLoader__.load({
                 const found = checkDone.data.updates
                 if (found.length) {
                   setMsg("查到 " + found.length + " 个可更新：" + found.slice(0, 4).map((it) => it.name + " → " + it.latestVersion).join("、") + (found.length > 4 ? " 等" : "") + " · 要动的话点下面的「一键更新」")
-                  setTab("updated")
+                  setTab("update")
                 } else {
                   setMsg("查完了，都是最新版")
                 }
@@ -3782,7 +3782,7 @@ window.__ModuleLoader__.load({
           await load(true)
           if (found.length) {
             setMsg("查到 " + found.length + " 个可更新：" + found.slice(0, 4).map((it) => it.name + " → " + it.latestVersion).join("、") + (found.length > 4 ? " 等" : "") + " · 到「可更新」那一栏点一键更新")
-            setTab("updated")
+            setTab("update")
           } else {
             setMsg(manual ? "查完了，都是最新版" : "已自动检查：都是最新版")
           }
@@ -3858,7 +3858,7 @@ window.__ModuleLoader__.load({
       const eligible = (item) => Boolean(item.hasUpdate) && item.enabled !== false && !item.installSpec
       const byName = new Map()
       for (const item of items.filter(eligible)) byName.set(item.name, item)
-      if (tab === "updated") {
+      if (tab === "update") {
         for (const item of ordered.filter(eligible)) if (!byName.has(item.name)) byName.set(item.name, item)
       }
       const bulkReady = [...byName.values()]
@@ -3866,7 +3866,7 @@ window.__ModuleLoader__.load({
       // 兜第三层：进「可更新」栏时如果服务端说有可更新、我们手上的行却全都不合格，
       // 说明手上这份 data 是旧的（缓存或上一次请求的中间态），重读一次，别让按钮凭空空掉。
       useEffect(() => {
-        if (tab !== "updated" || !data) return
+        if (tab !== "update" || !data) return
         const declared = Number(counts && counts.updatable) || 0
         if (declared > 0 && bulkReady.length === 0 && busy !== "load") {
           load(true)
@@ -4053,7 +4053,7 @@ window.__ModuleLoader__.load({
           }, entry.label + " (" + tabCount(entry.id) + ")")),
           data && data.marketPresent === false ? h("span", { style: { ...hint, marginLeft: "auto" } }, "没装插件市场也能开关，只是停用写进配置层") : null,
           // 「检查更新 / 一键更新」占满一整行、靠左：悬浮窗常驻右上角，放页签行尾会被它盖住
-          data && tab === "updated"
+          data && tab === "update"
             ? h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", flexBasis: "100%", marginTop: "2px" } },
               h("button", {
                 type: "button",

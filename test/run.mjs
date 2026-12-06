@@ -852,13 +852,13 @@ await testAsync('客户端组件在假 React 下能渲染（抓未定义变量�
   assert(managerNodes.some((n) => n.type === 'input' && n.props.type === 'search'), '插件管理要有搜索框')
   assert(!managerText.includes("一键更新"), '一键更新只待在「可更新」那一栏里，别的栏不该出现')
   const markUpdated = seen.length
-  render(mod.PluginManagerPanel({ snapshot: managerSnapshot, initialTab: 'updated' }))
+  render(mod.PluginManagerPanel({ snapshot: managerSnapshot, initialTab: 'update' }))
   const updatedText = seen.slice(markUpdated).map((n) => (Array.isArray(n.children) ? n.children.join(' ') : '')).join(' ')
   assert(updatedText.includes("一键更新 (1)"), '一键更新只数「可更新 + 启用中 + 没按路径装」的（快照里只有 dsh-alpha 符合）')
   // 没有可更新的插件时：可更新栏里也不该出现一个灰按钮（主人要求：不是变灰，是根本没有）
   const noUpdateSnapshot = { ...managerSnapshot, items: managerSnapshot.items.map((item) => ({ ...item, hasUpdate: false, latestVersion: '' })) }
   const markNoUpdate = seen.length
-  render(mod.PluginManagerPanel({ snapshot: noUpdateSnapshot, initialTab: 'updated' }))
+  render(mod.PluginManagerPanel({ snapshot: noUpdateSnapshot, initialTab: 'update' }))
   const noUpdateText = seen.slice(markNoUpdate).map((n) => (Array.isArray(n.children) ? n.children.join(' ') : '')).join(' ')
   assert(!noUpdateText.includes('一键更新'), '没有可更新项时不该出现一键更新按钮（连灰的都不要）')
   // 子包：父项给一个 ▾ 子包 N 的开关，子项缩进在后面
@@ -3675,6 +3675,39 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     results.push(['ok', '悬浮窗：最小化后的数字只表示还在跑的任务', ''])
   }
 
+  // 页签 id 只能有一份真相：MANAGER_TABS 里是 "update"，别的地方写 "updated" 就渲染不出来
+  {
+    const cli = fs.readFileSync(fileURLToPath(new URL('../client.js', import.meta.url)), 'utf8')
+    assert(cli.includes('{ id: "update", label: "可更新" }'), '可更新栏的 id 是 update')
+    assertEqual(cli.includes('"updated"'), false, '不能出现 "updated" 这种不存在的栏 id（曾经因此让一键更新永远不渲染）')
+    // 渲染一次真数据形状：可更新栏里必须同时有一键更新与检查更新
+    const snap = {
+      ok: true, marketPresent: true, groups: [],
+      counts: { all: 2, enabled: 1, disabled: 1, updatable: 1 },
+      items: [
+        { name: 'dsh-a', version: '1.0.0', latestVersion: '2.0.0', hasUpdate: true, enabled: true, installSpec: '', source: 'market', description: '' },
+        { name: 'dsh-b', version: '1.0.0', latestVersion: '3.0.0', hasUpdate: true, enabled: false, installSpec: '', source: 'market', description: '' },
+      ],
+    }
+    const text = (node) => {
+      const out = []
+      const walk = (n) => {
+        if (n === null || n === undefined || typeof n === 'boolean') return
+        if (typeof n === 'string' || typeof n === 'number') { out.push(String(n)); return }
+        if (Array.isArray(n)) { n.forEach(walk); return }
+        if (n.children) n.children.forEach(walk)
+      }
+      walk(node)
+      return out.join(' | ')
+    }
+    const updated = text(renderPanel('PluginManagerPanel', { snapshot: snap, initialTab: 'update' }))
+    assert(updated.includes('一键更新 (1)'), '可更新栏要有「一键更新 (1)」（只算启用中的那条）')
+    assert(updated.includes('检查更新'), '可更新栏要有「检查更新」')
+    const allTab = text(renderPanel('PluginManagerPanel', { snapshot: snap, initialTab: 'all' }))
+    assert(!allTab.includes('一键更新'), '其他栏不该出现一键更新')
+    results.push(['ok', '可更新栏：页签 id 一致，一键更新与检查更新都在', ''])
+  }
+
   // 非注册表来源（git / tar / 本地）不能当成 npm 版本来更新
   {
     const os = await import('node:os')
@@ -3763,12 +3796,12 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
       { name: 'dsh-a', enabled: true, version: '1.0.0', hasUpdate: true, latestVersion: '2.0.0' },
       { name: 'dsh-b', enabled: false, version: '1.0.0', hasUpdate: true, latestVersion: '2.0.0' },
     ]
-    const withAll = renderPanel('PluginManagerPanel', { snapshot: { ok: true, items: base, counts: { all: 2, enabled: 1, disabled: 1, updatable: 2 }, groups: [] }, initialTab: 'updated' })
+    const withAll = renderPanel('PluginManagerPanel', { snapshot: { ok: true, items: base, counts: { all: 2, enabled: 1, disabled: 1, updatable: 2 }, groups: [] }, initialTab: 'update' })
     assert(withAll.includes('一键更新 (1)'), '有能批量动的就要给一键更新，数量只算启用且按版本装的')
-    const onlySkipped = renderPanel('PluginManagerPanel', { snapshot: { ok: true, items: [base[1]], counts: { all: 1, enabled: 0, disabled: 1, updatable: 1 }, groups: [] }, initialTab: 'updated' })
+    const onlySkipped = renderPanel('PluginManagerPanel', { snapshot: { ok: true, items: [base[1]], counts: { all: 1, enabled: 0, disabled: 1, updatable: 1 }, groups: [] }, initialTab: 'update' })
     assert(!onlySkipped.includes('一键更新 '), '全是停用的就不该出现一键更新')
     assert(onlySkipped.includes('不在一键更新范围里'), '没有一键更新时要说明为什么没有')
-    const done = renderPanel('PluginManagerPanel', { snapshot: { ok: true, items: [{ name: 'dsh-a', enabled: true, version: '2.0.0', hasUpdate: false }], counts: { all: 1, enabled: 1, disabled: 0, updatable: 0 }, groups: [] }, initialTab: 'updated' })
+    const done = renderPanel('PluginManagerPanel', { snapshot: { ok: true, items: [{ name: 'dsh-a', enabled: true, version: '2.0.0', hasUpdate: false }], counts: { all: 1, enabled: 1, disabled: 0, updatable: 0 }, groups: [] }, initialTab: 'update' })
     assert(!done.includes('一键更新 '), '全部更新完（hasUpdate 都是 false）就不该再有按钮')
     assert(done.includes('可更新 (0)'), '更新完计数要回到 0')
     results.push(['ok', '可更新栏：能动的才给一键更新，停用的说明原因，更新完自动消失', ''])
