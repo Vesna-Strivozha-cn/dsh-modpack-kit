@@ -3352,6 +3352,14 @@ await testAsync("插件树：勾中的插件要摊开自己的前置条件，长
   assertEqual(cli.includes('const H = night ? { ...hint, color: inkSoft }'), true, '夜间提示文字要换色，别用白底那套')
   assertEqual(cli.includes('const TREE_GAP_X = 56'), true, '列距单独给一个值，必须大于节点宽')
   // 同列太多要折成「错高穿插」的并排竖条：折列距 236（208 + 28）、换语义列 264（208 + 56）
+  // 勾选上限要在界面上写清楚，到顶后未勾的置灰并标「已满」
+  assertEqual(cli.includes('const PICK_LIMIT = 12'), true, '勾选上限用常量，别散落魔法数字')
+  assertEqual(cli.includes('"已勾 " + picked.length + " / 上限 " + PICK_LIMIT'), true, '左栏标题要写「已勾 N / 上限 12」')
+  assertEqual(cli.includes('disabled: blocked'), true, '到上限后未勾的不能再勾')
+  assertEqual(cli.includes('"已满"'), true, '到上限后在候选行标「已满」')
+  // 右侧详情要能单独关掉，不用关整个浮层
+  assertEqual(cli.includes('"aria-label": "关掉详情"'), true, '详情块要有独立关闭图标')
+  assertEqual(cli.includes('setActive(null)'), true, '点关闭图标要清掉选中的节点')
   assertEqual(cli.includes('const TREE_WRAP_GAP = 28'), true, '折列间距要单独给值（28，加节点宽=236）')
   assertEqual(cli.includes('const TREE_WRAP_STAGGER = 30'), true, '折列要逐条错开半个行距')
   assertEqual(cli.includes('const offsetY = inCol * TREE_WRAP_STAGGER'), true, '错高按第几条折列算')

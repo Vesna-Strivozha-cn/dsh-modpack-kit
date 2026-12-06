@@ -3166,8 +3166,15 @@ window.__ModuleLoader__.load({
       }
       const onPointerUp = () => { drag.current = null }
 
+      // 勾选上限：超过这个数量树就没法看了，所以写死在这里并在界面上明确标出来
+      const PICK_LIMIT = 12
+      const pickFull = picked.length >= PICK_LIMIT
       const togglePick = (name) => {
-        setPicked((prev) => (prev.includes(name) ? prev.filter((item) => item !== name) : prev.concat([name]).slice(0, 12)))
+        setPicked((prev) => {
+          if (prev.includes(name)) return prev.filter((item) => item !== name)
+          if (prev.length >= PICK_LIMIT) return prev
+          return prev.concat([name])
+        })
       }
 
       // 相关性视图只留「插件 / 依赖 / 版本要求 / 被谁用」；接口那 13 个节点默认收起来，
@@ -3228,11 +3235,15 @@ window.__ModuleLoader__.load({
       const keyword = pickQuery.trim().toLowerCase()
       const listHit = (item) => !keyword || (item.name + " " + (item.title || "") + " " + (item.category || "")).toLowerCase().includes(keyword)
 
-      const pickRow = (item) => h("label", {
-        key: "pick-" + item.name,
-        style: { display: "flex", gap: "6px", alignItems: "flex-start", padding: "4px 2px", cursor: "pointer", borderRadius: "6px", background: picked.includes(item.name) ? "rgba(76,125,240,0.10)" : "transparent" },
-      },
-        h("input", { type: "checkbox", checked: picked.includes(item.name), onChange: () => togglePick(item.name), style: { marginTop: "2px" } }),
+      const pickRow = (item) => {
+        const on = picked.includes(item.name)
+        const blocked = !on && pickFull
+        return h("label", {
+          key: "pick-" + item.name,
+          title: blocked ? "已到上限 " + PICK_LIMIT + " 个，先取消一个再勾" : undefined,
+          style: { display: "flex", gap: "6px", alignItems: "flex-start", padding: "4px 2px", cursor: blocked ? "not-allowed" : "pointer", opacity: blocked ? 0.45 : 1, borderRadius: "6px", background: on ? "rgba(76,125,240,0.10)" : "transparent" },
+        },
+        h("input", { type: "checkbox", checked: on, disabled: blocked, onChange: () => togglePick(item.name), style: { marginTop: "2px" } }),
         h("span", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "1px" } },
           h("span", { style: { fontSize: "12.5px", wordBreak: "break-all" } }, item.title || item.name),
           h("span", { style: { ...H, fontSize: "11px" } },
@@ -3240,7 +3251,9 @@ window.__ModuleLoader__.load({
             item.installed && item.requires
               ? h("span", { style: { marginLeft: "6px", color: item.missing ? "var(--mp-warn, #E0771B)" : "var(--mp-ok, #2bb673)" } },
                 "前置 " + item.requires + (item.missing ? " · 缺 " + item.missing : " · 齐"))
-              : null)))
+              : null,
+            blocked ? h("span", { style: { marginLeft: "6px", color: "var(--mp-muted, #8a8f98)" } }, "已满") : null)))
+      }
 
       // 边的层级可以切到节点上面：同一个列表画两遍，靠 display 互斥，避免重排 SVG 子节点
       const edgeNode = (edge, index) => {
@@ -3347,10 +3360,11 @@ window.__ModuleLoader__.load({
             h("div", { style: { width: "272px", flexShrink: 0, borderRight: "0.5px solid " + palette.line, display: "flex", flexDirection: "column", gap: "6px", padding: "10px" } },
               h("div", { style: { display: "flex", alignItems: "center", gap: "6px" } },
                 h("span", { style: { ...strong, color: ink } }, "要看的插件"),
-                h("span", { style: H }, "已勾 " + picked.length + (candidates ? " · 共 " + all.length : ""))),
+                h("span", { style: { ...H, color: pickFull ? "var(--mp-warn, #E0771B)" : inkSoft } }, "已勾 " + picked.length + " / 上限 " + PICK_LIMIT + (pickFull ? "（已满）" : "")),
+                candidates ? h("span", { style: H }, "共 " + all.length) : null),
               h("input", { type: "search", style: { ...input, width: "100%" }, placeholder: "搜插件名 / 分类", value: pickQuery, onChange: (e) => setPickQuery(e.target.value || "") }),
               h("div", { style: { display: "flex", gap: "4px", flexWrap: "wrap" } },
-                h("button", { type: "button", style: chipN, onClick: () => setPicked(all.filter((item) => item.installed).slice(0, 12).map((item) => item.name)) }, "勾已装（最多 12）"),
+                h("button", { type: "button", style: chipN, onClick: () => setPicked(all.filter((item) => item.installed).slice(0, PICK_LIMIT).map((item) => item.name)) }, "勾已装（上限 " + PICK_LIMIT + "）"),
                 h("button", { type: "button", style: chipN, onClick: () => setPicked([]) }, "清空")),
               h("div", { style: { flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: "1px" } },
                 !candidates
@@ -3376,7 +3390,15 @@ window.__ModuleLoader__.load({
                     h("g", { key: "edges-over", style: { display: linesOnTop ? "inline" : "none" } }, edges.map(edgeNode)))),),
             activeNode
               ? h("div", { style: { width: "268px", borderLeft: "0.5px solid " + palette.line, padding: "12px", display: "flex", flexDirection: "column", gap: "6px", overflowY: "auto" } },
-                h("div", { style: { ...strong, color: ink, fontSize: "13.5px" } }, activeNode.label || activeNode.id),
+                h("div", { style: { display: "flex", alignItems: "flex-start", gap: "6px" } },
+                  h("div", { style: { ...strong, color: ink, fontSize: "13.5px", flex: 1, wordBreak: "break-all" } }, activeNode.label || activeNode.id),
+                  h("button", {
+                    type: "button",
+                    title: "关掉这块详情",
+                    "aria-label": "关掉详情",
+                    style: { ...chipN, padding: "0 7px", lineHeight: "20px", fontSize: "14px", color: ink, borderColor: palette.line },
+                    onClick: (event) => { event.stopPropagation(); setActive(null) },
+                  }, "✕")),
                 h("div", { style: { ...mono, color: inkSoft, wordBreak: "break-all" } }, activeNode.id || ""),
                 h("div", { style: row },
                   h("span", { style: chip }, TREE_KIND_TEXT[activeNode.kind] || activeNode.kind || "节点"),
