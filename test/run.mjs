@@ -3485,6 +3485,41 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
   const overlap = boxes2.some((a, b) => false)
   assertEqual(overlap, false, '极端数据下也不重叠')
 
+  // 通用不重叠自检：造 5 组不同规模的数据（最大 110 个节点），任意两个节点都不许在画布上相交。
+  // 这比「这一列不超过 9 个」之类的局部断言更硬——布局只要写错，随便一组就会撞。
+  {
+    const NODE_W = 208
+    const NODE_H = 56
+    const build = (counts) => {
+      const nodes = []
+      const edges = []
+      let seq = 0
+      const add = (kind, label) => { const id = kind + ':' + seq++; nodes.push({ id, kind, label }); return id }
+      const root = add('plugin', 'root')
+      for (let d = 0; d < counts.dep; d += 1) edges.push({ from: root, to: add('dep', 'dep-' + d) })
+      for (let p = 0; p < counts.peer; p += 1) edges.push({ from: root, to: add('peer', 'peer-' + p) })
+      for (let u = 0; u < counts.user; u += 1) edges.push({ from: add('user', 'user-' + u), to: root })
+      for (let sub = 0; sub < counts.sub; sub += 1) edges.push({ from: root, to: add('subplugin', 'sub-' + sub) })
+      return { nodes, edges, roots: [root] }
+    }
+    for (const counts of [
+      { dep: 0, peer: 0, user: 0, sub: 0 },
+      { dep: 3, peer: 2, user: 1, sub: 2 },
+      { dep: 15, peer: 8, user: 0, sub: 3 },
+      { dep: 40, peer: 40, user: 25, sub: 4 },
+      { dep: 1, peer: 90, user: 3, sub: 0 },
+    ]) {
+      const data = build(counts)
+      const boxes = [...mod.__treeLayout(data.nodes, data.edges, data.roots).placed.values()]
+      let overlaps = 0
+      for (let a = 0; a < boxes.length; a += 1) {
+        for (let b = a + 1; b < boxes.length; b += 1) {
+          if (Math.abs(boxes[a].x - boxes[b].x) < NODE_W && Math.abs(boxes[a].y - boxes[b].y) < NODE_H) overlaps += 1
+        }
+      }
+      assertEqual(overlaps, 0, '节点不许互相压住（' + JSON.stringify(counts) + ' 共 ' + boxes.length + ' 个节点）')
+    }
+  }
   assertEqual(layout.placed.get('dep:shared').x, layout.placed.get('dep:deep').x, '前置排在同一列')
   assert(layout.placed.get('plugin:a').x > layout.placed.get('dep:shared').x, '勾中的插件在前置右边')
   assert(layout.placed.get('user:c').x > layout.placed.get('plugin:a').x, '要它的在最右')
