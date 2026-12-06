@@ -37,6 +37,7 @@ import { catalogSummary, searchCatalog, syncCatalog, categoryMapFor, lookupPlugi
 import { CATEGORY_FALLBACK, marketSummary, searchMarket, syncMarket, findMarketPack, fetchMarketPack } from './lib/modpack-catalog.mjs'
 import { resolveCommunity } from './lib/community.mjs'
 import { findSubplugin, subEnabled, listSubplugins } from './lib/subplugins.mjs'
+import { guardPayload, runningAgentIds as guardIds } from './lib/agent-guard.mjs'
 import { listManaged, setPluginEnabled, reinstallPlugin, resolveReinstallVersion, revealPluginDir, isValidPluginName, isValidVersion, pluginIcon, updatableItems, updatePlugins } from './lib/plugin-manager.mjs'
 import { whoAmI, openPackPullRequest, entryFileName, packFileName, ensureRelease, uploadReleaseAsset } from './lib/github.mjs'
 import { themeActive, themeOf, themeVars, themeOptions } from './lib/theme.mjs'
@@ -127,8 +128,8 @@ export default {
         pluginVersion: VERSION,
         // 测试模式：界面据此在顶部挂一个橙色标记，免得有人以为真装了东西
         testMode: testModeOn(config),
-        runningAgents: runningAgentIds().ids,
-        agentGuardAvailable: runningAgentIds().available,
+        runningAgents: guardIds(ctx.get('agents')).ids,
+        agentGuardAvailable: guardIds(ctx.get('agents')).available,
         // 配色：id + 两个实色 + 算好的 CSS 变量，界面直接挂到 :root 上。
         // native（跟宿主黑白）时 vars 是空的，界面据此什么都不注入。
         theme: (() => {
@@ -222,35 +223,13 @@ export default {
       return false
     }
 
-    // —— 有 agent 在跑时先问一句（跟插件市场同一个判断：agents 服务 list() 里 status === 'running'）——
-    // 更新/重装/启停会替换插件文件或改加载名单，正在运行的 agent 手里还攥着旧代码。
-    const runningAgentIds = () => {
-      let service
-      try { service = ctx.get('agents') } catch { service = undefined }
-      if (service === undefined || service === null) return { available: false, ids: [] }
-      let listed
-      try { listed = service.list() } catch { return { available: false, ids: [] } }
-      if (!Array.isArray(listed)) return { available: false, ids: [] }
-      const ids = []
-      for (const agent of listed) {
-        if (!agent || typeof agent !== 'object' || agent.status !== 'running') continue
-        const id = typeof agent.id === 'string' && agent.id ? agent.id : 'agent'
-        if (!ids.includes(id)) ids.push(id)
-      }
-      return { available: true, ids }
-    }
-    // 返回 true 表示已经回过 409，调用方别再往下走
+    // —— 有 agent 在跑时先问一句（与插件市场 agents.js 同语义：只认 status === 'running'，
+    //    服务读不到就当作没有在跑的，别把所有更新都堵死）——
+    // 判定在 lib/agent-guard.mjs，这里只把 409 写回去。
     const blockedByAgents = (res, body, what) => {
-      const guard = runningAgentIds()
-      if (guard.ids.length === 0) return false
-      if (body && body.confirmAgentsRunning === true) return false
-      json(res, 409, {
-        ok: false,
-        agentsBusy: true,
-        runningAgents: guard.ids,
-        error: '有 agent 正在运行（' + guard.ids.join('、') + '），' + what + '会替换插件文件，可能打断它。等它跑完，或确认后继续。',
-        hint: '确认继续就在请求里带 confirmAgentsRunning: true',
-      })
+      const payload = guardPayload(ctx.get('agents'), body, what)
+      if (!payload) return false
+      json(res, 409, payload)
       return true
     }
 

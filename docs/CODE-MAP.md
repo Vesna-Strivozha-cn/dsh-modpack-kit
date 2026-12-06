@@ -56,51 +56,51 @@ docs/STATUS.md      交接卡：当前在做什么、下一步、卡点（每完
 
 | 路由 | 行 |
 | --- | --- |
-| `status` | 432 |
-| `settings` | 438 |
-| `catalog` | 468 |
-| `catalog/status` | 478 |
-| `catalog/lookup` | 490 |
-| `catalog/sync` | 501 |
-| `catalog/search` | 512 |
-| `market` | 547 |
-| `market/search` | 565 |
-| `market/sync` | 589 |
-| `upload/status` | 603 |
-| `upload/token` | 620 |
-| `upload/preview` | 646 |
-| `upload/submit` | 724 |
-| `market/preview` | 974 |
-| `market/download` | 1017 |
-| `versions` | 1104 |
-| `pack/plan` | 1414 |
-| `plugin/install` | 1426 |
-| `plugins` | 1474 |
-| `plugins/check-updates` | 1485 |
-| `plugins/toggle` | 1551 |
-| `plugins/reveal` | 1573 |
-| `plugins/icon` | 1585 |
-| `plugins/update-all` | 1602 |
-| `plugins/reinstall` | 1699 |
-| `pack` | 1784 |
-| `jobs/ack` | 1812 |
-| `jobs/dismiss` | 1847 |
-| `jobs/clear` | 1860 |
-| `jobs/cancel` | 1879 |
-| `jobs` | 1911 |
-| `download` | 1918 |
-| `save` | 1946 |
-| `packs` | 1990 |
-| `packs/open` | 2006 |
-| `packs/remove` | 2021 |
-| `pack/drop` | 2050 |
-| `inspect` | 2115 |
-| `install` | 2328 |
-| `install/replace` | 2341 |
-| `history` | 2367 |
-| `history/clear` | 2373 |
-| `history/remove` | 2379 |
-| `plugin-summary` | 2387 |
+| `status` | 445 |
+| `settings` | 451 |
+| `catalog` | 481 |
+| `catalog/status` | 491 |
+| `catalog/lookup` | 503 |
+| `catalog/sync` | 514 |
+| `catalog/search` | 525 |
+| `market` | 560 |
+| `market/search` | 578 |
+| `market/sync` | 602 |
+| `upload/status` | 616 |
+| `upload/token` | 633 |
+| `upload/preview` | 659 |
+| `upload/submit` | 737 |
+| `market/preview` | 987 |
+| `market/download` | 1030 |
+| `versions` | 1117 |
+| `pack/plan` | 1427 |
+| `plugin/install` | 1439 |
+| `plugins` | 1487 |
+| `plugins/check-updates` | 1555 |
+| `plugins/toggle` | 1573 |
+| `plugins/reveal` | 1596 |
+| `plugins/icon` | 1608 |
+| `plugins/update-all` | 1625 |
+| `plugins/reinstall` | 1735 |
+| `pack` | 1824 |
+| `jobs/ack` | 1852 |
+| `jobs/dismiss` | 1887 |
+| `jobs/clear` | 1900 |
+| `jobs/cancel` | 1919 |
+| `jobs` | 1951 |
+| `download` | 1958 |
+| `save` | 1986 |
+| `packs` | 2030 |
+| `packs/open` | 2046 |
+| `packs/remove` | 2061 |
+| `pack/drop` | 2090 |
+| `inspect` | 2155 |
+| `install` | 2368 |
+| `install/replace` | 2381 |
+| `history` | 2407 |
+| `history/clear` | 2413 |
+| `history/remove` | 2419 |
+| `plugin-summary` | 2427 |
 
 > 全部挂在 `/dsh-modpack-kit/api/` 下；路由体统一 `if (!needPost(req, res)) return` + `await readJsonBody(req)`，不要再写 `fenced()`。
 
@@ -127,13 +127,13 @@ docs/STATUS.md      交接卡：当前在做什么、下一步、卡点（每完
 
 ## 3. 文件职责与符号
 
-### `index.js`（2485 行）
+### `index.js`（2541 行）
 
 Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度
 
-- `runtimeFreshness` L60
+- `runtimeFreshness` L61
 
-### `client.js`（5657 行）
+### `client.js`（5782 行）
 
 客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 四块界面 + 悬浮进度窗
 
@@ -149,6 +149,13 @@ Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进�
 - `stripBundles` L291
 - `restoreGroups` L335
 - `restoreData` L399
+
+### `lib/agent-guard.mjs`（48 行）
+
+更新/重装/启停前的 agent 守卫：只认 status === "running"，读不到 agents 服务就放行
+
+- `runningAgentIds` L15（导出）
+- `guardPayload` L35（导出）
 
 ### `lib/annotate.mjs`（173 行）
 
@@ -328,7 +335,7 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `authorOf` L301
 - `buildPack` L314（导出）
 
-### `lib/plugin-graph.mjs`（474 行）
+### `lib/plugin-graph.mjs`（471 行）
 
 插件树与兼容树：按勾选的插件，从 package.json 声明、manifest、路由表构筑相关性节点与边，并给出版本兼容判定
 
@@ -340,10 +347,10 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `bundledDep` L117
 - `versionVerdict` L135
 - `listTreeCandidates` L150（导出）
-- `recordOf` L210
-- `buildRelations` L230（导出）
+- `recordOf` L202
+- `buildRelations` L222（导出）
 
-### `lib/plugin-manager.mjs`（671 行）
+### `lib/plugin-manager.mjs`（852 行）
 
 插件管理：已装列表（含分组/新版）、启用停用、重装（可保留配置）
 
@@ -356,17 +363,21 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `patchEntries` L125
 - `writeMarketDisabled` L145（导出）
 - `listManaged` L174（导出）
-- `setPluginEnabled` L273（导出）
-- `resolveReinstallVersion` L339（导出）
-- `dropPatchEntries` L352（导出）
-- `cliTail` L387
-- `reinstallPlugin` L409（导出）
-- `revealPluginDir` L521（导出）
-- `pluginIcon` L559（导出）
-- `updatableItems` L585（导出）
-- `updatePlugins` L594（导出）
+- `setPluginEnabled` L296（导出）
+- `resolveReinstallVersion` L362（导出）
+- `patchBlockOf` L382（导出）
+- `restorePatchBlock` L406（导出）
+- `dropPatchEntries` L417（导出）
+- `cliTail` L452
+- `reinstallPlugin` L474（导出）
+- `revealPluginDir` L603（导出）
+- `pluginIcon` L641（导出）
+- `snapshotManifest` L669
+- `restoreManifest` L674
+- `updatableItems` L683（导出）
+- `updatePlugins` L692（导出）
 
-### `lib/profile.mjs`（344 行）
+### `lib/profile.mjs`（354 行）
 
 读写 profile：已装列表、bundles、cordis.patch.yml、调官方 CLI
 

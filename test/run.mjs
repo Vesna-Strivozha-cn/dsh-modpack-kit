@@ -3718,16 +3718,35 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     const cli = fs.readFileSync(fileURLToPath(new URL('../client.js', import.meta.url)), 'utf8')
     const pm = fs.readFileSync(fileURLToPath(new URL('../lib/plugin-manager.mjs', import.meta.url)), 'utf8')
     assert(idx.includes("ctx.get('agents')"), '要读宿主的 agents 服务')
-    assert(idx.includes("agent.status !== 'running'"), '只看 running 的 agent（其它状态一律当没在跑）')
+    assert(fs.readFileSync(fileURLToPath(new URL('../lib/agent-guard.mjs', import.meta.url)), 'utf8').includes("agent.status !== 'running'"), '只看 running 的 agent（其它状态一律当没在跑）')
     assert(idx.includes('const blockedByAgents'), '统一一个拦截函数')
-    assert(idx.includes('body.confirmAgentsRunning === true'), '没带确认就拦（带了 true 才放行）')
-    assert(idx.includes("agentsBusy: true"), '409 要带 agentsBusy 给界面识别')
+    const guardSrc = fs.readFileSync(fileURLToPath(new URL('../lib/agent-guard.mjs', import.meta.url)), 'utf8')
+    assert(guardSrc.includes('body.confirmAgentsRunning === true'), '没带确认就拦（带了 true 才放行）')
+    assert(idx.includes("const payload = guardPayload(ctx.get('agents'), body, what)"), 'index 用 lib 的守卫判定，别自己再写一套')
+    assert(guardSrc.includes('agentsBusy: true'), '409 要带 agentsBusy 给界面识别')
     assert(cli.includes('const withAgentConfirm'), '界面要弹一句确认再重试')
     assert(cli.includes('confirmAgentsRunning: true'), '确认后重试要带这个字段')
     assert(idx.includes("kind !== 'git' && kind !== 'archive' && kind !== 'url'"), '点名更新要允许 git/tar 来源')
     assert(pm.includes('const spec = sourceSpec || (to ? name +'),
       '来源更新按原 spec 重拉'.replace('按原 spec 重拉', '重拉一次'))
     results.push(['ok', '跟市场对齐：有 agent 在跑要拦、git/tar 来源按 spec 重拉', ''])
+  }
+
+  // agent 守卫的真行为：在跑 → 拦；确认过 → 放；读不到服务 → 放（跟插件市场一致）
+  {
+    const mod = await import('../lib/agent-guard.mjs')
+    const busy = { list: () => [{ id: 'lead', status: 'running' }, { id: 'idle', status: 'idle' }] }
+    const g1 = mod.runningAgentIds(busy)
+    assertEqual(g1.available, true, '能读到 agents 服务')
+    assertEqual(g1.ids.join(','), 'lead', '只算 running 的那个')
+    const p1 = mod.guardPayload(busy, {}, '批量更新')
+    assert(Boolean(p1 && p1.agentsBusy === true), '有 agent 在跑要拦')
+    assert(String(p1.error).includes('lead'), '提示里要点名是谁在跑')
+    assertEqual(mod.guardPayload(busy, { confirmAgentsRunning: true }, '批量更新'), null, '确认过就放行')
+    assertEqual(mod.guardPayload(null, {}, '重装'), null, '读不到 agents 服务时放行，别堵死')
+    assertEqual(mod.guardPayload({ list: () => { throw new Error('boom') } }, {}, '重装'), null, 'list() 抛错也放行')
+    assertEqual(mod.runningAgentIds({ list: () => 'nope' }).available, false, 'list() 不是数组当看不出来')
+    results.push(['ok', 'agent 守卫：running 才拦、确认放行、读不到就放行', ''])
   }
 
   // 页签 id 只能有一份真相：MANAGER_TABS 里是 "update"，别的地方写 "updated" 就渲染不出来

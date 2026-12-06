@@ -31,6 +31,7 @@ const PURPOSE = {
   'lib/zip.mjs': '最小 ZIP 读写（node:zlib，无依赖）',
   'lib/annotate.mjs': '代码标注协议：解析每个源文件头部的 @file/@role/… 块，跑全仓自检',
   'lib/subplugins.mjs': '附属小插件登记表（社区资源 / 代码标注 / 插件树）：id、目录、开关键、清单与启用判定',
+  'lib/agent-guard.mjs': '更新/重装/启停前的 agent 守卫：只认 status === "running"，读不到 agents 服务就放行',
   'lib/plugin-graph.mjs': '插件树与兼容树：按勾选的插件，从 package.json 声明、manifest、路由表构筑相关性节点与边，并给出版本兼容判定',
   'lib/community.mjs': '附属小插件「社区资源」的登记与开关解析（内置清单 / 外部实现 / 是否启用）',
   'lib/github.mjs': 'GitHub 写接口：fork、Release 资产、改词条、开 PR（一键上传）',
