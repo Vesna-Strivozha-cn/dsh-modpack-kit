@@ -838,10 +838,6 @@ window.__ModuleLoader__.load({
       const [hidden, setHidden] = useState(false)     // 手动收起：连进行中的也先藏起来
       const [open, setOpen] = useState(false)
       const [dockMsg, setDockMsg] = useState("")
-      // 本次会话里「跑完过」的任务数：服务端会很快把完成的任务清掉（jobKeepSeconds 默认 0），
-      // 只靠 /jobs 的列表算，最小化的胶囊就永远是 0——所以在客户端自己累计。
-      const [doneCount, setDoneCount] = useState(0)
-      const seenDone = useRef(new Set())
       const dragRef = useRef(null)
       const boxRef = useRef(null)
       const headerRef = useRef(null)
@@ -858,18 +854,6 @@ window.__ModuleLoader__.load({
         setPinned(true)
       }), [])
       const running = jobs.filter((job) => job.status === "running")
-      // 记一次「这个任务结束过」：成功/失败/取消/停在风险点都算，同一条只记一次
-      useEffect(() => {
-        let fresh = 0
-        for (const job of jobs) {
-          if (!job || !job.id) continue
-          if (job.status === "running") continue
-          if (seenDone.current.has(job.id)) continue
-          seenDone.current.add(job.id)
-          fresh += 1
-        }
-        if (fresh > 0) setDoneCount((n) => n + fresh)
-      }, [jobs])
       const visible = !hidden && (pinned || running.length > 0)
       // 悬浮窗整块用「附属色」打底（原生/经典模式跟着宿主或退成中性色），字用 on-accent 保证可读
       const dockBg = "var(--mp-accent, var(--dsw-alias-brand-primary, #16C2C8))"
@@ -973,8 +957,8 @@ window.__ModuleLoader__.load({
           userSelect: "none",
           ...pillPos,
         }
-        // 胶囊上的数字 = 进行中 + 本次会话里跑完过的；一个都没有就不显示数字
-        const badge = running.length ? running.length : Math.max(jobs.length, doneCount)
+        // 胶囊上的数字只表示「还有几个在跑」。完成的任务不累计——那是历史，会让人误以为还在干活。
+        const badge = running.length
         return h("button", {
           ref: pillRef,
           style: summonStyle,
@@ -1009,9 +993,6 @@ window.__ModuleLoader__.load({
         } catch (error) { setDockMsg((error && error.message) || "删除失败") }
       }
       const clearDone = async () => {
-        // 清空也算翻篇：重新开始累计，别让胶囊上的数字一直挂着已经看过的
-        seenDone.current = new Set()
-        setDoneCount(0)
         // 只看「收尾」的：正在跑的和停在风险点等你决定的，一律留着、照常显示
         const targets = given.filter((job) => job.status !== "running" && job.status !== "paused")
         if (targets.length === 0) {

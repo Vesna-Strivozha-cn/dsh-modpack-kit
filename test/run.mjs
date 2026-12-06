@@ -3666,15 +3666,13 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     results.push(['ok', '插件管理：打开即查更新，可更新栏可手动刷新', ''])
   }
 
-  // 悬浮窗最小化后的数字：要算上「本次会话里跑完过的」任务
+  // 悬浮窗最小化后的数字：只表示还有几个在跑，完成的不累计（不干扰判断）
   {
     const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-    assert(cli.includes('const [doneCount, setDoneCount] = useState(0)'), '要单独累计跑完过的任务数')
-    assert(cli.includes('const seenDone = useRef(new Set())'), '同一条任务只能记一次')
-    assert(cli.includes('const badge = running.length ? running.length : Math.max(jobs.length, doneCount)'), '胶囊数字 = 进行中，没有进行中就显示跑完过的')
-    assert(cli.includes('seenDone.current = new Set()') && cli.includes('setDoneCount(0)'), '清空进程后累计要归零')
-    assert(cli.includes('if (job.status === "running") continue'), '进行中的不算进「跑完过」')
-    results.push(['ok', '悬浮窗：最小化后也累计跑完的任务数，清空即归零', ''])
+    assert(cli.includes('const badge = running.length'), '胶囊数字只统计进行中的任务')
+    assert(!cli.includes('doneCount'), '不要累计已完成的任务数')
+    assert(!cli.includes('Math.max(jobs.length'), '完成的任务不能借 jobs.length 混进数字')
+    results.push(['ok', '悬浮窗：最小化后的数字只表示还在跑的任务', ''])
   }
 
   // 更新后按磁盘上的真实版本核对，并把成功的从可更新里摘掉
