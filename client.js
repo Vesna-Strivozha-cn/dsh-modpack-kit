@@ -2885,6 +2885,26 @@ window.__ModuleLoader__.load({
     }
 
     // 固定某些节点后，只保留「它们 + 全部祖先 + 全部后代」这条线
+    // 同一个节点出去的线用同一种颜色：把 id 折成 0~359 的色相，稳定、可复现，不依赖遍历顺序。
+    function treeHue(text) {
+      const value = String(text === undefined || text === null ? "" : text)
+      let hash = 0
+      for (let i = 0; i < value.length; i += 1) hash = (hash * 31 + value.charCodeAt(i)) % 100003
+      return hash % 360
+    }
+
+    // 只做哈希不行：两个 id 可能折到相近的色相（比如 355 和 331 都是红的），看起来像同一条线。
+    // 所以先把「要它的节点」排序，再用黄金角均匀铺色——同样一组节点，配色每次都一样，但彼此拉得开。
+    function treeLinkColors(edges, night) {
+      const owners = [...new Set((Array.isArray(edges) ? edges : []).map((edge) => String(edge.from || "")))].filter(Boolean).sort()
+      const map = new Map()
+      owners.forEach((owner, index) => {
+        const hue = Math.round((index * 137.508) % 360)
+        map.set(owner, "hsl(" + hue + ", " + (night ? 56 : 58) + "%, " + (night ? 64 : 42) + "%)")
+      })
+      return map
+    }
+
     function treeRelated(edges, pinned) {
       const link = Array.isArray(edges) ? edges : []
       const picks = Array.isArray(pinned) ? pinned : []
@@ -3160,13 +3180,13 @@ window.__ModuleLoader__.load({
       const shownIds = new Set(shownNodes.map((node) => node.id))
       const shownEdges = edges.filter((edge) => shownIds.has(edge.from) && shownIds.has(edge.to))
       const related = treeRelated(edges, pinned)
+      const linkColors = treeLinkColors(edges, night)
       // 夜间模式只影响这棵树自己的画布，不碰别处：底色、节点底、字色、网格、连线各自一套
       const ink = night ? "#E7EAF0" : "var(--dsw-alias-label-primary, #2a2e35)" // lint-allow-color：夜间那套固定色，白天走宿主变量
       const inkSoft = night ? "rgba(231,234,240,0.62)" : "rgba(128,128,128,0.95)"
       const nodeFill = night ? "#1D2126" : "var(--dsw-alias-bg-base, var(--mp-on-primary, #fff))" // lint-allow-color
       const gridColor = night ? "rgba(255,255,255,0.08)" : "rgba(128,128,128,0.18)" // lint-allow-color
       const canvasBg = night ? "#14171B" : "transparent" // lint-allow-color
-      const lineBase = night ? "rgba(200,206,216,0.55)" : "rgba(128,128,128,0.55)"
       const layout = treeLayout(shownNodes, shownEdges, rootIds)
 
       const needle = query.trim().toLowerCase()
@@ -3207,14 +3227,15 @@ window.__ModuleLoader__.load({
         const bad = edge.label === "不满足"
         // 钉住节点时，只有「两头都在相关集合里」的线才是亮的，其余连同线一起虚化
         const linkOn = !pinned.length || (related.has(edge.from) && related.has(edge.to))
+        const linkColor = linkColors.get(String(edge.from)) || "rgba(128,128,128,0.55)" // from = 要求方，它的前置线同一色
         return h("path", {
           key: "e" + index,
           d: "M" + x1 + "," + y1 + " C" + mid + "," + y1 + " " + mid + "," + y2 + " " + x2 + "," + y2,
           fill: "none",
-          stroke: bad ? "var(--mp-warn, #E0771B)" : edge.kind === "requires" ? "var(--mp-warn, #B08900)" : lineBase,
+          stroke: bad ? "var(--mp-warn, #E0771B)" : linkColor,
           strokeWidth: bad ? 2 : 1.4,
           strokeDasharray: edge.kind === "requires" || edge.kind === "uses" ? "5 4" : undefined,
-          style: { visibility: linkOn ? "visible" : "hidden" },
+          strokeOpacity: linkOn ? 1 : 0.2, // 不相关的线压到 20%，跟不相关的节点一个力度（不是藏起来）
         })
                     
       }
@@ -3274,7 +3295,7 @@ window.__ModuleLoader__.load({
           h("div", { style: { display: "flex", alignItems: "center", gap: "10px", padding: "12px 14px", borderBottom: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", flexWrap: "wrap" } },
             h("span", { style: { fontSize: "14px", fontWeight: 600 } }, "插件树"),
             h("span", { style: hint }, "勾插件看它的相关性 · 点节点看详情 · 滚轮缩放 · 按住空白拖动"),
-            h("span", { style: { ...hint, fontSize: "11px" } }, "左列=它要的、中间=勾中的、右列=要它的；蓝=插件、黄=依赖、紫=版本要求、绿=被谁用；橙边=不满足、灰点=看不出来；点节点展开下一层，右下角小圆钉住它只看这条线"),
+            h("span", { style: { ...hint, fontSize: "11px" } }, "左列=它要的、中间=勾中的、右列=要它的；蓝=插件、黄=依赖、紫=版本要求、绿=被谁用；线按「要求方」上色（同一节点的前置线同色）、橙边=不满足、灰点=看不出来；点节点展开下一层，右下角小圆钉住它只看这条线"),
             h("div", { style: { ...row, marginLeft: "10px" } },
               h("button", { type: "button", style: kind === "plugin" ? chipOn : chipBtn, onClick: () => setKind("plugin") }, "相关性"),
               h("button", { type: "button", style: kind === "compat" ? chipOn : chipBtn, onClick: () => setKind("compat") }, "兼容性"),
