@@ -3627,6 +3627,20 @@ window.__ModuleLoader__.load({
               const failedNames = done && Array.isArray(done.data.results) ? done.data.results.filter((row) => row && row.ok === false).map((row) => row.name) : []
               const checkDone = list.filter((job) => job && job.kind === "update" && job.status === "done" && job.data && Array.isArray(job.data.updates)).slice(-1)[0]
               const checkStopped = list.filter((job) => job && job.kind === "update" && job.status === "cancelled").slice(-1)[0]
+              // 先把「已核对更新」的那几行就地摘掉：不靠整表重读也能立刻看到结果。
+              // 万一之后重读回来版本又对不上，下一轮刷新还会把它们放回「可更新」。
+              if (verified.length) {
+                const verifiedSet = new Set(verified)
+                const installedOf = new Map((done && Array.isArray(done.data.results) ? done.data.results : []).map((row) => [row && row.name, row && row.installed]))
+                setData((prev) => {
+                  if (!prev || !Array.isArray(prev.items)) return prev
+                  const items = prev.items.map((item) => (verifiedSet.has(item.name)
+                    ? { ...item, hasUpdate: false, version: installedOf.get(item.name) || item.version }
+                    : item))
+                  const updatable = items.filter((item) => item.hasUpdate && !item.installSpec && item.enabled !== false).length
+                  return { ...prev, items, counts: { ...(prev.counts || {}), updatable } }
+                })
+              }
               await load(true)
               if (checkDone) {
                 const found = checkDone.data.updates

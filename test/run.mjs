@@ -3675,6 +3675,17 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     results.push(['ok', '悬浮窗：最小化后的数字只表示还在跑的任务', ''])
   }
 
+  // 一键更新的目标版本：字段名必须认 latestVersion，核验也不能「同版本重装」算通过
+  {
+    const src = fs.readFileSync(fileURLToPath(new URL('../lib/plugin-manager.mjs', import.meta.url)), 'utf8')
+    assert(src.includes("String(target.latest || target.latestVersion || '')"), '读目标版本要兼容 latestVersion（曾就读 target.latest 导致空版本）')
+    assert(src.includes("(to ? installed === to : installed !== before)"), '没给目标版本时，必须「版本变了」才算核验通过')
+    const cli = fs.readFileSync(fileURLToPath(new URL('../client.js', import.meta.url)), 'utf8')
+    assert(cli.includes('if (verified.length) {'), '客户端要在任务结束时立刻把已核对的行摘掉')
+    assert(cli.includes('hasUpdate: false, version: installedOf.get(item.name)'), '摘的时候要顺带把版本号改成磁盘上的新版本')
+    results.push(['ok', '一键更新：目标版本读 latestVersion，同版本重装不算更新，跑完就地摘行', ''])
+  }
+
   // 页签 id 只能有一份真相：MANAGER_TABS 里是 "update"，别的地方写 "updated" 就渲染不出来
   {
     const cli = fs.readFileSync(fileURLToPath(new URL('../client.js', import.meta.url)), 'utf8')
@@ -3768,7 +3779,7 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     const pm = fs.readFileSync(new URL('../lib/plugin-manager.mjs', import.meta.url), 'utf8')
     const idx = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
     const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-    assert(pm.includes('const verified = Boolean(installed) && (!to || installed === to)'), '要以装完的真实版本判定是否更新成功')
+    assert(pm.includes('const verified = Boolean(installed) && (to ? installed === to : installed !== before)'), '要以装完的真实版本判定是否更新成功（没给目标版本时也必须真的变了）')
     assert(pm.includes('changed: installed !== before'), '要记录版本是否真的变了')
     assert(pm.includes('const unverified = okRows.filter((row) => row.verified === false)'), '要单独统计版本没变的')
     assert(idx.includes('verifiedNames: (result.results || []).filter((row) => row.ok && row.verified)'), '任务结果要带「真更新了」的名字')
