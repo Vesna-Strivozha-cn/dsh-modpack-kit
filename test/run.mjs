@@ -3278,7 +3278,7 @@ await testAsync("插件树：勾中的插件要摊开自己的前置条件，长
     }
     mk('dsh-x', '1.2.3', {
       dependencies: { 'dsh-y': '^2.0.0', 'dsh-gone': '^1.0.0' },
-      peerDependencies: { '@deepseek-ai/dsh-host': '>=0.1.5-rc.1', '@deepseek-ai/never-there': '^1.0.0' },
+      peerDependencies: { '@deepseek-ai/dsh-host': '>=0.1.5-rc.1', 'some-peer-pkg': '^1.0.0' },
     })
     mk('dsh-y', '1.0.0')
     const rel = buildRelations(root, dir, {}, ['dsh-x'])
@@ -3288,7 +3288,8 @@ await testAsync("插件树：勾中的插件要摊开自己的前置条件，长
     assertEqual(String(node.requiresText).startsWith('前置 4 项'), true, '根节点写「前置 N 项」：' + node.requiresText)
     assertEqual(String(node.requiresText).includes('自带依赖 2'), true, '普通依赖按「自带」归类：' + node.requiresText)
     assertEqual((node.missingRequires || []).includes('dsh-gone'), false, '插件自己的普通依赖不算缺（它自带）')
-    assertEqual((node.missingRequires || []).includes('@deepseek-ai/never-there'), true, '真正缺的是版本要求那条')
+    assertEqual((node.missingRequires || []).includes('some-peer-pkg'), true, '真正缺的是版本要求那条')
+    assertEqual((node.missingRequires || []).includes('@deepseek-ai/dsh-host'), false, '@deepseek-ai/* 是宿主提供的，不算缺')
     assertEqual(String(node.detail['前置条件']).includes('自带依赖 dsh-gone'), true, '详情里逐条列前置')
     assertEqual(String(node.detail['前置条件']).includes('>=0.1.5-rc.1'), true, '版本要求也要列')
     const row = listTreeCandidates(root, dir, {}, null).items.find((item) => item.name === 'dsh-x')
