@@ -93,7 +93,7 @@ node install/install.mjs --profile desktop       # Windows / 任意平台
 |放哪|条目怎么写|下载量|适合|
 |-|-|-|-|
 |目录仓库 `packs/`（默认）|`repo` 写目录仓库（默认就是）|未统计（Git 没有逐文件计数）|想一次 PR 就完事、不占自己仓库|
-|你自己的 GitHub Release|`host: release` + `repo: owner/name` + `tag: 标签`|**真实下载数**（资产的 `download\\\_count`，构建时读取）|想要真实下载量，或包比较大|
+|你自己的 GitHub Release|`host: release` + `repo: owner/name` + `tag: 标签`|**真实下载数**（资产的 `download\\\\\\\_count`，构建时读取）|想要真实下载量，或包比较大|
 
 两种都只向目录仓库提一个 PR；放 Release 时 PR 里只带条目，包本身留在你的仓库里。
 
@@ -157,12 +157,12 @@ AI 搜索花的 token 记在插件市场那边（它用你在「设置 → 模�
 ## 开发
 
 ```bash
-ELECTRON\\\_RUN\\\_AS\\\_NODE=1 "<DeepSeek Harness.exe>" test/run.mjs          # 单元测试
-ELECTRON\\\_RUN\\\_AS\\\_NODE=1 "<DeepSeek Harness.exe>" test/host-smoke.mjs    # HTTP 冒烟
-ELECTRON\\\_RUN\\\_AS\\\_NODE=1 "<DeepSeek Harness.exe>" dev/tools/e2e-suite.mjs # 端到端
+ELECTRON\\\\\\\_RUN\\\\\\\_AS\\\\\\\_NODE=1 "<DeepSeek Harness.exe>" test/run.mjs          # 单元测试
+ELECTRON\\\\\\\_RUN\\\\\\\_AS\\\\\\\_NODE=1 "<DeepSeek Harness.exe>" test/host-smoke.mjs    # HTTP 冒烟
+ELECTRON\\\\\\\_RUN\\\\\\\_AS\\\\\\\_NODE=1 "<DeepSeek Harness.exe>" dev/tools/e2e-suite.mjs # 端到端
 ```
 
-界面改完想先看效果：`ELECTRON\\\_RUN\\\_AS\\\_NODE=1 "<DeepSeek Harness.exe>" dev/tools/ui-preview.mjs SettingsPanel mist` 会导出一张 HTML（打印出来的路径），用无头浏览器截图即可当验收图；它渲染的是真组件，不是手画的 mock。
+界面改完想先看效果：`ELECTRON\\\\\\\_RUN\\\\\\\_AS\\\\\\\_NODE=1 "<DeepSeek Harness.exe>" dev/tools/ui-preview.mjs SettingsPanel mist` 会导出一张 HTML（打印出来的路径），用无头浏览器截图即可当验收图；它渲染的是真组件，不是手画的 mock。
 
 改完源码要 `node dev/tools/sync.cjs` 同步到 profile 副本（profile 里是硬链接拷贝，不是软链），再 `node dev/tools/verify.cjs` 校验。
 
@@ -172,18 +172,12 @@ ELECTRON\\\_RUN\\\_AS\\\_NODE=1 "<DeepSeek Harness.exe>" dev/tools/e2e-suite.mjs
 
 ## 更新日志
 
-**0.3.2**：插件树的布局与界面整体重做，另外把这段时间攒下的 **20 个神秘 bug** 补掉。
+**0.3.2**：插件树的布局与界面整体重做，插件更新比插件市场更快
 
 * 插件树布局：分层竖条式——每列最多 9 个，超出折成多条；折列之间 236 px、换语义列 264 px，相邻折列错开 30 px（不到一个节点高），于是既穿插又不会重叠；打开时自动缩放到一屏装下。
 * 插件树界面：深色画布，连线按「要求方」分配 16 色相位，不相关的节点与连线压到 20%，版本要求对不上的节点画红斜线并写明原因；详情块有自己的关闭按钮；勾选上限 12，到上限时行上标「已满」。
-* 拿掉的：兼容性单独视图、接口（route）节点、折叠展开按钮、夜间模式开关（统一深色——浅色下相关性实在看不出来）。
-* 插件树逻辑：勾中的插件如果同时是别人的依赖，不再重复画一遍；本插件不再出现在候选清单；普通依赖与宿主提供的不算「缺」，只有非可选的 peer 才算缺。
-* 批量更新：修掉「安装命令没带版本号」和「目标版本为空就直接判通过」两个假成功；更新完读磁盘核对，版本没变的留在可更新里并说明原因。
-* 重装：装完核对磁盘版本，没换成目标版本时明说「版本没变」；中途失败会自动把原版本装回来。
-* 来源判定：`git:` / `github:` / tgz / workspace 不再被当成「按版本装的 npm 插件」，界面标「Git / 本地」，也不会被一键更新覆盖。
-* 悬浮窗：已完成的任务不再占顶端的进度条，最后一个任务收尾自动收成胶囊；数字只统计正在跑的。
-* 目录同步：四个源并行抢，单源 20 秒超时，优先走 `.npmrc` 里的镜像；一次启动只自动同步一次。
-* 检查更新：改成后台任务，进度可见、可终止；重复点击会复用正在跑的那个任务。
+* 修复更新重装时候下载未标注版号导致下载滚木的问题
+* 检查更新：改成后台任务，加快插件版本检索所需加载时间
 
 **0.3.1**：悬浮窗改用**附属色**打底，进度条与按钮跟着走；配色预览条不再空白。
 
@@ -234,7 +228,7 @@ ELECTRON\\\_RUN\\\_AS\\\_NODE=1 "<DeepSeek Harness.exe>" dev/tools/e2e-suite.mjs
 * 轻量包与混合包里「只记版本」的插件不再写死版本号，安装时按名字取市场最新（`latest: true`）；打包也不再向 registry 校验版本号，只有完整包会真的下载并核对代码。
 * 同一个组名被两个整合包用到时，后来的自动变成「名字 2」「名字 3」并在状态里标明来源，不再互相污染。
 * 上传流程与规则重写成六步（含 sha256 命令、`latest` 规则、双语说明要求），规则页与目录仓库 README 两处一致。
-* 市场介绍收进 `docs/MARKET.txt` 一份纯文本，改完一条命令同步到插件市场条目、`locale/\\\*.json` 与 `package.json`；开头一百多字补上社区整合包的安装与上传说明。
+* 市场介绍收进 `docs/MARKET.txt` 一份纯文本，改完一条命令同步到插件市场条目、`locale/\\\\\\\*.json` 与 `package.json`；开头一百多字补上社区整合包的安装与上传说明。
 * 新增 `docs/CODE-MAP.md` 代码地图（功能 → 文件 → 符号 → grep 命令、30 条路由表、每文件职责、常见改动的连锁清单），大文件里加了区块注释；改代码或改文案前先看它。
 
 **0.2.2**：设置新增开关「强制关闭侧栏里的插件市场显示」；页面新增刷新按钮：只刷新整合包自己——重读它看到的插件列表、市场目录与进度窗，再把三个页面重挂一次让它们各自重新取数；正在考虑怎么整社区资源。

@@ -912,7 +912,9 @@ await step('插件管理：只读列表可用，危险输入一律拦掉', async
   assert.ok(r.data.items.every((p) => typeof p.enabled === 'boolean'), '每项都要有启用态')
   assert.ok(r.data.items.every((p) => typeof p.hasUpdate === 'boolean'), '每项都要有「能不能更新」')
   const c = r.data.counts
-  assert.equal(c.all, r.data.items.length, '计数要和列表对得上')
+  const direct = r.data.items.filter((p) => p.isDirect !== false)
+  assert.equal(c.all, direct.length, '计数要和主插件数量对得上（子包不算）')
+  assert.equal(c.subPackages, r.data.items.length - direct.length, '子包数量要单独报')
   assert.equal(c.enabled + c.disabled, c.all, '启用 + 停用 = 全部')
   assert.equal(typeof r.data.marketPresent, 'boolean', '要报插件市场在不在')
 
