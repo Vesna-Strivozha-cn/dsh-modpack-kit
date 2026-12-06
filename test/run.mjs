@@ -3879,6 +3879,83 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     results.push(['ok', '目录同步：并行抢源 + 20 秒超时 + .npmrc 镜像优先 + 进度不再停在 55', ''])
   }
 
+// —— 安装 / 更新 / 重装：用假 CLI 真跑一遍（不联网、不碰真 profile）——
+{
+  const { updatePlugins, reinstallPlugin, listManaged } = await import('../lib/plugin-manager.mjs')
+  const stub = new URL('../dev/tools/cli-stub.cjs', import.meta.url)
+  const mkProfile = (tag, version) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dshmp-install-' + tag + '-'))
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
+      name: 'tmp-profile',
+      dependencies: { 'dsh-x': '^' + version },
+      dsh: { profile: { bundles: ['dsh-x'] } },
+    }, null, 2))
+    fs.mkdirSync(path.join(dir, 'node_modules', 'dsh-x'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'node_modules', 'dsh-x', 'package.json'), JSON.stringify({ name: 'dsh-x', version }, null, 2))
+    return dir
+  }
+  const readInstalled = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'node_modules', 'dsh-x', 'package.json'), 'utf8')).version
+  const oldStub = process.env.DSH_MODPACK_CLI_STUB
+  const oldMode = process.env.DSH_MODPACK_STUB_MODE
+  process.env.DSH_MODPACK_CLI_STUB = fileURLToPath(stub)
+  try {
+    // ① CLI 真装了新版本：verified 必须是 true，磁盘版本要跟着变
+    process.env.DSH_MODPACK_STUB_MODE = 'bump'
+    const dirA = mkProfile('bump', '1.0.0')
+    const upA = await updatePlugins({ profileDir: dirA, profile: 'tmp-a', config: {}, targets: [{ name: 'dsh-x', latestVersion: '2.0.0' }] })
+    assert(upA.ok === true, '更新要报成功')
+    assert(upA.results[0].verified === true, '版本真变了才算更新成功')
+    assert(upA.results[0].installed === '2.0.0', '装完的版本要等于目标版本，实际 ' + upA.results[0].installed)
+    assert(readInstalled(dirA) === '2.0.0', '磁盘上的版本要真的变')
+
+    // ② CLI 说成功但版本没动（lockfile / 缓存挡住）：不能算成功
+    process.env.DSH_MODPACK_STUB_MODE = 'same'
+    const dirB = mkProfile('same', '1.0.0')
+    const upB = await updatePlugins({ profileDir: dirB, profile: 'tmp-b', config: {}, targets: [{ name: 'dsh-x', latestVersion: '3.0.0' }] })
+    assert(upB.results[0].verified === false, '版本没变要如实报「没变」')
+    assert(upB.unverified === 1, '要统计出 1 个核验失败')
+    assert(readInstalled(dirB) === '1.0.0', '版本没变时磁盘上就该是原版本')
+
+    // ③ CLI 直接失败：ok 为 false，且要给失败清单
+    process.env.DSH_MODPACK_STUB_MODE = 'fail'
+    const dirC = mkProfile('fail', '1.0.0')
+    const upC = await updatePlugins({ profileDir: dirC, profile: 'tmp-c', config: {}, targets: [{ name: 'dsh-x', latestVersion: '2.0.0' }] })
+    assert(upC.ok === false, 'CLI 失败时不能报成功')
+    assert(upC.results[0].ok === false, '要记下这一个插件失败')
+    assert(readInstalled(dirC) === '1.0.0', '失败时不能动到已装版本')
+
+    // ④ 重装：装到指定版本要核验；版本没动要如实说
+    process.env.DSH_MODPACK_STUB_MODE = 'bump'
+    const dirD = mkProfile('reinstall', '1.0.0')
+    const re = await reinstallPlugin({ profileDir: dirD, profile: 'tmp-d', name: 'dsh-x', version: '2.0.0', config: {} })
+    assert(re.verified === true, '重装到 2.0.0 要核验通过，实际 ' + JSON.stringify(re.toVersion))
+    assert(readInstalled(dirD) === '2.0.0', '重装后磁盘版本要是 2.0.0')
+
+    process.env.DSH_MODPACK_STUB_MODE = 'same'
+    const dirE = mkProfile('reinstall-same', '1.5.0')
+    const re2 = await reinstallPlugin({ profileDir: dirE, profile: 'tmp-e', name: 'dsh-x', version: '2.0.0', config: {} })
+    assert(re2.verified === false, '重装没换成目标版本时要报 verified=false')
+    assert(String(re2.note || '').includes('版本没变'), '说明里要写清「版本没变」')
+
+    // ⑤ 装的过程中 CLI 失败时，重装要把原来的版本装回去（回滚）
+    process.env.DSH_MODPACK_STUB_MODE = 'fail'
+    const dirF = mkProfile('rollback', '1.2.0')
+    let rollbackError = ''
+    try {
+      await reinstallPlugin({ profileDir: dirF, profile: 'tmp-f', name: 'dsh-x', version: '2.0.0', config: {} })
+    } catch (error) {
+      rollbackError = String((error && error.message) || error)
+    }
+    assert(rollbackError.length > 0, '安装失败要抛错，别静默成功')
+    assert(readInstalled(dirF) === '1.2.0', '失败后要把原来的 1.2.0 装回来，实际 ' + readInstalled(dirF))
+  } finally {
+    if (oldStub === undefined) delete process.env.DSH_MODPACK_CLI_STUB
+    else process.env.DSH_MODPACK_CLI_STUB = oldStub
+    if (oldMode === undefined) delete process.env.DSH_MODPACK_STUB_MODE
+    else process.env.DSH_MODPACK_STUB_MODE = oldMode
+  }
+}
+
 for (const [state, name, detail] of results) {
   if (state === 'ok') console.log('ok   ' + name)
   else console.log('FAIL ' + name + '\n' + detail)

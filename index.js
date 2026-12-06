@@ -1770,7 +1770,10 @@ const COVER_MAX_BYTES = 300 * 1024
           job.steps = job.steps.map((step) => ({ ...step, state: step.state === 'pending' || step.state === 'running' ? 'done' : step.state }))
           job.status = 'done'
           job.pct = 100
-          job.note = '已重装 ' + name + (result.toVersion ? ' → ' + result.toVersion : '') + (wasCancelled ? '（中途点了取消，但已经装回来了）' : '')
+          // 重装同理：以磁盘版本为准，命令行说成功不算
+          job.note = result.verified === false
+            ? '装回来了，但版本没变：' + name + ' 仍是 ' + (result.toVersion || '未知') + '（可能被 lockfile 或缓存挡住）'
+            : '已重装 ' + name + (result.toVersion ? ' → ' + result.toVersion : '') + (wasCancelled ? '（中途点了取消，但已经装回来了）' : '')
           job.data = result
         } catch (error) {
           const message = String((error && error.message) || error)
