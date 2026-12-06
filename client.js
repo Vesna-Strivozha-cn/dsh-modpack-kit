@@ -2993,6 +2993,7 @@ window.__ModuleLoader__.load({
       const [view, setView] = useState({ x: 150, y: 320, k: 1 })
       const [active, setActive] = useState("")
       const [showRoutes, setShowRoutes] = useState(false)
+      const [showUsers, setShowUsers] = useState(true) // 默认就把「谁把它当前置」摆出来：主人明确要能看见后置关系
       const [expanded, setExpanded] = useState(initial.expanded && typeof initial.expanded === "object" ? initial.expanded : {})
       const [pinned, setPinned] = useState(Array.isArray(initial.pinned) ? initial.pinned : [])
       const [onlyIssues, setOnlyIssues] = useState(initial.onlyIssues === true)
@@ -3091,9 +3092,14 @@ window.__ModuleLoader__.load({
       const rawNodes = (data && Array.isArray(data.nodes)) ? data.nodes : []
       const rawEdges = (data && Array.isArray(data.edges)) ? data.edges : []
       const hideRoutes = kind !== "compat" && !showRoutes && !query.trim()
-      const nodes = hideRoutes ? rawNodes.filter((node) => node.kind !== "route" && node.kind !== "subplugin") : rawNodes
+      const hideUsers = kind !== "compat" && !showUsers && !query.trim()
+      const nodes = rawNodes.filter((node) => {
+        if (hideRoutes && (node.kind === "route" || node.kind === "subplugin")) return false
+        if (hideUsers && node.kind === "user") return false
+        return true
+      })
       const kept = new Set(nodes.map((node) => node.id))
-      const edges = hideRoutes ? rawEdges.filter((edge) => kept.has(edge.from) && kept.has(edge.to)) : rawEdges
+      const edges = rawEdges.filter((edge) => kept.has(edge.from) && kept.has(edge.to))
       const rootIds = (data && Array.isArray(data.roots)) ? data.roots : []
       const folds = treeFolds(nodes, edges, rootIds, expanded)
       const visible = folds.visible
@@ -3214,6 +3220,9 @@ window.__ModuleLoader__.load({
               h("button", { type: "button", style: kind === "compat" ? chipOn : chipBtn, onClick: () => setKind("compat") }, "兼容性"),
               kind === "plugin"
                 ? h("button", { type: "button", style: showRoutes ? chipOn : chipBtn, title: "把附属小插件与它们各自的接口也画出来（节点会多很多）", onClick: () => setShowRoutes(!showRoutes) }, showRoutes ? "收起接口" : "显示接口")
+                : null,
+              kind === "plugin"
+                ? h("button", { type: "button", style: showUsers ? chipOn : chipBtn, title: "显示「哪些插件把它当前置条件」（后置关系）", onClick: () => setShowUsers(!showUsers) }, showUsers ? "显示后置 ✓" : "显示后置")
                 : null),
             h("button", { type: "button", style: onlyIssues ? chipOn : chipBtn, title: "把完全兼容的节点压淡，只留下要注意的", onClick: () => setOnlyIssues(!onlyIssues) }, onlyIssues ? "只看有问题 ✓" : "只看有问题"),
             h("button", { type: "button", style: chipBtn, title: "折回到默认的一层", onClick: () => setExpanded({}) }, "收起到一层"),
