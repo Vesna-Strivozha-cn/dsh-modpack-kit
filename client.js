@@ -3075,7 +3075,6 @@ window.__ModuleLoader__.load({
       const [view, setView] = useState({ x: 150, y: 320, k: 1 })
       const [active, setActive] = useState("")
       const [showUsers, setShowUsers] = useState(true) // 默认就把「谁把它当前置」摆出来：主人明确要能看见后置关系
-      const [expanded, setExpanded] = useState(initial.expanded && typeof initial.expanded === "object" ? initial.expanded : {})
       const [pinned, setPinned] = useState(Array.isArray(initial.pinned) ? initial.pinned : [])
       const [onlyIssues, setOnlyIssues] = useState(initial.onlyIssues === true)
       const [linesOnTop, setLinesOnTop] = useState(initial.linesOnTop === true)
@@ -3086,7 +3085,7 @@ window.__ModuleLoader__.load({
       const holder = useRef(null)
       const drag = useRef(null)
 
-      useEffect(() => { treeUi.value = { picked, query: pickQuery, view: kind, expanded, pinned, onlyIssues, linesOnTop, night } }, [picked, pickQuery, kind, expanded, pinned, onlyIssues, linesOnTop, night])
+      useEffect(() => { treeUi.value = { picked, query: pickQuery, view: kind, pinned, onlyIssues, linesOnTop, night } }, [picked, pickQuery, kind, pinned, onlyIssues, linesOnTop, night])
 
       // 先拿候选：已装的 + 市场里支持的（都是只读声明，不联网）
       useEffect(() => {
@@ -3183,7 +3182,8 @@ window.__ModuleLoader__.load({
       const kept = new Set(nodes.map((node) => node.id))
       const edges = rawEdges.filter((edge) => kept.has(edge.from) && kept.has(edge.to))
       const rootIds = (data && Array.isArray(data.roots)) ? data.roots : []
-      const folds = treeFolds(nodes, edges, rootIds, expanded)
+      // 不做「一层一层展开」了：主人判定那套按钮没用，全部节点一次性铺开
+      const folds = treeFolds(nodes, edges, rootIds, null)
       const visible = folds.visible
       const ring = folds.ring
       const shareCount = folds.shareCount
@@ -3266,10 +3266,7 @@ window.__ModuleLoader__.load({
           transform: "translate(" + spot.x + "," + spot.y + ")",
           style: { cursor: "pointer", opacity: dim },
           onPointerDown: (event) => event.stopPropagation(),
-          onClick: () => {
-            if (canExpand(node.id)) setExpanded((prev) => ({ ...prev, [node.id]: prev[node.id] !== true }))
-            setActive(chosen ? "" : node.id)
-          },
+          onClick: () => setActive(chosen ? "" : node.id),
         },
         h("rect", { width: TREE_NODE_W, height: TREE_NODE_H, rx: 9, fill: nodeFill, stroke: chosen ? color : color, strokeWidth: chosen ? 2.6 : 1.4 }),
         h("rect", { width: 4, height: TREE_NODE_H, rx: 2, fill: color }),
@@ -3277,8 +3274,7 @@ window.__ModuleLoader__.load({
         h("text", { x: 12, y: 38, fontSize: 10, fill: inkSoft }, treeEllipsis(node.sub || TREE_KIND_TEXT[node.kind] || node.kind, 30)),
         h("text", { x: 12, y: 50, fontSize: 9, fill: color },
           treeEllipsis((TREE_KIND_TEXT[node.kind] || node.kind)
-            + ((shareCount.get(node.id) || 0) > 1 ? " · 共享 ×" + shareCount.get(node.id) : "")
-            + (canExpand(node.id) ? (expanded[node.id] ? " · 已展开" : " · 点开") : ""), 26)),
+            + ((shareCount.get(node.id) || 0) > 1 ? " · 共享 ×" + shareCount.get(node.id) : ""), 26)),
         h("g", {
           style: { cursor: "pointer" },
           onPointerDown: (event) => event.stopPropagation(),
@@ -3318,17 +3314,6 @@ window.__ModuleLoader__.load({
                 ? h("button", { type: "button", style: showUsers ? chipOn : chipBtn, title: "显示「哪些插件把它当前置条件」（后置关系）", onClick: () => setShowUsers(!showUsers) }, showUsers ? "显示后置 ✓" : "显示后置")
                 : null),
             h("button", { type: "button", style: onlyIssues ? chipOn : chipBtn, title: "把完全兼容的节点压淡，只留下要注意的", onClick: () => setOnlyIssues(!onlyIssues) }, onlyIssues ? "只看有问题 ✓" : "只看有问题"),
-            h("button", { type: "button", style: chipN, title: "折回到默认的一层", onClick: () => setExpanded({}) }, "收起到一层"),
-            h("button", {
-              type: "button",
-              style: chipN,
-              title: "把所有节点一次展开",
-              onClick: () => {
-                const all = {}
-                for (const node of nodes) all[node.id] = true
-                setExpanded(all)
-              },
-            }, "全部展开"),
             pinned.length ? h("button", { type: "button", style: chipN, onClick: () => setPinned([]) }, "清空固定 (" + pinned.length + ")") : null,
             h("input", { style: { ...input, width: "170px", marginLeft: "auto", color: ink, background: "transparent", borderColor: palette.line }, placeholder: "搜节点名或 id", value: query, onChange: (e) => setQuery(e.target.value) }),
             h("button", { type: "button", style: chipN, onClick: () => setView({ x: 150, y: 320, k: 1 }) }, "居中"),
