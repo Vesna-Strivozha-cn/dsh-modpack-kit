@@ -2833,6 +2833,7 @@ window.__ModuleLoader__.load({
     const TREE_NODE_H = 56
     const TREE_COL = 340
     const TREE_ROW = 86
+    const TREE_WRAP = 9 // 一列超过这么多就折成并排的第二列，前置很多时不至于拖成一条几百像素的竖线
     const TREE_KIND_COLOR = { plugin: "var(--mp-primary, #4C7DF0)", dep: "var(--mp-warn, #B08900)", peer: "var(--mp-accent, #8B5CF6)", user: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", subplugin: "var(--mp-accent, #8B5CF6)", route: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", main: "var(--mp-primary, #4C7DF0)", ok: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", warn: "var(--mp-warn, #E0771B)", unknown: "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))" }
     const TREE_KIND_TEXT = { plugin: "插件", dep: "依赖", peer: "版本要求", user: "被谁用", subplugin: "附属小插件", route: "接口" }
     const TREE_VERDICT_TEXT = { ok: "兼容", warn: "可能不兼容", unknown: "看不出来" }
@@ -2928,6 +2929,7 @@ window.__ModuleLoader__.load({
       // 勾中的插件在中间：它要的排第 0 列，要它的排第 2 列（node.kind 已经这么标了，这里只兜底）
       const placed = new Map()
       const byCol = new Map([[0, []], [1, []], [2, []], [3, []]])
+      const chunked = []
       for (const node of list) {
         // 注意别用 `col.get(id) || 1`：第 0 列是合法值，会被 || 吃掉变成 1
         const rawCol = col.has(node.id) ? col.get(node.id) : 1
@@ -2950,12 +2952,34 @@ window.__ModuleLoader__.load({
           if (Math.abs(delta) > 0.5) return delta
           return String(a.label || a.id).localeCompare(String(b.label || b.id), "zh")
         })
-        let y = 24
-        for (const node of items) {
-          placed.set(node.id, { x: 24 + c * TREE_COL, y, node })
-          yOf.set(node.id, y)
-          y += TREE_ROW
+        // 一列太长就折成多列并排：前置很多时不再拖成一条竖线，左右两列会「穿插」着排。
+        chunked.push({ c, items })
+      }
+      // 先算每列要折成几段，再把段分配成水平槽位：前置在左、勾中的居中、被用在右
+      const slotOf = new Map()
+      const chunkCount = new Map()
+      for (const { c, items } of chunked) chunkCount.set(c, Math.max(1, Math.ceil(items.length / TREE_WRAP)))
+      const leftChunks = chunkCount.get(0) || 0
+      let rightCursor = 1
+      for (const { c } of chunked) {
+        if (c === 0) slotOf.set(0, -leftChunks)
+        else if (c === 1) slotOf.set(1, 0)
+        else {
+          slotOf.set(c, rightCursor)
+          rightCursor += chunkCount.get(c) || 1
         }
+      }
+      const raw = []
+      for (const { c, items } of chunked) {
+        const base = slotOf.has(c) ? slotOf.get(c) : 0
+        items.forEach((node, index) => {
+          raw.push({ node, slot: base + Math.floor(index / TREE_WRAP), y: 24 + (index % TREE_WRAP) * TREE_ROW })
+        })
+      }
+      const minSlot = raw.length ? Math.min(...raw.map((item) => item.slot)) : 0
+      for (const item of raw) {
+        placed.set(item.node.id, { x: 24 + (item.slot - minSlot) * TREE_COL, y: item.y, node: item.node })
+        yOf.set(item.node.id, item.y)
       }
       return { placed, cols, rootIds }
     }

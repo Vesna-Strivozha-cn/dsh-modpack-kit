@@ -3309,6 +3309,9 @@ await testAsync("插件树：勾中的插件要摊开自己的前置条件，长
   assertEqual(graphSrc.includes('自己的普通依赖'), true, '普通依赖说明它是插件自带的，不算缺')
   assertEqual(graphSrc.includes('随插件自带'), true, '自带依赖要标出来')
   assertEqual(cli.includes('function treeEllipsis(text, max)'), true, '长名字要中间省略')
+  assertEqual(cli.includes('const TREE_WRAP = 9'), true, '一列太长要折成并排的多列')
+  assertEqual(cli.includes('slot: base + Math.floor(index / TREE_WRAP)'), true, '折列按槽位算 x')
+
   assertEqual(cli.includes('treeEllipsis(node.label, 26)'), true, '节点标题用中间省略')
   assertEqual(cli.includes('treeCut(node.label, 20)'), false, '别再砍尾巴截成一排相同的盒子')
 })
@@ -3360,6 +3363,21 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
   assert(related.has('dep:deep'), '固定节点自己在相关集里')
   assert(related.has('dep:shared') && related.has('plugin:a') && related.has('plugin:b'), '固定后带上所有祖先')
   const layout = mod.__treeLayout(nodes, edges, ['plugin:a'])
+  // 前置特别多时要折成并排的多列，而不是拖成一条几百像素的竖线
+  const wideNodes = [{ id: 'plugin:w', kind: 'plugin', label: 'w', sub: '' }]
+  const wideEdges = []
+  for (let i = 0; i < 15; i += 1) {
+    wideNodes.push({ id: 'dep:w' + i, kind: 'dep', label: 'dep-' + i, sub: 'v1.0.0' })
+    wideEdges.push({ from: 'plugin:w', to: 'dep:w' + i, kind: 'requires', label: '依赖' })
+  }
+  const wide = mod.__treeLayout(wideNodes, wideEdges, ['plugin:w'])
+  const wideXs = [...new Set([...wide.placed.values()].map((item) => item.x))]
+  const perCol = new Map()
+  for (const item of wide.placed.values()) perCol.set(item.x, (perCol.get(item.x) || 0) + 1)
+  const rootSpot = [...wide.placed.values()].find((item) => item.node.id === 'plugin:w')
+  assertEqual(wideXs.length >= 2, true, '15 个前置要折成至少两列：' + wideXs.join(','))
+  assertEqual(Math.max(...perCol.values()) <= 9, true, '每列不超过 9 个，否则还是太高')
+  assertEqual(wideXs.filter((x) => x > rootSpot.x).length, 0, '前置列都在根节点左边')
   assertEqual(layout.placed.get('dep:shared').x, layout.placed.get('dep:deep').x, '前置排在同一列')
   assert(layout.placed.get('plugin:a').x > layout.placed.get('dep:shared').x, '勾中的插件在前置右边')
   assert(layout.placed.get('user:c').x > layout.placed.get('plugin:a').x, '要它的在最右')
