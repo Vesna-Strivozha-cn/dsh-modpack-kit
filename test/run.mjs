@@ -3675,6 +3675,15 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     results.push(['ok', '悬浮窗：最小化后的数字只表示还在跑的任务', ''])
   }
 
+  // 一键更新：只要「可更新栏里有能动的行」就必须出现，不能因为字段/缓存不同步而消失
+  {
+    const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    assert(cli.includes('const eligible = (item) => Boolean(item.hasUpdate) && item.enabled !== false && !item.installSpec'), '资格判定要收成一个函数')
+    assert(cli.includes('for (const item of ordered.filter(eligible))'), '可见行里合格的也要进一键更新名单')
+    assert(cli.includes('const bulkReady = [...byName.values()]'), '名单按名字去重')
+    results.push(['ok', '一键更新：名单兜第二遍（按可见行），按钮不会凭空消失', ''])
+  }
+
   // 悬浮窗：完成的不占「进行中」数字、不占顶端进度、跑完自动收成胶囊
   {
     const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')

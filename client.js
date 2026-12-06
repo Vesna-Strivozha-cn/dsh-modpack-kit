@@ -3849,8 +3849,16 @@ window.__ModuleLoader__.load({
       const childShown = (item) => byTab(item) && matches(item)
       const parentShown = (item) => !item.transitiveOf && ((byTab(item) && matches(item)) || childrenOf(item.name).some(childShown))
       const ordered = items.filter(parentShown).sort((a, b) => (a.hasUpdate === b.hasUpdate ? String(a.name).localeCompare(String(b.name)) : a.hasUpdate ? -1 : 1))
-      // 一键更新只动「可更新 + 启用中 + 不是按路径装」的：停用的插件不该被批量改
-      const bulkReady = items.filter((item) => item.hasUpdate && item.enabled !== false && !item.installSpec)
+      // 一键更新只动「可更新 + 启用中 + 不是按路径装」的：停用的插件不该被批量改。
+      // 另外再兜一次「可更新栏里看得见的那些行」：万一某台机器上的字段和计数不同步
+      // （比如缓存里的 data 是旧结构），只要行在栏里，按钮就该在，不能凭空消失。
+      const eligible = (item) => Boolean(item.hasUpdate) && item.enabled !== false && !item.installSpec
+      const byName = new Map()
+      for (const item of items.filter(eligible)) byName.set(item.name, item)
+      if (tab === "updated") {
+        for (const item of ordered.filter(eligible)) if (!byName.has(item.name)) byName.set(item.name, item)
+      }
+      const bulkReady = [...byName.values()]
       const bulkSkipped = items.filter((item) => item.hasUpdate && (item.enabled === false || Boolean(item.installSpec)))
       const groupNames = data && Array.isArray(data.groups) ? data.groups : []
       const sections = []
