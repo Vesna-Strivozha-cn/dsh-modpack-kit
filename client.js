@@ -854,6 +854,17 @@ window.__ModuleLoader__.load({
         setPinned(true)
       }), [])
       const running = jobs.filter((job) => job.status === "running")
+      const liveCount = running.length + jobs.filter((job) => job.status === "paused").length
+      const prevLive = useRef(liveCount)
+      useEffect(() => {
+        // 只在「刚才还有活的 → 现在都收尾了」这一刻自动收起，
+        // 手动点开看历史记录时不会被立刻关掉。
+        if (prevLive.current > 0 && liveCount === 0) {
+          setOpen(false)
+          setPinned(false)
+        }
+        prevLive.current = liveCount
+      }, [liveCount])
       const visible = !hidden && (pinned || running.length > 0)
       // 悬浮窗整块用「附属色」打底（原生/经典模式跟着宿主或退成中性色），字用 on-accent 保证可读
       const dockBg = "var(--mp-accent, var(--dsw-alias-brand-primary, #16C2C8))"
@@ -973,10 +984,12 @@ window.__ModuleLoader__.load({
           badge ? h("span", { style: { ...dockSoft, marginLeft: "0", fontVariantNumeric: "tabular-nums" } }, String(badge)) : null)
       }
 
-      const current = running[0] || jobs[0] || null
+      // 顶端那条只显示「正在跑的 / 停在风险点的」。已完成的不占顶端，
+      // 否则会出现「没有进程却显示 完成 100%」——那和历史记录混在一起会误判。
+      const current = running[0] || jobs.filter((job) => job.status === "paused")[0] || null
       const headText = current
         ? (running.length ? (current.note || "处理中") : (JOB_STATUS_TEXT[current.status] || "打包记录"))
-        : "还没有任务"
+        : (jobs.length ? "没有正在进行（下面是历史记录，可以清空）" : "还没有任务")
       const headPct = current ? Math.round(current.status === "done" ? 100 : (current.pct || 0)) : 0
       const stop = async (id) => {
         try { await api("/jobs/cancel", { id }) } catch { /* 已经结束就忽略 */ }
@@ -990,6 +1003,7 @@ window.__ModuleLoader__.load({
           // 删掉一条也算收尾：安装页那条「完成 · 100%」的结论一起收掉
           setCleared((prev) => (prev.includes(id) ? prev : [...prev, id]))
           fireClear()
+          if (running.length === 0) { setOpen(false); setPinned(false) }
         } catch (error) { setDockMsg((error && error.message) || "删除失败") }
       }
       const clearDone = async () => {
@@ -1003,6 +1017,7 @@ window.__ModuleLoader__.load({
         setCleared((prev) => [...new Set([...prev, ...targets.map((job) => job.id)])])
         fireClear()
         setDockMsg("已清 " + targets.length + " 条")
+        if (running.length === 0) { setOpen(false); setPinned(false) }
         try {
           await api("/jobs/clear", {})
           return
@@ -1103,11 +1118,11 @@ window.__ModuleLoader__.load({
                         job.risk.groups.map((g) => (g.label || "") + "（高 " + ((g.counts && g.counts.high) || 0) + " / 中 " + ((g.counts && g.counts.medium) || 0) + "）").join("　"))
                       : null)
                   : null,
-                h(ProgressBar, {
+                job.status === "running" || job.status === "paused" ? h(ProgressBar, {
                   pct: job.pct,
                   track: "rgba(255,255,255,.3)",
                   tone: job.status === "failed" || job.status === "paused" ? "var(--mp-danger, #ff6b6b)" : job.status === "cancelled" ? "rgba(255,255,255,.55)" : "var(--mp-on-accent, #ffffff)",
-                }),
+                }) : null,
                 h("div", { style: { display: "flex", flexWrap: "wrap", gap: "6px" } },
                   job.status === "running" ? h("button", { style: { ...dockChip }, onClick: () => stop(job.id) }, "终止") : null,
                   job.status === "done" && job.kind === "pack" && job.data && job.data.token
