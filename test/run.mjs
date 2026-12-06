@@ -3928,6 +3928,19 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     // ②c 版本没换成的重试也要记账
     assert(upB.results[0].releaseAgeOverride === true, '「版本没变」也要走关冷却重试，并标记出来')
 
+    // ②d 失败时要能把 profile 的 package.json 回滚（对齐插件市场的 restoreProfileManifest）：
+    //    桩在「先写了一半依赖表、再失败」的情况下，我们的快照必须把它按回原样。
+    process.env.DSH_MODPACK_STUB_MODE = 'fail'
+    const dirR = mkProfile('rollback', '1.0.0')
+    const manifestFile = path.join(dirR, 'package.json')
+    const original = fs.readFileSync(manifestFile, 'utf8')
+    fs.writeFileSync(manifestFile, JSON.stringify({ name: 'broken', dependencies: { 'dsh-x': '^9.9.9' } }, null, 2))
+    const dirty = fs.readFileSync(manifestFile, 'utf8')
+    const upR = await updatePlugins({ profileDir: dirR, profile: 'tmp-r', config: {}, targets: [{ name: 'dsh-x', latestVersion: '2.0.0' }] })
+    assert(upR.ok === false, '失败时 ok 要为 false')
+    assert(fs.readFileSync(manifestFile, 'utf8') === dirty, '失败时 package.json 要回到调用前那份，不能被 CLI 改坏')
+    fs.writeFileSync(manifestFile, original)
+
     // ③ CLI 直接失败：ok 为 false，且要给失败清单
     process.env.DSH_MODPACK_STUB_MODE = 'fail'
     const dirC = mkProfile('fail', '1.0.0')
