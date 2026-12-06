@@ -3934,7 +3934,9 @@ window.__ModuleLoader__.load({
               ? chipTag("市场", "var(--mp-primary, #4C7DF0)")
               : item.source === "npm"
                 ? h("span", { title: "npm 上装的，但插件市场没有记录这条（不会跟着市场更新）" }, chipTag("npm", "var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99))"))
-                : h("span", { title: "按路径装的（file:/link:），不会跟着市场更新" }, chipTag("本地", "var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99))")),
+                : item.source === "git"
+                  ? h("span", { title: "git 装的（" + (item.installSpec || "") + "）：不按市场版本更新，要用 git 那套拉新" }, chipTag("Git", "var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99))"))
+                  : h("span", { title: "本地/压缩包装的（" + (item.installSpec || "file:/link:") + "），不会跟着市场更新" }, chipTag("本地", "var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99))")),
             item.isDirect === false ? chipTag("子包 · 跟随 " + (item.transitiveOf || "父插件"), "var(--mp-warn, #ffb020)") : null,
             item.isOrphan ? chipTag("残留包", "var(--mp-warn, #ffb020)") : null,
             item.hasConfig ? chipTag("有配置", "") : null),

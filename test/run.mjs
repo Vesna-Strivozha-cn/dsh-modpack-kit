@@ -3675,6 +3675,39 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     results.push(['ok', '悬浮窗：最小化后的数字只表示还在跑的任务', ''])
   }
 
+  // 非注册表来源（git / tar / 本地）不能当成 npm 版本来更新
+  {
+    const os = await import('node:os')
+    const path = await import('node:path')
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'src-'))
+    const prof = path.join(home, 'profiles', 'p1')
+    fs.mkdirSync(prof, { recursive: true })
+    const mk = (name, version) => {
+      const dir = path.join(prof, 'node_modules', name)
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, version }))
+    }
+    for (const name of ['dsh-reg', 'dsh-git', 'dsh-local', 'dsh-tgz']) mk(name, '1.0.0')
+    fs.writeFileSync(path.join(prof, 'package.json'), JSON.stringify({
+      name: 'p1',
+      dsh: { profile: { bundles: ['dsh-reg', 'dsh-git', 'dsh-local', 'dsh-tgz'] } },
+      dependencies: { 'dsh-reg': '^1.0.0', 'dsh-git': 'github:someone/repo#v1', 'dsh-local': 'file:../../x', 'dsh-tgz': 'https://example.com/p.tgz' },
+    }, null, 2))
+    const pm = await import(new URL('../lib/plugin-manager.mjs', import.meta.url))
+    const items = pm.listManaged(prof, {}).items
+    const by = (name) => items.find((item) => item.name === name) || {}
+    assertEqual(by('dsh-git').source, 'git', 'github: 装的要认成 git，而不是 npm')
+    assertEqual(by('dsh-git').installKind, 'git', '要给出 installKind')
+    assertEqual(by('dsh-git').hasUpdate, false, 'git 装的不能按市场版本标可更新')
+    assertEqual(by('dsh-local').source, 'local', 'file: 装的仍算本地')
+    assertEqual(by('dsh-tgz').installKind, 'archive', 'tar 包直链要认成 archive')
+    assertEqual(by('dsh-tgz').hasUpdate, false, 'tar 包装的不能按市场版本标可更新')
+    assertEqual(by('dsh-reg').installKind, '', '按版本装的没有 installKind')
+    assertEqual(pm.updatableItems(items).length, 0, '这四种都不该被批量更新')
+    fs.rmSync(home, { recursive: true, force: true })
+    results.push(['ok', '来源判定：git / tar / 本地都不按 npm 版本来更', ''])
+  }
+
   // 一键更新：只要「可更新栏里有能动的行」就必须出现，不能因为字段/缓存不同步而消失
   {
     const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
