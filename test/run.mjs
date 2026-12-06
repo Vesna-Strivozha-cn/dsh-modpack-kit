@@ -3681,7 +3681,7 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     assert(cli.includes('const badge = running.length'), '胶囊数字只统计进行中的任务')
     assert(!cli.includes('Math.max(jobs.length'), '已完成的任务不能混进数字')
     assert(cli.includes('const current = running[0] || jobs.filter((job) => job.status === "paused")[0] || null'), '顶端只显示进行中/待决定的')
-    assert(cli.includes('没有正在进行（下面是历史记录，可以清空）'), '没有进行中时要说清楚，别显示 100% 进度')
+    assert(cli.includes(': (jobs.length ? "没有正在进行" : "还没有任务")'), '没有进行中时只说「没有正在进行」，不要括号说明')
     assert(cli.includes('if (prevLive.current > 0 && liveCount === 0) {'), '最后一个任务结束时自动收成胶囊')
     assert(cli.includes('job.status === "running" || job.status === "paused" ? h(ProgressBar'), '完成的记录不画进度条')
     assert(cli.includes('if (running.length === 0) { setOpen(false); setPinned(false) }'), '清空/删除后没有在跑的就把面板收起')

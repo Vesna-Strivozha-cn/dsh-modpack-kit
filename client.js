@@ -989,7 +989,7 @@ window.__ModuleLoader__.load({
       const current = running[0] || jobs.filter((job) => job.status === "paused")[0] || null
       const headText = current
         ? (running.length ? (current.note || "处理中") : (JOB_STATUS_TEXT[current.status] || "打包记录"))
-        : (jobs.length ? "没有正在进行（下面是历史记录，可以清空）" : "还没有任务")
+        : (jobs.length ? "没有正在进行" : "还没有任务")
       const headPct = current ? Math.round(current.status === "done" ? 100 : (current.pct || 0)) : 0
       const stop = async (id) => {
         try { await api("/jobs/cancel", { id }) } catch { /* 已经结束就忽略 */ }
