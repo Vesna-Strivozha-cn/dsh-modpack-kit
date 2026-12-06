@@ -3689,6 +3689,16 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     results.push(['ok', '一键更新：目标版本读 latestVersion，同版本重装不算更新，跑完就地摘行', ''])
   }
 
+  // 提示条：能关掉，且别再写「要动的话点下面的…」这种废话
+  {
+    const cli = fs.readFileSync(fileURLToPath(new URL('../client.js', import.meta.url)), 'utf8')
+    assert(cli.includes('const closable = typeof props.onClose === "function"'), 'Notice 要支持右上角关闭')
+    assert(cli.includes('"aria-label": "关掉这条提示"'), '关闭按钮要有可读标签')
+    assert(cli.includes('onClose: () => setMsg("")'), '插件管理的提示关掉后要清空')
+    assert(!cli.includes('要动的话点下面'), '查更新的提示不要带「要动的话点下面的…」')
+    results.push(['ok', '提示条：右上角可关闭、关掉不显示，去掉多余的引导语', ''])
+  }
+
   // 计数只算主插件：子包随父插件，不能进「共 N 个」和四个栏目的数字
   {
     const pm = fs.readFileSync(fileURLToPath(new URL('../lib/plugin-manager.mjs', import.meta.url)), 'utf8')

@@ -628,7 +628,38 @@ window.__ModuleLoader__.load({
       const kids = Array.isArray(props.children) ? props.children : [props.children]
       const blank = !kids.some((kid) => kid !== null && kid !== undefined && kid !== false && kid !== "")
       if (blank) return null
-      return h("div", { style: { ...box, borderColor: props.tone === "warn" ? "var(--mp-warn, #ffb020)" : props.tone === "bad" ? "var(--mp-danger, #ff6b6b)" : "var(--mp-line, var(--dsw-alias-border-l2))", background: "var(--mp-hover, var(--dsw-alias-bg-layer-2, transparent))", fontSize: "12px", lineHeight: "18px" } }, props.children)
+      const closable = typeof props.onClose === "function"
+      return h("div", {
+        style: {
+          ...box,
+          borderColor: props.tone === "warn" ? "var(--mp-warn, #ffb020)" : props.tone === "bad" ? "var(--mp-danger, #ff6b6b)" : "var(--mp-line, var(--dsw-alias-border-l2))",
+          background: "var(--mp-hover, var(--dsw-alias-bg-layer-2, transparent))",
+          fontSize: "12px",
+          lineHeight: "18px",
+          display: "flex",
+          alignItems: "flex-start",
+          gap: "8px",
+        },
+      },
+      h("div", { style: { flex: 1, minWidth: 0 } }, props.children),
+      closable
+        ? h("button", {
+          type: "button",
+          title: "关掉这条提示",
+          "aria-label": "关掉这条提示",
+          onClick: props.onClose,
+          style: {
+            border: "none",
+            background: "transparent",
+            color: "var(--mp-muted, var(--dsw-alias-label-tertiary))",
+            cursor: "pointer",
+            fontSize: "14px",
+            lineHeight: "16px",
+            padding: "0 2px",
+            flex: "none",
+          },
+        }, "✕")
+        : null)
     }
 
     const ORIGIN_LABEL = { local: "本机", market: "市场", config: "配置", data: "数据", pack: "整合包" }
@@ -3647,7 +3678,7 @@ window.__ModuleLoader__.load({
               if (checkDone) {
                 const found = checkDone.data.updates
                 if (found.length) {
-                  setMsg("查到 " + found.length + " 个可更新：" + found.slice(0, 4).map((it) => it.name + " → " + it.latestVersion).join("、") + (found.length > 4 ? " 等" : "") + " · 要动的话点下面的「一键更新」")
+                  setMsg("查到 " + found.length + " 个可更新：" + found.slice(0, 4).map((it) => it.name + " → " + it.latestVersion).join("、") + (found.length > 4 ? " 等" : ""))
                   setTab("update")
                 } else {
                   setMsg("查完了，都是最新版")
@@ -4129,7 +4160,7 @@ window.__ModuleLoader__.load({
             )
             : null),
         error ? h(Notice, { tone: "bad" }, error) : null,
-        msg ? h(Notice, { tone: "ok" }, msg) : null,
+        msg ? h(Notice, { tone: "ok", onClose: () => setMsg("") }, msg) : null,
         !data
           ? h("div", { style: hint }, busy === "load" ? "正在读取本机插件…" : "还没读到插件列表。用页签行的「刷新」重来一次。")
           : ordered.length === 0
@@ -5782,6 +5813,7 @@ window.__ModuleLoader__.load({
     exports.CLASSIC_VARS = CLASSIC_VARS
     exports.__treeLayout = treeLayout
     exports.__treePalette = treePalette // 预览/测试也算一下两套配色的对比度
+    exports.Notice = Notice // 预览器单独渲染提示条（带右上角关闭）
     exports.__treeColOfKind = TREE_COL_OF_KIND
     exports.__treeFolds = treeFolds
     exports.__treeRelated = treeRelated // 只给预览与自检用：按同一份数据摆一遍，截图核对布局 // 同理：预览器要能按经典模式出图，否则看到的还是「主题色」
