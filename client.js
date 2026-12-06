@@ -2886,6 +2886,16 @@ window.__ModuleLoader__.load({
 
     // 固定某些节点后，只保留「它们 + 全部祖先 + 全部后代」这条线
     // 同一个节点出去的线用同一种颜色：把 id 折成 0~359 的色相，稳定、可复现，不依赖遍历顺序。
+    // 两套独立配色（白天 / 夜间）。测试会拿这两套各算一次对比度，
+    // 免得再出现「暗底暗字」「白底白字」这类看不清的问题。
+    // 这是调色板本身（颜色的唯一来源），不参与「写死颜色」的检查
+    // lint-allow-color：两套配色集中在这里定义，界面里一律引用 palette 字段
+    function treePalette(night) {
+      return night
+        ? { ink: "#F2F4F8", inkSoft: "rgba(242,244,248,0.72)", nodeFill: "#1D2126", canvasBg: "#14171B", grid: "rgba(255,255,255,0.08)", panelBg: "#14171B", line: "rgba(255,255,255,0.16)", soft: "rgba(255,255,255,0.06)" } // lint-allow-color
+        : { ink: "#1F2329", inkSoft: "rgba(31,35,41,0.68)", nodeFill: "#FFFFFF", canvasBg: "#F7F8FA", grid: "rgba(31,35,41,0.12)", panelBg: "#FFFFFF", line: "rgba(31,35,41,0.14)", soft: "rgba(31,35,41,0.05)" } // lint-allow-color
+    }
+
     function treeHue(text) {
       const value = String(text === undefined || text === null ? "" : text)
       let hash = 0
@@ -3187,11 +3197,12 @@ window.__ModuleLoader__.load({
       const related = treeRelated(edges, pinned)
       const linkColors = treeLinkColors(edges, night)
       // 夜间模式只影响这棵树自己的画布，不碰别处：底色、节点底、字色、网格、连线各自一套
-      const ink = night ? "#F2F4F8" : "#1F2329" // lint-allow-color：两套独立配色，不混宿主色
-      const inkSoft = night ? "rgba(242,244,248,0.66)" : "rgba(31,35,41,0.62)" // lint-allow-color
-      const nodeFill = night ? "#1D2126" : "#FFFFFF" // lint-allow-color
-      const gridColor = night ? "rgba(255,255,255,0.08)" : "rgba(31,35,41,0.12)" // lint-allow-color
-      const canvasBg = night ? "#14171B" : "#F7F8FA" // lint-allow-color
+      const palette = treePalette(night)
+      const ink = palette.ink
+      const inkSoft = palette.inkSoft
+      const nodeFill = palette.nodeFill
+      const gridColor = palette.grid
+      const canvasBg = palette.canvasBg
       const layout = treeLayout(shownNodes, shownEdges, rootIds)
 
       const needle = query.trim().toLowerCase()
@@ -3336,7 +3347,7 @@ window.__ModuleLoader__.load({
           h("div", { style: { flex: 1, display: "flex", minHeight: 0 } },
             h("div", { style: { width: "272px", flexShrink: 0, borderRight: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", display: "flex", flexDirection: "column", gap: "6px", padding: "10px" } },
               h("div", { style: { display: "flex", alignItems: "center", gap: "6px" } },
-                h("span", { style: strong }, "要看的插件"),
+                h("span", { style: { ...strong, color: ink } }, "要看的插件"),
                 h("span", { style: H }, "已勾 " + picked.length + (candidates ? " · 共 " + all.length : ""))),
               h("input", { type: "search", style: { ...input, width: "100%" }, placeholder: "搜插件名 / 分类", value: pickQuery, onChange: (e) => setPickQuery(e.target.value || "") }),
               h("div", { style: { display: "flex", gap: "4px", flexWrap: "wrap" } },
@@ -3366,8 +3377,8 @@ window.__ModuleLoader__.load({
                     h("g", { key: "edges-over", style: { display: linesOnTop ? "inline" : "none" } }, edges.map(edgeNode)))),),
             activeNode
               ? h("div", { style: { width: "268px", borderLeft: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", padding: "12px", display: "flex", flexDirection: "column", gap: "6px", overflowY: "auto" } },
-                h("div", { style: strong }, activeNode.label || activeNode.id),
-                h("div", { style: { ...mono, color: "var(--mp-muted, var(--dsw-alias-label-tertiary))", wordBreak: "break-all" } }, activeNode.id || ""),
+                h("div", { style: { ...strong, color: ink, fontSize: "13.5px" } }, activeNode.label || activeNode.id),
+                h("div", { style: { ...mono, color: inkSoft, wordBreak: "break-all" } }, activeNode.id || ""),
                 h("div", { style: row },
                   h("span", { style: chip }, TREE_KIND_TEXT[activeNode.kind] || activeNode.kind || "节点"),
                   activeNode.compat ? h("span", { style: { ...chip, borderColor: TREE_KIND_COLOR[activeNode.compat] || "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))", color: TREE_KIND_COLOR[activeNode.compat] || "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))" } }, TREE_VERDICT_TEXT[activeNode.compat] || activeNode.compat) : null,
@@ -3379,19 +3390,21 @@ window.__ModuleLoader__.load({
                   const keyOrder = ["版本要求", "要求方", "已装版本", "树来源", "是否安装"]
                   const keyRows = keyOrder.filter((key) => detail[key] !== undefined).map((key) => {
                     const value = String(detail[key])
-                    const color = key === "是否安装" ? (value === "是" ? "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" : "var(--mp-muted, var(--dsw-alias-label-tertiary))") : key === "版本要求" && value !== "无来源" ? "var(--mp-primary, #4C7DF0)" : undefined
+                    const okColor = night ? "#5FD08B" : "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" // lint-allow-color
+                    const keyColor = night ? "#8FB6FF" : "var(--mp-primary, #4C7DF0)" // lint-allow-color
+                    const color = key === "是否安装" ? (value === "是" ? okColor : inkSoft) : key === "版本要求" && value !== "无来源" ? keyColor : key === "已装版本" ? ink : undefined
                     return h("div", { key: "k-" + key, style: { display: "flex", gap: "8px", alignItems: "baseline", lineHeight: "18px" } },
-                      h("span", { style: { ...H, minWidth: "58px", flexShrink: 0 } }, key),
-                      h("span", { style: { fontSize: "12px", fontWeight: key === "是否安装" || key === "已装版本" ? 600 : 500, color, wordBreak: "break-all" } }, value))
+                      h("span", { style: { ...H, color: inkSoft, minWidth: "58px", flexShrink: 0 } }, key),
+                      h("span", { style: { fontSize: "12px", fontWeight: key === "是否安装" || key === "已装版本" ? 600 : 500, color: color || ink, wordBreak: "break-all" } }, value))
                   })
                   const others = Object.entries(detail).filter(([key, value]) => !keyOrder.includes(key) && value !== "" && value !== null && value !== undefined)
                   return [
-                    keyRows.length ? h("div", { key: "keyrows", style: { display: "flex", flexDirection: "column", gap: "3px", padding: "8px 9px", borderRadius: "8px", border: "0.5px solid var(--mp-line, var(--mp-line, var(--dsw-alias-border-l2)))", background: "var(--mp-hover, rgba(128,128,128,0.06))" } }, keyRows) : null,
+                    keyRows.length ? h("div", { key: "keyrows", style: { display: "flex", flexDirection: "column", gap: "3px", padding: "8px 9px", borderRadius: "8px", border: "0.5px solid " + palette.line, background: palette.soft } }, keyRows) : null,
                     others.length
                       ? h("div", { key: "others", style: { display: "flex", flexDirection: "column", gap: "3px" } },
                         others.map(([key, value]) => h("div", { key: "d-" + key, style: { display: "flex", gap: "6px", alignItems: "baseline" } },
                           h("span", { style: { ...H, minWidth: "58px", flexShrink: 0 } }, key),
-                          h("span", { style: { fontSize: "11.5px", color: "var(--mp-muted, var(--dsw-alias-label-secondary))", wordBreak: "break-all" } }, String(value)))))
+                          h("span", { style: { fontSize: "11.5px", color: inkSoft, wordBreak: "break-all" } }, String(value)))))
                       : null,
                   ]
                 })(),
@@ -5655,6 +5668,7 @@ window.__ModuleLoader__.load({
     exports.HOST_VARS = HOST_VARS // 预览器复用同一张「原生模式」映射表，避免两处各写一份
     exports.CLASSIC_VARS = CLASSIC_VARS
     exports.__treeLayout = treeLayout
+    exports.__treePalette = treePalette // 预览/测试也算一下两套配色的对比度
     exports.__treeColOfKind = TREE_COL_OF_KIND
     exports.__treeFolds = treeFolds
     exports.__treeRelated = treeRelated // 只给预览与自检用：按同一份数据摆一遍，截图核对布局 // 同理：预览器要能按经典模式出图，否则看到的还是「主题色」

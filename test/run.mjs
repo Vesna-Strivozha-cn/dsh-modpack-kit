@@ -3317,18 +3317,18 @@ await testAsync("插件树：勾中的插件要摊开自己的前置条件，长
   assertEqual(cli.includes('function treeHue(text)'), true, '连线的颜色要由节点 id 稳定折出来')
   assertEqual(cli.includes('function treeLinkColors(edges, night)'), true, '同一个节点出去的线要同色，且彼此拉得开')
   assertEqual(cli.includes('const linkColor = linkColors.get(String(edge.from))'), true, '按「要求方」上色')
-  assertEqual(cli.includes('const ink = night ? "#F2F4F8"'), true, '夜间模式要换一套字色')
-  assertEqual(cli.includes('const nodeFill = night ? "#1D2126"'), true, '夜间模式节点底要变深')
-  assertEqual(cli.includes('const canvasBg = night ? "#14171B"'), true, '夜间模式画布要黑底')
+  assertEqual(cli.includes('function treePalette(night)'), true, '两套配色要集中在一个函数里')
+  assertEqual(cli.includes('nodeFill: "#1D2126"'), true, '夜间模式节点底要变深')
+  assertEqual(cli.includes('const canvasBg = palette.canvasBg'), true, '画布底色跟着调色板走')
   assertEqual(cli.includes('const night = true'), true, '插件树固定深色，不再给开关')
   // 可选版本要求（peerDependenciesMeta.optional）不能算「缺前置」，否则 cc-safety-net 这种写两条可选 peer 的会被误报「缺 2」
   assertEqual(graphSrc.includes('optional: Boolean((record.peerMeta || {})[peerName]'), true, '要把可选版本要求标出来')
   assertEqual(graphSrc.includes("item.kind === 'peer' && !item.installed && !item.optional"), true, '缺失只算必需的版本要求')
   assertEqual(graphSrc.includes('item.peerMeta && item.peerMeta[name] && item.peerMeta[name].optional'), true, '候选行的缺失也要跳过可选')
   assertEqual(cli.includes('夜间模式：开'), false, '夜间开关要彻底去掉，别留按钮')
-  assertEqual(cli.includes('const ink = night ? "#F2F4F8" : "#1F2329"'), true, '白天/夜间两套字色互不影响')
-  assertEqual(cli.includes('const nodeFill = night ? "#1D2126" : "#FFFFFF"'), true, '白天节点是白卡，不跟宿主混')
-  assertEqual(cli.includes('background: night ? "#14171B" : "#FFFFFF"'), true, '整块浮层底色也要跟着切')
+  assertEqual(cli.includes('const ink = palette.ink'), true, '字色跟着调色板走')
+  assertEqual(cli.includes('const nodeFill = palette.nodeFill'), true, '节点底色跟着调色板走')
+  assertEqual(cli.includes('const palette = treePalette(night)'), true, '组件里要用同一份调色板')
   assertEqual(cli.includes('const H = night ? { ...hint, color: inkSoft }'), true, '夜间提示文字要换色，别用白底那套')
   assertEqual(cli.includes('const TREE_WRAP_STAGGER = 30'), true, '折列错开量单独给一个值')
 
@@ -3391,6 +3391,26 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     wideEdges.push({ from: 'plugin:w', to: 'dep:w' + i, kind: 'requires', label: '依赖' })
   }
   const wide = mod.__treeLayout(wideNodes, wideEdges, ['plugin:w'])
+  // 两套配色都要能看清：白底深字、黑底浅字，对比度不许低于 4.5（正文级别）
+  const lum = (hex) => {
+    const value = String(hex).replace('#', '')
+    const channel = (i) => {
+      const v = parseInt(value.slice(i, i + 2), 16) / 255
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4)
+  }
+  const ratio = (a, b) => {
+    const [hi, lo] = lum(a) >= lum(b) ? [lum(a), lum(b)] : [lum(b), lum(a)]
+    return (hi + 0.05) / (lo + 0.05)
+  }
+  for (const mode of [false, true]) {
+    const pal = mod.__treePalette(mode)
+    const where = mode ? '夜间' : '白天'
+    assertEqual(ratio(pal.ink, pal.nodeFill) >= 7, true, where + '：节点上的字要清晰（' + ratio(pal.ink, pal.nodeFill).toFixed(2) + '）')
+    assertEqual(ratio(pal.ink, pal.panelBg) >= 7, true, where + '：右栏标题要清晰（' + ratio(pal.ink, pal.panelBg).toFixed(2) + '）')
+    assertEqual(ratio(pal.ink, pal.canvasBg) >= 7, true, where + '：画布上的字要清晰（' + ratio(pal.ink, pal.canvasBg).toFixed(2) + '）')
+  }
   const wideXs = [...new Set([...wide.placed.values()].map((item) => item.x))]
   const perCol = new Map()
   for (const item of wide.placed.values()) perCol.set(item.x, (perCol.get(item.x) || 0) + 1)
