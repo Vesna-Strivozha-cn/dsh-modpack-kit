@@ -3080,14 +3080,14 @@ window.__ModuleLoader__.load({
       const [pinned, setPinned] = useState(Array.isArray(initial.pinned) ? initial.pinned : [])
       const [onlyIssues, setOnlyIssues] = useState(initial.onlyIssues === true)
       const [linesOnTop, setLinesOnTop] = useState(initial.linesOnTop === true)
-      // 插件树固定用深色那套：白天背景下相关性（哪些线连着谁）根本看不出来，
-      // 所以不再给开关，省得主人误关。
-      const night = true
+      // 夜间开关交给主人：两套配色都按对比度 ≥ 7 校过（见 test/run.mjs 的 treePalette 用例），
+      // 默认开夜间，白天模式也别再出现「看不清」。
+      const [night, setNight] = useState(initial.night !== false)
       const [query, setQuery] = useState("")
       const holder = useRef(null)
       const drag = useRef(null)
 
-      useEffect(() => { treeUi.value = { picked, query: pickQuery, view: kind, expanded, pinned, onlyIssues, linesOnTop } }, [picked, pickQuery, kind, expanded, pinned, onlyIssues, linesOnTop])
+      useEffect(() => { treeUi.value = { picked, query: pickQuery, view: kind, expanded, pinned, onlyIssues, linesOnTop, night } }, [picked, pickQuery, kind, expanded, pinned, onlyIssues, linesOnTop, night])
 
       // 先拿候选：已装的 + 市场里支持的（都是只读声明，不联网）
       useEffect(() => {
@@ -3342,6 +3342,7 @@ window.__ModuleLoader__.load({
             h("button", { type: "button", style: chipN, onClick: () => zoom(0.8) }, "缩小"),
             h("button", { type: "button", style: chipN, disabled: busy, onClick: () => load(kind, picked) }, busy ? "刷新中…" : "刷新"),
             h("button", { type: "button", style: linesOnTop ? chipOn : chipBtn, title: "连线压在节点上面更清楚，压在下面不挡字", onClick: () => setLinesOnTop(!linesOnTop) }, linesOnTop ? "连线在上" : "连线在下"),
+            h("button", { type: "button", style: night ? chipOnN : chipN, title: "深色画布上连线更清楚；浅色适合截图，两套文字对比度都过 7:1", onClick: () => setNight(!night) }, night ? "夜间模式：开" : "夜间模式：关"),
             h("button", { type: "button", style: { ...chipN, borderColor: palette.line, color: ink, fontWeight: 600 }, onClick: props.onClose }, "关闭")),
           h("div", { style: { flex: 1, display: "flex", minHeight: 0 } },
             h("div", { style: { width: "272px", flexShrink: 0, borderRight: "0.5px solid " + palette.line, display: "flex", flexDirection: "column", gap: "6px", padding: "10px" } },
