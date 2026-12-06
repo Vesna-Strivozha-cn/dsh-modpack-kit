@@ -157,12 +157,12 @@ AI 搜索花的 token 记在插件市场那边（它用你在「设置 → 模�
 ## 开发
 
 ```bash
-ELECTRON\\\\\\\_RUN\\\\\\\_AS\\\\\\\_NODE=1 "<DeepSeek Harness.exe>" test/run.mjs          # 单元测试
-ELECTRON\\\\\\\_RUN\\\\\\\_AS\\\\\\\_NODE=1 "<DeepSeek Harness.exe>" test/host-smoke.mjs    # HTTP 冒烟
-ELECTRON\\\\\\\_RUN\\\\\\\_AS\\\\\\\_NODE=1 "<DeepSeek Harness.exe>" dev/tools/e2e-suite.mjs # 端到端
+ELECTRON_RUN_AS_NODE=1 "<DeepSeek Harness.exe>" test/run.mjs          # 单元测试
+ELECTRON_RUN_AS_NODE=1 "<DeepSeek Harness.exe>" test/host-smoke.mjs    # HTTP 冒烟
+ELECTRON_RUN_AS_NODE=1 "<DeepSeek Harness.exe>" dev/tools/e2e-suite.mjs # 端到端
 ```
 
-界面改完想先看效果：`ELECTRON\\\\\\\_RUN\\\\\\\_AS\\\\\\\_NODE=1 "<DeepSeek Harness.exe>" dev/tools/ui-preview.mjs SettingsPanel mist` 会导出一张 HTML（打印出来的路径），用无头浏览器截图即可当验收图；它渲染的是真组件，不是手画的 mock。
+界面改完想先看效果：`ELECTRON_RUN_AS_NODE=1 "<DeepSeek Harness.exe>" dev/tools/ui-preview.mjs SettingsPanel mist` 会导出一张 HTML（打印出来的路径），用无头浏览器截图即可当验收图；它渲染的是真组件，不是手画的 mock。
 
 改完源码要 `node dev/tools/sync.cjs` 同步到 profile 副本（profile 里是硬链接拷贝，不是软链），再 `node dev/tools/verify.cjs` 校验。
 
@@ -176,8 +176,12 @@ ELECTRON\\\\\\\_RUN\\\\\\\_AS\\\\\\\_NODE=1 "<DeepSeek Harness.exe>" dev/tools/e
 
 * 插件树布局：分层竖条式——每列最多 9 个，超出折成多条；折列之间 236 px、换语义列 264 px，相邻折列错开 30 px（不到一个节点高），于是既穿插又不会重叠；打开时自动缩放到一屏装下。
 * 插件树界面：深色画布，连线按「要求方」分配 16 色相位，不相关的节点与连线压到 20%，版本要求对不上的节点画红斜线并写明原因；详情块有自己的关闭按钮；勾选上限 12，到上限时行上标「已满」。
-* 修复更新重装时候下载未标注版号导致下载滚木的问题
-* 检查更新：改成后台任务，加快插件版本检索所需加载时间
+* 更新真正按市场做法来：先把目标版本解析成确切版本号再装（pnpm 有发布冷却，直接装 latest 会静默装旧版）；撞上冷却就带 `minimum-release-age=0` 重试一次；装完按磁盘上的版本核对，没变的不算成功。
+* 更新与重装都保住插件里的自定义配置：动手前把配置层里那一块抄走，被抹掉就补回来。
+* 与插件市场对齐两条：有 agent 正在跑时，批量更新 / 重装 / 启停先返回确认（确认后才动手）；git、直链压缩包这类来源按原 spec 重新拉一次，并按 `gitHead` 或版本变化判成功，不会被换成注册表版本。
+* 子包只随主包更新：父插件升级时整棵依赖树一起换，子包不再单独出现在可更新里；插件管理的「全部 / 启用 / 禁用 / 可更新」四个数字也只算主插件，子包数量单独写在标题里。
+* 插件管理里的提示条右上角可关闭，关掉即清空；去掉查更新提示里多余的引导语。
+* 检查更新：改成后台任务，进度可见、可随时终止；加速插件版本检索所需加载时间。
 
 **0.3.1**：悬浮窗改用**附属色**打底，进度条与按钮跟着走；配色预览条不再空白。
 

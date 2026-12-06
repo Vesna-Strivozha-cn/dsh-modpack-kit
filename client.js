@@ -1,12 +1,12 @@
 /**
  * @file client.js
  * @role 客户端半边：左侧栏「整合包」的全部界面（单文件 React），页签 打包 / 安装导入 / 社区资源 / 插件管理 / 设置与记录，外加进度悬浮窗与插件树浮层
- * @sub 界面、页签、插件管理面板、附属小插件清单、插件树浮层（分层 / 折叠 / 固定前后相关 / 只看有问题）、进度窗（只显示）、配色与界面风格（--mp-* 变量）
+ * @sub 界面、页签、插件管理面板（计数只算主插件、一键更新、agent 确认）、附属小插件清单、插件树浮层（分层 / 折列 / 钉住前后相关 / 只看有问题 / 红斜线）、进度窗（只数在跑的、完成自动收起）、配色与界面风格（--mp-* 变量）
  * @exports apply / Page / Home / MarketPanel / PluginBrowser / ModpackBrowser / PluginManagerPanel / SubpluginList / PluginTreeOverlay
  * @reads 只读 /dsh-modpack-kit/api/* 的返回；不碰文件、不发第三方请求（市场 AI 搜索除外，转发给插件市场）
  * @writes 不直接写任何东西：所有写操作都是 POST 给 host
  * @risk 整文件在一个大 IIFE 里，组件间靠闭包顺序取值——把某个 const 挪到 useState 之后就会 TDZ 白屏（历史踩过两次）；--check 抓不到这类错，只能靠 test/run.mjs 的假 React 渲染
- * @touch 改界面文案要同步 docs/MARKET.txt 之外的 README/DETAIL；加组件要在文件末尾加 exports 并补 test/run.mjs 用例；动进度窗时注意「判定与清空」逻辑不要跟着改；动插件树时三处一起看：treeLayout（列）、treeFolds（折叠与共享计数）、treeRelated（固定后的前后相关），任何一处改了都要跑 test/run.mjs 里那条「插件树：分层看前后」
+ * @touch 改界面文案要同步 README/docs/DETAIL.md；加组件要在文件末尾加 exports 并补 test/run.mjs 用例；动进度窗时注意「哪些算进行中」与「清空」是两件事；动插件树时三处一起看：treeLayout（列）、treeFolds（折叠与共享计数）、treeRelated（固定后的前后相关），任何一处改了都要跑 test/run.mjs 里那条「插件树：分层看前后」
  * @since 0.3.0
  */
 

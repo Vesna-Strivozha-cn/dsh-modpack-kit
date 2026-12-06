@@ -1,12 +1,13 @@
 /**
  * @file index.js
  * @role 宿主半边：注册所有 /dsh-modpack-kit/api/* 路由、跑打包/安装/重装任务队列、给悬浮窗供数据、挂载三个附属小插件的路由表
- * @sub 打包、安装、插件管理、社区资源、代码标注、插件树、任务队列、悬浮窗数据
+ * @sub 打包、安装、插件管理、社区资源、代码标注、插件树、任务队列、悬浮窗数据、agent 守卫（更新/重装/启停前问一句）
  * @exports api:route / api:createJob / api:publicJob / api:pruneJobs / api:mountSubRoutes / api:subRoute
  * @reads profile（.dsh/profiles/<名字>）、插件自己的 config.json 与 packs/、各附属小插件的 manifest.json
  * @writes 只写插件自己的状态目录与整合包文件；装插件、改启用态一律交给 lib/install.mjs 与 lib/plugin-manager.mjs
  * @risk 路由名与 client.js 里的 api() 调用必须一一对应，改一个不改另一个就是 404；任务队列的状态机（running/paused/done/failed/cancelled）被悬浮窗与测试同时盯着
- * @touch 改路由要同步 client.js、test/host-smoke.mjs、dev/tools/verify.cjs 的路由清单与 docs/CODE-MAP.md；改任务字段要同步 publicJob 与客户端的 JobDock
+ * @touch 改路由要同步 client.js、test/host-smoke.mjs、dev/tools/verify.cjs 的路由清单与 docs/CODE-MAP.md；改任务字段要同步 publicJob 与客户端的 JobDock；
+ *   动「哪些操作要先问 agent」要同步 lib/agent-guard.mjs 与 client.js 的 withAgentConfirm
  * @since 0.3.0
  */
 
