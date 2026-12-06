@@ -3,7 +3,7 @@
  * @role 「插件树」附属小插件：给出「某个插件」的候选清单、相关性树与兼容树（全按声明拼，不跑别人代码）
  * @sub 三条只读接口, 3 秒缓存避免拖动时反复拼图, 勾选多个插件就多根展开
  * @exports TREE_ID, TREE_API, treeRoutes
- * @api /dsh-modpack-kit/api/tree/plugins（GET）, /dsh-modpack-kit/api/tree/plugin?names=a,b（GET）, /dsh-modpack-kit/api/tree/compat?names=a,b（GET）
+ * @api /dsh-modpack-kit/api/tree/plugins（GET）, /dsh-modpack-kit/api/tree/plugin?names=a,b（GET）
  * @uses ../lib/plugin-graph.mjs（拼图全在那儿）, ../lib/market-catalog.mjs（市场里支持哪些插件）
  * @reads 本插件 package.json、三个附属小插件 manifest.json、<profile>/node_modules 下每个包的 package.json、市场目录缓存（只读）
  * @writes 不写任何文件
@@ -11,7 +11,7 @@
  * @touch 改节点字段 → 同步 client.js 的 PluginTreeOverlay 渲染与 test/run.mjs 的断言
  * @since 0.3.0
  */
-import { buildRelations, compatOf, listTreeCandidates } from '../lib/plugin-graph.mjs'
+import { buildRelations, listTreeCandidates } from '../lib/plugin-graph.mjs'
 import { readIndex } from '../lib/market-catalog.mjs'
 
 export const TREE_ID = 'dsh-modpack-plugin-tree'
@@ -57,8 +57,6 @@ export function treeRoutes({ root, context }) {
     let value
     if (kind === 'plugins') {
       value = listTreeCandidates(root, profileDir, config, readIndex(config))
-    } else if (kind === 'compat') {
-      value = compatOf(buildRelations(root, profileDir, config, names))
     } else {
       value = buildRelations(root, profileDir, config, names)
     }
@@ -69,6 +67,5 @@ export function treeRoutes({ root, context }) {
   return [
     { path: '/tree/plugins', methods: ['GET'], run: async (req) => read('plugins', queryNames(req)) },
     { path: '/tree/plugin', methods: ['GET'], run: async (req) => read('relations', queryNames(req)) },
-    { path: '/tree/compat', methods: ['GET'], run: async (req) => read('compat', queryNames(req)) },
   ]
 }

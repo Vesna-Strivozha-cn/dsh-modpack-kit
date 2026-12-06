@@ -6,11 +6,10 @@
   "standalone": true,
   "configKey": "showPluginTree",
   "since": "0.3.0",
-  "note": "按声明拼插件树与兼容树，界面上像 AE2 配方树一样滚轮缩放、拖动平移",
+  "note": "按声明拼插件树，界面上像 AE2 配方树一样滚轮缩放、拖动平移；不兼容的节点画红斜线",
   "routes": [
     "/dsh-modpack-kit/api/tree/plugins",
-    "/dsh-modpack-kit/api/tree/plugin",
-    "/dsh-modpack-kit/api/tree/compat"
+    "/dsh-modpack-kit/api/tree/plugin"
   ],
   "ui": {
     "title": "插件树",

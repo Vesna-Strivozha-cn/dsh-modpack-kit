@@ -882,7 +882,7 @@ await testAsync('客户端组件在假 React 下能渲染（抓未定义变量�
     subplugins: [
       { id: 'dsh-modpack-community', name: '社区资源（整合包的附属小插件）', label: '社区资源', note: '浏览、下载、上传整合包', dir: 'community', apiVersion: 1, enabled: true, standalone: false, mode: 'builtin', version: '0.3.0', routes: ['/market', '/market/search', '/upload/status'], routeCount: 3, configKey: 'showModpackMarket', since: '0.2.3', ui: {} },
       { id: 'dsh-modpack-annotate', label: '代码标注', dir: 'annotate', apiVersion: 1, enabled: false, standalone: true, mode: 'builtin', routes: ['/annotate/tree', '/annotate/check'], routeCount: 2, configKey: 'showAnnotate', since: '0.3.0', ui: {} },
-      { id: 'dsh-modpack-plugin-tree', label: '插件树', dir: 'plugin-tree', apiVersion: 1, enabled: true, standalone: false, mode: 'builtin', routes: ['/tree/plugin', '/tree/compat'], routeCount: 2, configKey: 'showPluginTree', since: '0.3.0', ui: {} },
+      { id: 'dsh-modpack-plugin-tree', label: '插件树', dir: 'plugin-tree', apiVersion: 1, enabled: true, standalone: false, mode: 'builtin', routes: ['/tree/plugin'], routeCount: 1, configKey: 'showPluginTree', since: '0.3.0', ui: {} },
     ],
   }
   const markBeforeSubs = seen.length
@@ -3090,9 +3090,9 @@ await testAsync("插件树：勾哪个插件看哪个——依赖、版本要求
     assert(back['user:dsh-a'], '谁在用它（被依赖）也要能看见')
     assert(back['user:dsh-a'].compat === 'warn', '用它的那个插件要求 ^2.0.0，本机是 1.0.0，要标出来')
 
-    const compat = compatOf(view)
-    assert(compat.counts.warn >= 1, '兼容视图要统计出可能不兼容的条目')
-    assert(compat.nodes.every((node) => ['plugin', 'dep', 'peer', 'user'].includes(node.kind)), '兼容视图只留带判定的节点')
+    // 兼容性视图已经删掉：不兼容直接在节点上画红斜线，所以这里只校验「判定本身还在」
+    assert(view.counts.warn >= 1, '关系树里要统计出对不上版本要求的条目')
+    assert(view.nodes.every((node) => node.compat === 'ok' || node.compat === 'warn' || node.compat === 'unknown'), '每个节点都要带一个判定')
 
     const market = { plugins: [{ name: 'dsh-market-x', title: '市场里的 X', version: '1.0.0', category: '实用功能' }, { name: 'dsh-a', version: '1.0.0' }] }
     const cand = listTreeCandidates(root, dir, {}, market)
@@ -3305,7 +3305,7 @@ await testAsync("插件树：勾中的插件要摊开自己的前置条件，长
   assertEqual(cli.includes('showRoutes'), false, '接口开关要彻底删掉')
   assertEqual(cli.includes('hideRoutes'), false, '接口过滤逻辑要一起删掉')
   assertEqual(fs.readFileSync(path.join(root, 'lib', 'plugin-graph.mjs'), 'utf8').includes("kind: 'route'"), false, '服务端不再产出接口节点')
-  assertEqual(cli.includes('const hideUsers = kind !== "compat" && !showUsers'), true, '后置关系要能一键收起')
+  assertEqual(cli.includes('const hideUsers = !showUsers && !query.trim()'), true, '后置关系要能一键收起')
   assertEqual(cli.includes('显示后置 ✓'), true, '头部要有「显示后置」开关')
   const graphSrc = fs.readFileSync(path.join(root, 'lib', 'plugin-graph.mjs'), 'utf8')
   assertEqual(graphSrc.includes('后置插件:'), true, '根节点详情里要写清「谁依赖它」')
@@ -3335,7 +3335,13 @@ await testAsync("插件树：勾中的插件要摊开自己的前置条件，长
   // 头部按钮曾经漏掉：关闭键用的是宿主 btn，夜间底上几乎看不见；相关性按钮也是多余的
   assertEqual(cli.includes('onClick: props.onClose } }, "关闭")') || cli.includes('fontWeight: 600 }, onClick: props.onClose }, "关闭")'), true, '关闭键要用我们自己那套颜色')
   assertEqual(cli.includes('style: btn, onClick: props.onClose'), false, '关闭键不许再用宿主 btn（夜间看不见）')
-  assertEqual(cli.includes('setKind(kind === "compat" ? "plugin" : "compat")'), true, '兼容性按钮再点一下要能回到相关性')
+  // 兼容性按钮已经删掉：不兼容改成节点上的红斜线 + 悬停说明
+  assertEqual(cli.includes('setKind(kind === "compat"'), false, '兼容性视图的切换要彻底删掉')
+  assertEqual(cli.includes('node.compat === "warn"'), true, '不兼容的节点要单独画标记')
+  assertEqual(cli.includes('stroke: "var(--mp-danger, #E2554F)", strokeWidth: 2.4'), true, '红斜线要真的画出来（用 danger 令牌）')
+  // 斜线要压在节点底色之上、文字之下：先 rect 再 line 再 text，否则字被红线盖住
+  assertEqual(cli.indexOf('h("line", { x1: 6, y1: TREE_NODE_H - 6') > cli.indexOf('h("rect", { width: TREE_NODE_W, height: TREE_NODE_H, rx: 9'), true, '红斜线画在节点底之上')
+  assertEqual(cli.indexOf('h("line", { x1: 6, y1: TREE_NODE_H - 6') < cli.indexOf('h("text", { x: 12, y: 21'), true, '红斜线画在文字之下（文字要能读）')
   // 夜间开关：主人要能自己切，切了也要能记住，两套底色都得能看
   assertEqual(cli.includes('const [night, setNight] = useState(initial.night !== false)'), true, '夜间模式要有开关，默认开')
   assertEqual(cli.includes('夜间模式：开" : "夜间模式：关'), true, '按钮文案要像开关')

@@ -2833,14 +2833,20 @@ window.__ModuleLoader__.load({
     const TREE_NODE_H = 56
     const TREE_COL = 340
     const TREE_ROW = 86
+    // 排版常量：一列超过 TREE_WRAP 个就折成并排的第二列；折出来的相邻两列用更小的间距，
+    // 并整体错开半个行距，两列看起来是「穿插」着排，而不是一条几百像素的竖线。
     const TREE_WRAP = 9
-    const TREE_WRAP_GAP = 236 // 折出来的相邻两列之间用这个间距（比正常列距 340 小，看起来是一整片）
-    const TREE_WRAP_STAGGER = 30 // 相邻折列整体错开半个行距（小于节点高 56），两列「穿插」着排 // 一列超过这么多就折成并排的第二列，前置很多时不至于拖成一条几百像素的竖线
+    const TREE_WRAP_GAP = 236
+    const TREE_WRAP_STAGGER = 30
     const TREE_KIND_COLOR = { plugin: "var(--mp-primary, #4C7DF0)", dep: "var(--mp-warn, #B08900)", peer: "var(--mp-accent, #8B5CF6)", user: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", subplugin: "var(--mp-accent, #8B5CF6)", main: "var(--mp-primary, #4C7DF0)", ok: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", warn: "var(--mp-warn, #E0771B)", unknown: "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))" }
     const TREE_KIND_TEXT = { plugin: "插件", dep: "依赖", peer: "版本要求", user: "被谁用", subplugin: "附属小插件" }
     const TREE_VERDICT_TEXT = { ok: "兼容", warn: "可能不兼容", unknown: "看不出来" }
 
-    // 折叠：从勾中的插件往外走，一步以内总是可见，再深要它自己展开过。
+    /**
+     * 从勾中的插件往外走，算三件事：谁可见、谁是共享节点、以及每个节点的邻居。
+     * 折叠功能已经去掉（调用时 expanded 传 null，等于全可见），保留这个函数是为了
+     * 「共享 ×N」与「钉住后只看前后」这两块逻辑有单一出处。
+     */
     function treeFolds(nodes, edges, roots, expanded) {
       const list = Array.isArray(nodes) ? nodes : []
       const link = Array.isArray(edges) ? edges : []
@@ -2880,8 +2886,7 @@ window.__ModuleLoader__.load({
           expandQueue.push(next)
         }
       }
-      const canExpand = (id) => (neighbors.get(id) || []).some((next) => !visible.has(next))
-      return { visible, ring, shareCount, neighbors, canExpand, rootIds }
+      return { visible, ring, shareCount, neighbors, rootIds }
     }
 
     // 固定某些节点后，只保留「它们 + 全部祖先 + 全部后代」这条线
@@ -3041,6 +3046,10 @@ window.__ModuleLoader__.load({
 
     // 名字用「中间省略」：长名字前面几个字都一样（dsh-plugin-wallpaper-…）时，
     // 砍尾巴会砍成一排相同的盒子，留头留尾才分得清是哪个。
+    /**
+     * 名字太长时中间省略：长名字全是同一前缀时（dsh-plugin-wallpaper-engine-*），
+     * 只砍尾巴会得到一排「dsh-plugin-wallpa…」，分不出谁是谁。
+     */
     function treeEllipsis(text, max) {
       const value = String(text === undefined || text === null ? "" : text)
       const chars = Array.from(value)
@@ -3058,14 +3067,13 @@ window.__ModuleLoader__.load({
     }
 
     // 勾选哪些插件要看哪棵树：勾选结果留在 managerUi 里，关掉浮层再打开还在
-    const treeUi = { value: { picked: [], query: "", view: "plugin", expanded: {}, pinned: [], onlyIssues: false, linesOnTop: false } }
+    const treeUi = { value: { picked: [], query: "", pinned: [], onlyIssues: false, linesOnTop: false } }
 
     function PluginTreeOverlay(
       // 夜间模式把整块浮层换成深色那套：这里的 H / chipN / chipOnN 是「本地覆盖」，
       // 不改进全局的 hint / chipBtn（别处还在用白底那套）。
       props) {
       const initial = treeUi.value || { picked: [], query: "", view: "plugin" }
-      const [kind, setKind] = useState(initial.view === "compat" ? "compat" : "plugin")
       const [picked, setPicked] = useState(Array.isArray(initial.picked) ? initial.picked : [])
       const [pickQuery, setPickQuery] = useState(initial.query || "")
       const [candidates, setCandidates] = useState(null)
@@ -3085,7 +3093,7 @@ window.__ModuleLoader__.load({
       const holder = useRef(null)
       const drag = useRef(null)
 
-      useEffect(() => { treeUi.value = { picked, query: pickQuery, view: kind, pinned, onlyIssues, linesOnTop, night } }, [picked, pickQuery, kind, pinned, onlyIssues, linesOnTop, night])
+      useEffect(() => { treeUi.value = { picked, query: pickQuery, pinned, onlyIssues, linesOnTop, night } }, [picked, pickQuery, pinned, onlyIssues, linesOnTop, night])
 
       // 先拿候选：已装的 + 市场里支持的（都是只读声明，不联网）
       useEffect(() => {
@@ -3106,11 +3114,11 @@ window.__ModuleLoader__.load({
         return () => { alive = false }
       }, [])
 
-      const load = useCallback(async (which, names) => {
+      const load = useCallback(async (names) => {
         if (!names || !names.length) { setData(null); return }
         setBusy(true); setError("")
         try {
-          const path = "/tree/" + (which === "compat" ? "compat" : "plugin") + "?names=" + encodeURIComponent(names.join(","))
+          const path = "/tree/plugin?names=" + encodeURIComponent(names.join(","))
           const next = await api(path)
           setData(next)
           setActive("")
@@ -3121,7 +3129,7 @@ window.__ModuleLoader__.load({
         }
       }, [])
 
-      useEffect(() => { load(kind, picked) }, [kind, picked, load])
+      useEffect(() => { load(picked) }, [picked, load])
 
       // wheel 要 preventDefault 才能拦住页面滚动，React 的 onWheel 是 passive，只能自己挂
       useEffect(() => {
@@ -3174,7 +3182,7 @@ window.__ModuleLoader__.load({
       // 否则一屏全是 /api/…，真正想知道的前置条件被挤到看不见。
       const rawNodes = (data && Array.isArray(data.nodes)) ? data.nodes : []
       const rawEdges = (data && Array.isArray(data.edges)) ? data.edges : []
-      const hideUsers = kind !== "compat" && !showUsers && !query.trim()
+      const hideUsers = !showUsers && !query.trim()
       const nodes = rawNodes.filter((node) => {
         if (hideUsers && node.kind === "user") return false
         return true
@@ -3187,7 +3195,6 @@ window.__ModuleLoader__.load({
       const visible = folds.visible
       const ring = folds.ring
       const shareCount = folds.shareCount
-      const canExpand = folds.canExpand
       const shownNodes = ring.size ? nodes.filter((node) => visible.has(node.id)) : nodes
       const shownIds = new Set(shownNodes.map((node) => node.id))
       const shownEdges = edges.filter((edge) => shownIds.has(edge.from) && shownIds.has(edge.to))
@@ -3269,6 +3276,12 @@ window.__ModuleLoader__.load({
           onClick: () => setActive(chosen ? "" : node.id),
         },
         h("rect", { width: TREE_NODE_W, height: TREE_NODE_H, rx: 9, fill: nodeFill, stroke: chosen ? color : color, strokeWidth: chosen ? 2.6 : 1.4 }),
+        // 版本要求对不上：一条红斜线压过整块 + 悬停说明原因（不再单独开兼容性视图）
+        node.compat === "warn"
+          ? h("g", { style: { pointerEvents: "none" } },
+            h("line", { x1: 6, y1: TREE_NODE_H - 6, x2: TREE_NODE_W - 6, y2: 6, stroke: "var(--mp-danger, #E2554F)", strokeWidth: 2.4, strokeLinecap: "round" }),
+            h("title", null, "版本要求对不上：" + (node.sub || node.label)))
+          : null,
         h("rect", { width: 4, height: TREE_NODE_H, rx: 2, fill: color }),
         h("text", { x: 12, y: 21, fontSize: 12.5, fontWeight: 600, fill: ink }, treeEllipsis(node.label, 26)),
         h("text", { x: 12, y: 38, fontSize: 10, fill: inkSoft }, treeEllipsis(node.sub || TREE_KIND_TEXT[node.kind] || node.kind, 30)),
@@ -3307,19 +3320,15 @@ window.__ModuleLoader__.load({
           h("div", { style: { display: "flex", alignItems: "center", gap: "10px", padding: "12px 14px", borderBottom: "0.5px solid " + palette.line, flexWrap: "wrap" } },
             h("span", { style: { fontSize: "14px", fontWeight: 600 } }, "插件树"),
             h("span", { style: H }, "勾插件看它的相关性 · 点节点看详情 · 滚轮缩放 · 按住空白拖动"),
-            h("span", { style: { ...H, fontSize: "11px" } }, "左列=它要的、中间=勾中的、右列=要它的；蓝=插件、黄=依赖、紫=版本要求、绿=被谁用；线按「要求方」上色（同一节点的前置线同色）、橙边=不满足、灰点=看不出来；点节点展开下一层，右下角小圆钉住它只看这条线"),
-            h("div", { style: { ...row, marginLeft: "10px" } },
-              h("button", { type: "button", style: kind === "compat" ? chipOnN : chipN, title: "这棵树本来就是相关性视图；点一下看兼容性，再点回来", onClick: () => setKind(kind === "compat" ? "plugin" : "compat") }, kind === "compat" ? "兼容性 ✓" : "兼容性"),
-              kind === "plugin"
-                ? h("button", { type: "button", style: showUsers ? chipOn : chipBtn, title: "显示「哪些插件把它当前置条件」（后置关系）", onClick: () => setShowUsers(!showUsers) }, showUsers ? "显示后置 ✓" : "显示后置")
-                : null),
+            h("span", { style: { ...H, fontSize: "11px" } }, "左列=它要的、中间=勾中的、右列=要它的；蓝=插件、黄=依赖、紫=版本要求、绿=被谁用；线按「要求方」上色（同一节点的前置线同色）；版本要求对不上的节点画红斜线并写明原因，看不出来的画灰点；右下角小圆钉住它只看这条线"),
+            h("button", { type: "button", style: showUsers ? chipOn : chipBtn, title: "显示「哪些插件把它当前置条件」（后置关系）", onClick: () => setShowUsers(!showUsers) }, showUsers ? "显示后置 ✓" : "显示后置"),
             h("button", { type: "button", style: onlyIssues ? chipOn : chipBtn, title: "把完全兼容的节点压淡，只留下要注意的", onClick: () => setOnlyIssues(!onlyIssues) }, onlyIssues ? "只看有问题 ✓" : "只看有问题"),
             pinned.length ? h("button", { type: "button", style: chipN, onClick: () => setPinned([]) }, "清空固定 (" + pinned.length + ")") : null,
             h("input", { style: { ...input, width: "170px", marginLeft: "auto", color: ink, background: "transparent", borderColor: palette.line }, placeholder: "搜节点名或 id", value: query, onChange: (e) => setQuery(e.target.value) }),
             h("button", { type: "button", style: chipN, onClick: () => setView({ x: 150, y: 320, k: 1 }) }, "居中"),
             h("button", { type: "button", style: chipN, onClick: () => zoom(1.2) }, "放大"),
             h("button", { type: "button", style: chipN, onClick: () => zoom(0.8) }, "缩小"),
-            h("button", { type: "button", style: chipN, disabled: busy, onClick: () => load(kind, picked) }, busy ? "刷新中…" : "刷新"),
+            h("button", { type: "button", style: chipN, disabled: busy, onClick: () => load(picked) }, busy ? "刷新中…" : "刷新"),
             h("button", { type: "button", style: linesOnTop ? chipOn : chipBtn, title: "连线压在节点上面更清楚，压在下面不挡字", onClick: () => setLinesOnTop(!linesOnTop) }, linesOnTop ? "连线在上" : "连线在下"),
             h("button", { type: "button", style: night ? chipOnN : chipN, title: "深色画布上连线更清楚；浅色适合截图，两套文字对比度都过 7:1", onClick: () => setNight(!night) }, night ? "夜间模式：开" : "夜间模式：关"),
             h("button", { type: "button", style: { ...chipN, borderColor: palette.line, color: ink, fontWeight: 600 }, onClick: props.onClose }, "关闭")),
@@ -3393,12 +3402,10 @@ window.__ModuleLoader__.load({
           h("div", { style: { display: "flex", alignItems: "center", gap: "12px", padding: "8px 14px", borderTop: "0.5px solid " + palette.line, flexWrap: "wrap" } },
             h("span", { style: H }, "插件 " + Number(counts.plugins || picked.length) + " · 节点 " + nodes.length + " · 边 " + edges.length),
             h("span", { style: H }, "缩放 " + Math.round(view.k * 100) + "%"),
-            ["plugin", "dep", "peer", "user", "subplugin", "route"].map((key) => h("span", { key: "lg-" + key, style: { ...H, display: "inline-flex", alignItems: "center", gap: "5px" } },
+            ["plugin", "dep", "peer", "user", "subplugin"].map((key) => h("span", { key: "lg-" + key, style: { ...H, display: "inline-flex", alignItems: "center", gap: "5px" } },
               h("span", { style: { width: "9px", height: "9px", borderRadius: "3px", background: TREE_KIND_COLOR[key], display: "inline-block" } }),
               TREE_KIND_TEXT[key])),
-            kind === "compat"
-              ? h("span", { style: H }, "兼容 " + Number(counts.ok || 0) + " · 可能不兼容 " + Number(counts.warn || 0) + " · 看不出来 " + Number(counts.unknown || 0))
-              : Number(counts.warn || 0) > 0 ? h("span", { style: { ...H, color: "var(--mp-warn, #E0771B)" } }, "有 " + counts.warn + " 处版本要求对不上（点橙色节点看原因）") : null,
+            Number(counts.warn || 0) > 0 ? h("span", { style: { ...H, color: "var(--mp-danger, #E2554F)" } }, "红斜线 " + counts.warn + " 个：版本要求对不上（点节点看原因）") : null,
             h("span", { style: { ...H, marginLeft: "auto" } }, "来源：插件的 package.json 声明（依赖、peerDependencies、engines 与 dsh 清单）"))))
     }
 

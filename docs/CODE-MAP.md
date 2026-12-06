@@ -7,7 +7,7 @@
 ## 0. 结构一句话
 
 ```
-index.js            Host 侧：44 条路由 + 打包/安装/社区资源/插件管理编排 + 任务队列
+index.js            Host 侧：45 条路由 + 打包/安装/社区资源/插件管理编排 + 任务队列
 client.js           客户端：打包 / 安装·导入 / 社区资源 / 插件管理 / 设置与记录 + 插件树浮层 + 悬浮进度窗
 lib/*.mjs           纯逻辑（无 Cordis 依赖，可单独 node 跑）
 community/          附属小插件「社区资源」：自己的 manifest.json + index.mjs（9 条接口）
@@ -52,7 +52,7 @@ docs/STATUS.md      交接卡：当前在做什么、下一步、卡点（每完
 | 网络与主机白名单 | `lib/net.mjs` | `requestJson`、`requestBuffer`、`curlOnce` | `grep -n "function requestJson" lib/net.mjs` |
 | 设置项默认值 | `lib/store.mjs` | `DEFAULT_CONFIG`、`clampConfig`、`loadConfig` | `grep -n "DEFAULT_CONFIG" lib/store.mjs` |
 
-## 2. 路由表（`index.js`，共 44 条）
+## 2. 路由表（`index.js`，共 45 条）
 
 | 路由 | 行 |
 | --- | --- |
@@ -76,34 +76,35 @@ docs/STATUS.md      交接卡：当前在做什么、下一步、卡点（每完
 | `pack/plan` | 1414 |
 | `plugin/install` | 1426 |
 | `plugins` | 1474 |
-| `plugins/toggle` | 1483 |
-| `plugins/reveal` | 1505 |
-| `plugins/icon` | 1517 |
-| `plugins/update-all` | 1534 |
-| `plugins/reinstall` | 1621 |
-| `pack` | 1706 |
-| `jobs/ack` | 1734 |
-| `jobs/dismiss` | 1769 |
-| `jobs/clear` | 1782 |
-| `jobs/cancel` | 1801 |
-| `jobs` | 1824 |
-| `download` | 1831 |
-| `save` | 1859 |
-| `packs` | 1903 |
-| `packs/open` | 1919 |
-| `packs/remove` | 1934 |
-| `pack/drop` | 1963 |
-| `inspect` | 2028 |
-| `install` | 2241 |
-| `install/replace` | 2254 |
-| `history` | 2280 |
-| `history/clear` | 2286 |
-| `history/remove` | 2292 |
-| `plugin-summary` | 2300 |
+| `plugins/check-updates` | 1485 |
+| `plugins/toggle` | 1551 |
+| `plugins/reveal` | 1573 |
+| `plugins/icon` | 1585 |
+| `plugins/update-all` | 1602 |
+| `plugins/reinstall` | 1699 |
+| `pack` | 1784 |
+| `jobs/ack` | 1812 |
+| `jobs/dismiss` | 1847 |
+| `jobs/clear` | 1860 |
+| `jobs/cancel` | 1879 |
+| `jobs` | 1911 |
+| `download` | 1918 |
+| `save` | 1946 |
+| `packs` | 1990 |
+| `packs/open` | 2006 |
+| `packs/remove` | 2021 |
+| `pack/drop` | 2050 |
+| `inspect` | 2115 |
+| `install` | 2328 |
+| `install/replace` | 2341 |
+| `history` | 2367 |
+| `history/clear` | 2373 |
+| `history/remove` | 2379 |
+| `plugin-summary` | 2387 |
 
 > 全部挂在 `/dsh-modpack-kit/api/` 下；路由体统一 `if (!needPost(req, res)) return` + `await readJsonBody(req)`，不要再写 `fenced()`。
 
-### 附属小插件声明的接口（14 条）
+### 附属小插件声明的接口（13 条）
 
 | 附属小插件 | 开关键 | 路由 |
 | --- | --- | --- |
@@ -120,20 +121,19 @@ docs/STATUS.md      交接卡：当前在做什么、下一步、卡点（每完
 | `dsh-modpack-annotate` | `showAnnotate` | `annotate/check` |
 | `dsh-modpack-plugin-tree` | `showPluginTree` | `tree/plugins` |
 | `dsh-modpack-plugin-tree` | `showPluginTree` | `tree/plugin` |
-| `dsh-modpack-plugin-tree` | `showPluginTree` | `tree/compat` |
 
 > 关掉某个附属小插件时，它这几条统一回 404（`subRoute` / `mountSubRoutes` 保证），主体照常。
 
 
 ## 3. 文件职责与符号
 
-### `index.js`（2389 行）
+### `index.js`（2485 行）
 
 Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度
 
 - `runtimeFreshness` L60
 
-### `client.js`（5430 行）
+### `client.js`（5657 行）
 
 客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 四块界面 + 悬浮进度窗
 
@@ -206,16 +206,16 @@ GitHub 写接口：fork、Release 资产、改词条、开 PR（一键上传）
 - `ensureRelease` L230（导出）
 - `uploadReleaseAsset` L252（导出）
 
-### `lib/groups.mjs`（160 行）
+### `lib/groups.mjs`（162 行）
 
 读插件市场的分组（.dsh-market/state.json），装完后并入/重名避让
 
 - `marketStatePath` L28（导出）
 - `stringList` L32
 - `readMarketGroups` L46（导出）
-- `groupViews` L74（导出）
-- `hasMarket` L89（导出）
-- `applyMarketGroups` L106（导出）
+- `groupViews` L76（导出）
+- `hasMarket` L91（导出）
+- `applyMarketGroups` L108（导出）
 
 ### `lib/http.mjs`（52 行）
 
@@ -253,7 +253,7 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `normalizeManifest` L97（导出）
 - `buildReadme` L160（导出）
 
-### `lib/market-catalog.mjs`（436 行）
+### `lib/market-catalog.mjs`（447 行）
 
 插件市场目录（分类 + 分页搜索 + 已装优先），数据源是 npm 包 dsh-plugin-catalog
 
@@ -267,12 +267,12 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `readIndex` L153（导出）
 - `writeIndex` L177（导出）
 - `catalogSummary` L185（导出）
-- `fetchSource` L214
-- `syncCatalog` L229（导出）
-- `relevance` L258
-- `searchCatalog` L298（导出）
-- `categoryMapFor` L404（导出）
-- `lookupPlugins` L416（导出）
+- `fetchSource` L217
+- `syncCatalog` L232（导出）
+- `relevance` L269
+- `searchCatalog` L309（导出）
+- `categoryMapFor` L415（导出）
+- `lookupPlugins` L427（导出）
 
 ### `lib/modpack-catalog.mjs`（394 行）
 
@@ -328,7 +328,7 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `authorOf` L301
 - `buildPack` L314（导出）
 
-### `lib/plugin-graph.mjs`（462 行）
+### `lib/plugin-graph.mjs`（474 行）
 
 插件树与兼容树：按勾选的插件，从 package.json 声明、manifest、路由表构筑相关性节点与边，并给出版本兼容判定
 
@@ -336,30 +336,35 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `readJson` L20
 - `readDeclarations` L29（导出）
 - `readInstalledPackages` L53
-- `versionVerdict` L111
-- `listTreeCandidates` L126（导出）
-- `recordOf` L183
-- `buildRelations` L203（导出）
-- `compatOf` L438（导出）
+- `hostOwnedPeer` L112
+- `bundledDep` L117
+- `versionVerdict` L135
+- `listTreeCandidates` L150（导出）
+- `recordOf` L210
+- `buildRelations` L230（导出）
 
-### `lib/plugin-manager.mjs`（558 行）
+### `lib/plugin-manager.mjs`（671 行）
 
 插件管理：已装列表（含分组/新版）、启用停用、重装（可保留配置）
 
 - `isValidPluginName` L51（导出）
 - `isValidVersion` L56（导出）
-- `patchEntries` L61
-- `writeMarketDisabled` L77（导出）
-- `listManaged` L106（导出）
-- `setPluginEnabled` L195（导出）
-- `resolveReinstallVersion` L243（导出）
-- `dropPatchEntries` L256（导出）
-- `cliTail` L291
-- `reinstallPlugin` L313（导出）
-- `revealPluginDir` L425（导出）
-- `pluginIcon` L463（导出）
-- `updatableItems` L489（导出）
-- `updatePlugins` L498（导出）
+- `rowPackageName` L64
+- `homeDirOf` L74
+- `moduleIdOf` L83（导出）
+- `patchEntriesOf` L104
+- `patchEntries` L125
+- `writeMarketDisabled` L145（导出）
+- `listManaged` L174（导出）
+- `setPluginEnabled` L273（导出）
+- `resolveReinstallVersion` L339（导出）
+- `dropPatchEntries` L352（导出）
+- `cliTail` L387
+- `reinstallPlugin` L409（导出）
+- `revealPluginDir` L521（导出）
+- `pluginIcon` L559（导出）
+- `updatableItems` L585（导出）
+- `updatePlugins` L594（导出）
 
 ### `lib/profile.mjs`（344 行）
 
@@ -384,21 +389,23 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `decodeOutput` L274
 - `runDshPlugin` L288（导出）
 
-### `lib/registry.mjs`（254 行）
+### `lib/registry.mjs`（285 行）
 
 从 npm 取版本清单与 tarball（三层退让 + curl 兜底）
 
-- `fetchLimited` L29（导出常量）
-- `fetchJson` L30（导出常量）
-- `validatePackageName` L32（导出）
-- `metadataLimit` L48（导出）
-- `probeRegistry` L66（导出）
-- `npmMetadata` L83（导出）
-- `pickVersion` L137（导出）
-- `relativeTime` L154（导出）
-- `downloadPackage` L165（导出）
-- `fetchCatalog` L208（导出）
-- `npmSearchCatalog` L223（导出）
+- `fetchLimited` L32（导出常量）
+- `fetchJson` L33（导出常量）
+- `npmrcRegistry` L40
+- `registriesFor` L58（导出）
+- `validatePackageName` L67（导出）
+- `metadataLimit` L83（导出）
+- `probeRegistry` L101（导出）
+- `npmMetadata` L116（导出）
+- `pickVersion` L168（导出）
+- `relativeTime` L185（导出）
+- `downloadPackage` L196（导出）
+- `fetchCatalog` L239（导出）
+- `npmSearchCatalog` L254（导出）
 
 ### `lib/repack.mjs`（69 行）
 
@@ -493,23 +500,24 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `playTestJob` L69（导出）
 - `testPayload` L100（导出）
 
-### `lib/theme.mjs`（218 行）
+### `lib/theme.mjs`（219 行）
 
-配色：四套预设（雾蓝/墨绿/暮紫/跟宿主）与自定义主色+附属色，算成 --mp-* CSS 变量（只作用于本插件界面）
+配色：四套预设（墨绿（默认、推荐）/雾蓝/暮紫/跟宿主）与自定义主色+附属色，算成 --mp-* CSS 变量（只作用于本插件界面）
 
 - `THEME_PRESETS` L26（导出常量）
-- `THEME_IDS` L62（导出常量）
-- `DEFAULT_THEME_ID` L63（导出常量）
-- `isHexColor` L67（导出）
-- `mix` L72
-- `readableOn` L90（导出）
-- `blend` L103
-- `themeOf` L114（导出）
-- `rgba` L146
-- `themeVars` L159（导出）
-- `themeActive` L195（导出）
-- `themeCss` L199（导出）
-- `themeOptions` L207（导出）
+- `THEME_IDS` L61（导出常量）
+- `DEFAULT_THEME_ID` L62（导出常量）
+- `THEME_ALIASES` L64（导出常量）
+- `isHexColor` L68（导出）
+- `mix` L73
+- `readableOn` L91（导出）
+- `blend` L104
+- `themeOf` L115（导出）
+- `rgba` L148
+- `themeVars` L161（导出）
+- `themeActive` L197（导出）
+- `themeCss` L201（导出）
+- `themeOptions` L209（导出）
 
 ### `lib/yamlish.mjs`（419 行）
 
@@ -556,7 +564,7 @@ YAML 子集：只服务 cordis.patch.yml 的读写
 - `ANNOTATE_API` L17（导出常量）
 - `annotateRoutes` L23（导出）
 
-### `plugin-tree/index.mjs`（75 行）
+### `plugin-tree/index.mjs`（72 行）
 
 附属小插件「插件树」的路由表（插件树 / 兼容树，带 3 秒缓存）
 

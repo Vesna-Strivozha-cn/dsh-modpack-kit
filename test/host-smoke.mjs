@@ -973,10 +973,16 @@ await step('附属小插件：清单、标注自检、两棵树都能读，关�
   assert.equal(ghost.code, 200, '没装的插件也要能画出来')
   assert.equal(ghost.data.nodes[0].compat, 'unknown', '没装就只能标「看不出来」')
 
-  const compat = await call('/dsh-modpack-kit/api/tree/compat?names=' + encodeURIComponent('dsh-modpack-kit'))
-  assert.equal(compat.code, 200, '兼容树 200')
-  assert.ok(compat.data.nodes.length >= 1)
-  assert.equal(typeof compat.data.counts.warn, 'number', '兼容树要报有几个可能不兼容')
+  // 兼容性视图已删：不兼容改成节点上的红斜线，这条路由不该再存在
+  // 假宿主对没注册的路由是直接抛 "route missing"，所以这里要接一下
+  let compatGone = false
+  try {
+    await call('/dsh-modpack-kit/api/tree/compat?names=' + encodeURIComponent('dsh-modpack-kit'))
+  } catch (err) {
+    compatGone = /route missing|404/u.test(String(err && err.message))
+  }
+  assert.ok(compatGone, '兼容树路由应该已经删掉')
+  assert.equal(typeof pluginTree.data.counts.warn, 'number', '关系树本身要报有几个对不上版本要求')
 
   // 图标：名字不合法 400、本机没有 404，都只读
   const badIcon = await call('/dsh-modpack-kit/api/plugins/icon?name=' + encodeURIComponent('../evil'))
