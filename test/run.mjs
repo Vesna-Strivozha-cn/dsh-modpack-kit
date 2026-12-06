@@ -3350,7 +3350,15 @@ await testAsync("插件树：勾中的插件要摊开自己的前置条件，长
   assertEqual(cli.includes('const H = night ? { ...hint, color: inkSoft }'), true, '夜间提示文字要换色，别用白底那套')
   assertEqual(cli.includes('const TREE_WRAP_STAGGER = 30'), true, '折列错开量单独给一个值')
 
-  assertEqual(cli.includes('treeEllipsis(node.label, 26)'), true, '节点标题用中间省略')
+  assertEqual(cli.includes('treeEllipsis(node.label, 24)'), true, '节点标题用中间省略')
+  // 附属小插件要单独一列，否则会跟「被谁用」挤在同一列互相压住
+  assertEqual(cli.includes('subplugin: 3'), true, '附属小插件用第 3 列')
+  // 本插件自己不进候选清单
+  assertEqual(graphSrc.includes('本插件自己不出现在「要看的插件」清单里'), true, '本插件自己不出现在候选清单里')
+  // 打开就该一屏装下整棵树，否则左边几列在画布外，看着像「缺线」
+  assertEqual(cli.includes('const fitView = () => {'), true, '要有「一屏装下」的计算')
+  assertEqual(cli.includes('useEffect(() => { fitView() }, [picked.join(","), shownNodes.length])'), true, '数据或勾选变了要重新装一次')
+  assertEqual(cli.includes('onClick: fitView }, "居中"'), true, '「居中」要真回到一屏装下')
   assertEqual(cli.includes('treeCut(node.label, 20)'), false, '别再砍尾巴截成一排相同的盒子')
 })
 

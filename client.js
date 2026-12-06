@@ -2829,7 +2829,7 @@ window.__ModuleLoader__.load({
 
     // 插件树：根不是「整合包」，而是你自己勾的那些插件——看它们的依赖、被依赖、peers 与兼容判定。
     // 布局照 AE2 的配方树：SVG 分列、滚轮围绕鼠标缩放、按住空白拖动，点节点看详情。
-    const TREE_NODE_W = 190
+    const TREE_NODE_W = 208
     const TREE_NODE_H = 56
     const TREE_COL = 340
     const TREE_ROW = 86
@@ -2952,7 +2952,7 @@ window.__ModuleLoader__.load({
     // 布局按「关系方向」分列，而不是按离根几步：
     //   第 0 列 = 它自己要的东西（依赖 / 版本要求），第 1 列 = 勾中的插件，第 2 列 = 要它的（插件 / 接口）。
     // 同一列里先按「父节点排到第几行」取平均，再把没算出来的按名字补在末尾，保证勾选变化时顺序不乱跳。
-    const TREE_COL_OF_KIND = { dep: 0, peer: 0, plugin: 1, main: 1, user: 2, subplugin: 2 }
+    const TREE_COL_OF_KIND = { dep: 0, peer: 0, plugin: 1, main: 1, user: 2, subplugin: 3 }
 
     function treeLayout(nodes, edges, roots) {
       const list = Array.isArray(nodes) ? nodes : []
@@ -3209,6 +3209,25 @@ window.__ModuleLoader__.load({
       const canvasBg = palette.canvasBg
       const layout = treeLayout(shownNodes, shownEdges, rootIds)
 
+      // 一屏装下整棵树：算外框再按画布大小缩放平移。之前默认 { x: 150, y: 320, k: 1 }，
+      // 树一大就只看到右半边，左边的线全被画布边缘切掉，看着像「缺线」。
+      const fitView = () => {
+        const node = holder.current
+        const points = [...layout.placed.values()]
+        if (!node || !points.length) return
+        const w = node.clientWidth || 900
+        const h = node.clientHeight || 600
+        const minX = Math.min(...points.map((point) => point.x))
+        const maxX = Math.max(...points.map((point) => point.x + TREE_NODE_W))
+        const minY = Math.min(...points.map((point) => point.y))
+        const maxY = Math.max(...points.map((point) => point.y + TREE_NODE_H))
+        const pad = 48
+        const k = Math.min(1, Math.max(0.35, Math.min((w - pad * 2) / Math.max(1, maxX - minX), (h - pad * 2) / Math.max(1, maxY - minY))))
+        setView({ k, x: (w - (maxX - minX) * k) / 2 - minX * k, y: (h - (maxY - minY) * k) / 2 - minY * k })
+      }
+      // 数据或勾选一变就重新装一次；不放进 setView 里比较，避免和拖动打架
+      useEffect(() => { fitView() }, [picked.join(","), shownNodes.length])
+
       const needle = query.trim().toLowerCase()
       const hit = (node) => !needle || String(node.label || "").toLowerCase().indexOf(needle) >= 0 || String(node.id || "").toLowerCase().indexOf(needle) >= 0
       const activeNode = active ? (layout.placed.get(active) || {}).node : null
@@ -3283,8 +3302,8 @@ window.__ModuleLoader__.load({
             h("title", null, "版本要求对不上：" + (node.sub || node.label)))
           : null,
         h("rect", { width: 4, height: TREE_NODE_H, rx: 2, fill: color }),
-        h("text", { x: 12, y: 21, fontSize: 12.5, fontWeight: 600, fill: ink }, treeEllipsis(node.label, 26)),
-        h("text", { x: 12, y: 38, fontSize: 10, fill: inkSoft }, treeEllipsis(node.sub || TREE_KIND_TEXT[node.kind] || node.kind, 30)),
+        h("text", { x: 12, y: 21, fontSize: 12.5, fontWeight: 600, fill: ink }, treeEllipsis(node.label, 24)),
+        h("text", { x: 12, y: 38, fontSize: 10, fill: inkSoft }, treeEllipsis(node.sub || TREE_KIND_TEXT[node.kind] || node.kind, 28)),
         h("text", { x: 12, y: 50, fontSize: 9, fill: color },
           treeEllipsis((TREE_KIND_TEXT[node.kind] || node.kind)
             + ((shareCount.get(node.id) || 0) > 1 ? " · 共享 ×" + shareCount.get(node.id) : ""), 26)),
@@ -3325,7 +3344,7 @@ window.__ModuleLoader__.load({
             h("button", { type: "button", style: onlyIssues ? chipOn : chipBtn, title: "把完全兼容的节点压淡，只留下要注意的", onClick: () => setOnlyIssues(!onlyIssues) }, onlyIssues ? "只看有问题 ✓" : "只看有问题"),
             pinned.length ? h("button", { type: "button", style: chipN, onClick: () => setPinned([]) }, "清空固定 (" + pinned.length + ")") : null,
             h("input", { style: { ...input, width: "170px", marginLeft: "auto", color: ink, background: "transparent", borderColor: palette.line }, placeholder: "搜节点名或 id", value: query, onChange: (e) => setQuery(e.target.value) }),
-            h("button", { type: "button", style: chipN, onClick: () => setView({ x: 150, y: 320, k: 1 }) }, "居中"),
+            h("button", { type: "button", style: chipN, onClick: fitView }, "居中"),
             h("button", { type: "button", style: chipN, onClick: () => zoom(1.2) }, "放大"),
             h("button", { type: "button", style: chipN, onClick: () => zoom(0.8) }, "缩小"),
             h("button", { type: "button", style: chipN, disabled: busy, onClick: () => load(picked) }, busy ? "刷新中…" : "刷新"),

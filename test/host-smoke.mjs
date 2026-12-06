@@ -955,7 +955,7 @@ await step('附属小插件：清单、标注自检、两棵树都能读，关�
   const candidates = await call('/dsh-modpack-kit/api/tree/plugins')
   assert.equal(candidates.code, 200, '候选清单 200')
   assert.ok(Array.isArray(candidates.data.items) && candidates.data.items.length >= 1, '候选不能是空的')
-  assert.ok(candidates.data.items.some((item) => item.self === true), '候选里要有本插件自己')
+  assert.ok(!candidates.data.items.some((item) => item.name === 'dsh-modpack-kit'), '本插件自己不出现在候选清单里')
 
   // 勾哪个插件看哪个：根就是勾中的那个，而不是「整合包」
   const pluginTree = await call('/dsh-modpack-kit/api/tree/plugin?names=' + encodeURIComponent('dsh-modpack-kit'))
