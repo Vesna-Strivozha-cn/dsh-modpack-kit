@@ -3036,7 +3036,9 @@ await testAsync("插件管理：按路径装的插件不参与「可更新」，
     eq(byName['dsh-local-dev'].hasUpdate, false, '本地路径装的插件不算可更新')
     eq(byName['dsh-local-dev'].enabled, false, '市场停用名单里在，就算停用')
     eq(byName['dsh-market-one'].group, '我的组', '分组取市场那份')
-    eq(view.counts.all, 3, '三个都列出来（含子包）')
+    eq(view.items.length, 3, '三个都列出来（含子包）')
+    eq(view.counts.all, 2, '计数只算主插件，子包不进「共 N 个」')
+    eq(view.counts.subPackages, 1, '子包数量单独报')
 
     // 开关：市场在 → 只改市场那份名单，其它键原样留着
     const on = setPluginEnabled(dir, 'dsh-local-dev', true)
@@ -3685,6 +3687,18 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     assert(cli.includes('if (verified.length) {'), '客户端要在任务结束时立刻把已核对的行摘掉')
     assert(cli.includes('hasUpdate: false, version: installedOf.get(item.name)'), '摘的时候要顺带把版本号改成磁盘上的新版本')
     results.push(['ok', '一键更新：目标版本读 latestVersion，同版本重装不算更新，跑完就地摘行', ''])
+  }
+
+  // 计数只算主插件：子包随父插件，不能进「共 N 个」和四个栏目的数字
+  {
+    const pm = fs.readFileSync(fileURLToPath(new URL('../lib/plugin-manager.mjs', import.meta.url)), 'utf8')
+    const cli = fs.readFileSync(fileURLToPath(new URL('../client.js', import.meta.url)), 'utf8')
+    assert(pm.includes('const direct = items.filter((item) => item.isDirect !== false)'), '服务端要按 isDirect 过滤再计数')
+    assert(pm.includes('all: direct.length'), '「全部」只数主插件')
+    assert(pm.includes('subPackages: items.length - direct.length'), '子包数量要单独报出来（页面用来解释差在哪）')
+    assert(cli.includes('const directItems = items.filter((item) => item.isDirect !== false)'), '客户端要有同样的兜底')
+    assert(cli.includes('个子包随主插件，不计入'), '标题里要说明子包不计入')
+    results.push(['ok', '插件管理计数：只算主插件，子包单独报数并说明', ''])
   }
 
   // 子包不单独更新：父插件升级时整棵依赖树一起换，单独列进可更新会自相矛盾

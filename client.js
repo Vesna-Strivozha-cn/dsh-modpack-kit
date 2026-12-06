@@ -3870,7 +3870,17 @@ window.__ModuleLoader__.load({
       }
 
       const items = data && Array.isArray(data.items) ? data.items : []
-      const counts = (data && data.counts) || { all: 0, enabled: 0, disabled: 0, updatable: 0 }
+      // 计数只算主插件：子包是父插件带来的依赖，算进去数字就对不上宿主/市场那边了。
+      // 服务端已经这么算（counts.subPackages 单独报），这里再兜一次旧服务端：
+      // 拿不到 counts 时按 items 里 isDirect === false 过滤后再算。
+      const directItems = items.filter((item) => item.isDirect !== false)
+      const counts = (data && data.counts) || {
+        all: directItems.length,
+        enabled: directItems.filter((item) => item.enabled).length,
+        disabled: directItems.filter((item) => !item.enabled).length,
+        updatable: directItems.filter((item) => item.hasUpdate).length,
+        subPackages: items.length - directItems.length,
+      }
       const tabCount = (id) => (id === "all" ? counts.all : id === "enabled" ? counts.enabled : id === "disabled" ? counts.disabled : counts.updatable)
       const keyword = query.trim().toLowerCase()
       const matches = (item) => !keyword || (item.name + " " + (item.title || "") + " " + (item.description || "") + " " + (item.group || "")).toLowerCase().includes(keyword)
@@ -4060,7 +4070,7 @@ window.__ModuleLoader__.load({
       return h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
         h("div", { style: row },
           h("div", { style: { ...strong, fontSize: compact ? "13px" : "14px" } }, "插件管理"),
-          data ? h("span", { style: hint }, data.marketPresent ? "与插件市场同一份停用名单 · 共 " + counts.all + " 个" : "没装插件市场：停用写配置层 · 共 " + counts.all + " 个") : h("span", { style: hint }, "读取中…")),
+          data ? h("span", { style: hint }, (data.marketPresent ? "与插件市场同一份停用名单 · 共 " : "没装插件市场：停用写配置层 · 共 ") + counts.all + " 个" + (Number(counts.subPackages || 0) > 0 ? "（另有 " + counts.subPackages + " 个子包随主插件，不计入）" : "")) : h("span", { style: hint }, "读取中…")),
         h("input", {
           type: "search",
           style: { ...input, width: "100%" },
