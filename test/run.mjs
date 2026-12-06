@@ -3355,6 +3355,24 @@ await testAsync("插件树：勾中的插件要摊开自己的前置条件，长
   assertEqual(cli.includes('subplugin: 3'), true, '附属小插件用第 3 列')
   // 本插件自己不进候选清单
   assertEqual(graphSrc.includes('本插件自己不出现在「要看的插件」清单里'), true, '本插件自己不出现在候选清单里')
+  // 勾中的插件如果互为依赖，只能出现一次；否则同一插件在两列各画一遍，看着就是「重叠」
+  {
+    const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-modpack-treedup-'))
+    try {
+      for (const name of ['dsh-a', 'dsh-b']) {
+        const at = path.join(dir2, 'node_modules', name)
+        fs.mkdirSync(at, { recursive: true })
+        fs.writeFileSync(path.join(at, 'package.json'), JSON.stringify({ name, version: '1.0.0' }))
+      }
+      // a 依赖 b，两个都被勾上
+      fs.writeFileSync(path.join(dir2, 'node_modules', 'dsh-a', 'package.json'), JSON.stringify({ name: 'dsh-a', version: '1.0.0', dependencies: { 'dsh-b': '^1.0.0' } }))
+      const view2 = buildRelations(root, dir2, {}, ['dsh-a', 'dsh-b'])
+      const labels = view2.nodes.map((node) => node.label)
+      assertEqual(labels.filter((label) => label === 'dsh-b').length, 1, '互为依赖的两个插件不能各画一遍')
+    } finally {
+      fs.rmSync(dir2, { recursive: true, force: true })
+    }
+  }
   // 打开就该一屏装下整棵树，否则左边几列在画布外，看着像「缺线」
   assertEqual(cli.includes('const fitView = () => {'), true, '要有「一屏装下」的计算')
   assertEqual(cli.includes('useEffect(() => { fitView() }, [picked.join(","), shownNodes.length])'), true, '数据或勾选变了要重新装一次')
