@@ -3860,6 +3860,15 @@ window.__ModuleLoader__.load({
       }
       const bulkReady = [...byName.values()]
       const bulkSkipped = items.filter((item) => item.hasUpdate && (item.enabled === false || Boolean(item.installSpec)))
+      // 兜第三层：进「可更新」栏时如果服务端说有可更新、我们手上的行却全都不合格，
+      // 说明手上这份 data 是旧的（缓存或上一次请求的中间态），重读一次，别让按钮凭空空掉。
+      useEffect(() => {
+        if (tab !== "updated" || !data) return
+        const declared = Number(counts && counts.updatable) || 0
+        if (declared > 0 && bulkReady.length === 0 && busy !== "load") {
+          load(true)
+        }
+      }, [tab, data, counts && counts.updatable, bulkReady.length, busy])
       const groupNames = data && Array.isArray(data.groups) ? data.groups : []
       const sections = []
       if (tab === "all" && !keyword && groupNames.length) {
