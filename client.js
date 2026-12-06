@@ -3970,6 +3970,27 @@ window.__ModuleLoader__.load({
         onClick,
       }, text)
       const chipTag = (text, color) => h("span", { style: { ...chip, ...(color ? { color, borderColor: color } : null) } }, text)
+      // 组头的「全部启用 / 全部禁用」：只在真有该做的事时出现（全启用就没有「全部启用」），
+      // 数字标在括号里，样式压到最小——它是个批量动作，不该跟分组标题抢视线。
+      const groupAction = (text, count, onClick, opts) => h("button", {
+        type: "button",
+        style: {
+          height: "20px",
+          padding: "0 7px",
+          borderRadius: "999px",
+          border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))",
+          background: "transparent",
+          color: opts && opts.danger ? "var(--mp-muted, var(--dsw-alias-label-secondary))" : "var(--mp-muted, var(--dsw-alias-label-secondary))",
+          fontSize: "11px",
+          lineHeight: "18px",
+          fontFamily: "inherit",
+          cursor: (opts && opts.disabled) ? "default" : "pointer",
+          opacity: (opts && opts.disabled) ? 0.45 : 1,
+        },
+        title: (opts && opts.title) || "",
+        disabled: Boolean(opts && opts.disabled),
+        onClick,
+      }, text + " (" + count + ")")
 
       const managerRow = (item, nested) => h("div", {
         key: (nested ? "sub-" : "row-") + item.name,
@@ -4175,15 +4196,27 @@ window.__ModuleLoader__.load({
                       onClick: () => setCollapsed({ ...collapsed, [section.key]: !collapsed[section.key] }),
                     }, (collapsed[section.key] ? "▸ " : "▾ ") + section.label + "（" + section.rows.length + "）"),
                     h("span", { style: { flex: 1 } }),
-                    actionBtn("全部启用", () => bulkGroup(section.key === "__ungrouped" ? "" : section.key, true), {
-                      title: "把这一组里已装的插件逐个启用；子包跟着父插件走，不单独开关",
-                      disabled: Boolean(bulk),
-                    }),
-                    actionBtn("全部禁用", () => bulkGroup(section.key === "__ungrouped" ? "" : section.key, false), {
-                      title: "把这一组里已装的插件逐个禁用；子包跟着父插件走，不单独开关",
-                      danger: true,
-                      disabled: Boolean(bulk),
-                    }),
+                    (() => {
+                      // 子包不单独开关：只数主插件（transitiveOf 为空），跟批量动作的口径保持一致
+                      const heads = section.rows.filter((item) => !item.transitiveOf)
+                      const canEnable = heads.filter((item) => item.enabled === false).length
+                      const canDisable = heads.filter((item) => item.enabled !== false).length
+                      const key = section.key === "__ungrouped" ? "" : section.key
+                      return h("div", { style: { display: "flex", gap: "4px", alignItems: "center" } },
+                        canEnable > 0
+                          ? groupAction("全部启用", canEnable, () => bulkGroup(key, true), {
+                            title: "把这一组里还没启用的 " + canEnable + " 个插件打开；子包跟着父插件走，不单独开关",
+                            disabled: Boolean(bulk),
+                          })
+                          : null,
+                        canDisable > 0
+                          ? groupAction("全部禁用", canDisable, () => bulkGroup(key, false), {
+                            title: "把这一组里已启用的 " + canDisable + " 个插件关掉；子包跟着父插件走，不单独开关",
+                            danger: true,
+                            disabled: Boolean(bulk),
+                          })
+                          : null)
+                    })(),
                     bulk && (bulk.group || "") === (section.key === "__ungrouped" ? "" : section.key)
                       ? h("span", { style: hint }, "进行中 " + bulk.done + "/" + bulk.total)
                       : null)

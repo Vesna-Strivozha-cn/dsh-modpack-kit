@@ -3605,12 +3605,12 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     fs.rmSync(tmp, { recursive: true, force: true })
   }
 
-  // 分组头要有一键启用 / 一键禁用
+  // 分组头要有一键启用 / 一键禁用（按需出现，见后面那条「只在该出现时出现」的用例）
   {
     const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
     assert(cli.includes('const bulkGroup = async (group, enabled) =>'), '要有一组批量开关的函数')
-    assert(cli.includes('actionBtn("全部启用"'), '分组头要有「全部启用」')
-    assert(cli.includes('actionBtn("全部禁用"'), '分组头要有「全部禁用」')
+    assert(cli.includes('groupAction("全部启用"'), '分组头要有「全部启用」')
+    assert(cli.includes('groupAction("全部禁用"'), '分组头要有「全部禁用」')
     assert(cli.includes('item.isDirect !== false'), '批量只动直接依赖，子包跟着父插件走')
     results.push(['ok', '分组头：一键启用 / 一键禁用只作用于直接依赖', ''])
   }
@@ -3687,6 +3687,17 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     assert(cli.includes('if (verified.length) {'), '客户端要在任务结束时立刻把已核对的行摘掉')
     assert(cli.includes('hasUpdate: false, version: installedOf.get(item.name)'), '摘的时候要顺带把版本号改成磁盘上的新版本')
     results.push(['ok', '一键更新：目标版本读 latestVersion，同版本重装不算更新，跑完就地摘行', ''])
+  }
+
+  // 组头的批量开关：只在真有该做的事时出现，数字标出来，子包不数进去
+  {
+    const cli = fs.readFileSync(fileURLToPath(new URL('../client.js', import.meta.url)), 'utf8')
+    assert(cli.includes('const groupAction = (text, count, onClick, opts)'), '组头批量按钮要收成一个小函数')
+    assert(cli.includes('const canEnable = heads.filter((item) => item.enabled === false).length'), '只在有停用的项时才给「全部启用」')
+    assert(cli.includes('const canDisable = heads.filter((item) => item.enabled !== false).length'), '只在有启用的项时才给「全部禁用」')
+    assert(cli.includes('text + " (" + count + ")"'), '按钮上要标数量')
+    assert(!cli.includes('actionBtn("全部启用"'), '旧的「总是出现」的写法要删掉')
+    results.push(['ok', '组头批量开关：只在需要时出现，标数量，不计子包', ''])
   }
 
   // 提示条：能关掉，且别再写「要动的话点下面的…」这种废话
