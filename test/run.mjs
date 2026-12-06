@@ -3916,6 +3916,18 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     assert(upB.unverified === 1, '要统计出 1 个核验失败')
     assert(readInstalled(dirB) === '1.0.0', '版本没变时磁盘上就该是原版本')
 
+    // ②b 「发布冷却」：第一次报 ERR_PNPM_NO_MATURE_MATCHING_VERSION，
+    //     带 PNPM_CONFIG_MINIMUM_RELEASE_AGE=0 重试一次才装上（对齐插件市场）
+    process.env.DSH_MODPACK_STUB_MODE = 'young'
+    const dirB2 = mkProfile('young', '1.0.0')
+    const upB2 = await updatePlugins({ profileDir: dirB2, profile: 'tmp-b2', config: {}, targets: [{ name: 'dsh-x', latestVersion: '2.0.0' }] })
+    assert(upB2.ok === true, '关掉发布冷却重试后要成功')
+    assert(upB2.results[0].releaseAgeOverride === true, '要记下这次用了关冷却的重试')
+    assert(readInstalled(dirB2) === '2.0.0', '重试后磁盘版本要到 2.0.0，实际 ' + readInstalled(dirB2))
+
+    // ②c 版本没换成的重试也要记账
+    assert(upB.results[0].releaseAgeOverride === true, '「版本没变」也要走关冷却重试，并标记出来')
+
     // ③ CLI 直接失败：ok 为 false，且要给失败清单
     process.env.DSH_MODPACK_STUB_MODE = 'fail'
     const dirC = mkProfile('fail', '1.0.0')

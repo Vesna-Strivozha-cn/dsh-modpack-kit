@@ -36,6 +36,14 @@ const readVersion = (name) => {
 
 if (mode === 'fail') { process.stderr.write('stub: 模拟 CLI 失败\n'); process.exit(1) }
 
+// 模拟 pnpm 的发布冷却：没带 PNPM_CONFIG_MINIMUM_RELEASE_AGE=0 就报成熟度错误，
+// 带了才真的装 —— 对齐插件市场 withHoistRecovery 的重试路径。
+const releaseAgeOff = String(process.env.PNPM_CONFIG_MINIMUM_RELEASE_AGE || '') === '0'
+if (mode === 'young' && !releaseAgeOff) {
+  process.stderr.write('ERR_PNPM_NO_MATURE_MATCHING_VERSION  No matching version found for ' + spec + '\n')
+  process.exit(1)
+}
+
 if (verb === 'remove') {
   const { name } = parseSpec(spec)
   fs.rmSync(path.join(profileDir, 'node_modules', name), { recursive: true, force: true })
