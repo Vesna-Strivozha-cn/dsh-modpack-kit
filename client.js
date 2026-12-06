@@ -32,6 +32,9 @@ window.__ModuleLoader__.load({
     const { createElement: h, useCallback, useEffect, useMemo, useRef, useState } = React
 
     const API = "/dsh-modpack-kit/api"
+    // 排查用：界面这一份代码的构建戳。界面上会显示出来，用来区分「看到的是不是新代码」。
+    // 每次改完 client.js 手动改这个值；稳定后可以删。
+    const BUILD_STAMP = "2026-12-06T21:45"
     // 配色改完立刻生效：设置页把新的一套（theme + uiStyle）推进来，Page 订阅后重挂 :root 变量，
     // 不必等下一次 /status，也不用刷新页面。value 为 null 时一切照旧取 status 里的那份。
     const liveTheme = { value: null, listeners: new Set() }
@@ -4031,6 +4034,10 @@ window.__ModuleLoader__.load({
           value: query,
           onChange: (event) => setQuery(event.target.value || ""),
         }),
+        // 诊断行：界面构建戳 + 当前栏 + 服务端计数 + 本地算出来的可批量数。
+        // 只占一行灰字，用来在真机上确认「代码是哪一份、数字对不对」。
+        h("div", { style: { ...hint, fontSize: "11.5px" } },
+          "界面版本 " + BUILD_STAMP + " · 栏 " + tab + " · 服务端可更新 " + (data && data.counts ? String(data.counts.updatable) : "-") + " · 列表 " + items.length + " · 可批量 " + bulkReady.length),
         h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" } },
           MANAGER_TABS.map((entry) => h("button", {
             type: "button",
