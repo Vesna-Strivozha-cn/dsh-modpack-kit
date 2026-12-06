@@ -3047,11 +3047,12 @@ window.__ModuleLoader__.load({
       const [pinned, setPinned] = useState(Array.isArray(initial.pinned) ? initial.pinned : [])
       const [onlyIssues, setOnlyIssues] = useState(initial.onlyIssues === true)
       const [linesOnTop, setLinesOnTop] = useState(initial.linesOnTop === true)
+      const [night, setNight] = useState(initial.night === true) // 夜间：黑底，节点与文字换深色那套
       const [query, setQuery] = useState("")
       const holder = useRef(null)
       const drag = useRef(null)
 
-      useEffect(() => { treeUi.value = { picked, query: pickQuery, view: kind, expanded, pinned, onlyIssues, linesOnTop } }, [picked, pickQuery, kind, expanded, pinned, onlyIssues, linesOnTop])
+      useEffect(() => { treeUi.value = { picked, query: pickQuery, view: kind, expanded, pinned, onlyIssues, linesOnTop, night } }, [picked, pickQuery, kind, expanded, pinned, onlyIssues, linesOnTop, night])
 
       // 先拿候选：已装的 + 市场里支持的（都是只读声明，不联网）
       useEffect(() => {
@@ -3159,6 +3160,13 @@ window.__ModuleLoader__.load({
       const shownIds = new Set(shownNodes.map((node) => node.id))
       const shownEdges = edges.filter((edge) => shownIds.has(edge.from) && shownIds.has(edge.to))
       const related = treeRelated(edges, pinned)
+      // 夜间模式只影响这棵树自己的画布，不碰别处：底色、节点底、字色、网格、连线各自一套
+      const ink = night ? "#E7EAF0" : "var(--dsw-alias-label-primary, #2a2e35)" // lint-allow-color：夜间那套固定色，白天走宿主变量
+      const inkSoft = night ? "rgba(231,234,240,0.62)" : "rgba(128,128,128,0.95)"
+      const nodeFill = night ? "#1D2126" : "var(--dsw-alias-bg-base, var(--mp-on-primary, #fff))" // lint-allow-color
+      const gridColor = night ? "rgba(255,255,255,0.08)" : "rgba(128,128,128,0.18)" // lint-allow-color
+      const canvasBg = night ? "#14171B" : "transparent" // lint-allow-color
+      const lineBase = night ? "rgba(200,206,216,0.55)" : "rgba(128,128,128,0.55)"
       const layout = treeLayout(shownNodes, shownEdges, rootIds)
 
       const needle = query.trim().toLowerCase()
@@ -3203,10 +3211,10 @@ window.__ModuleLoader__.load({
           key: "e" + index,
           d: "M" + x1 + "," + y1 + " C" + mid + "," + y1 + " " + mid + "," + y2 + " " + x2 + "," + y2,
           fill: "none",
-          stroke: bad ? "var(--mp-warn, #E0771B)" : edge.kind === "requires" ? "var(--mp-warn, #B08900)" : "rgba(128,128,128,0.55)",
+          stroke: bad ? "var(--mp-warn, #E0771B)" : edge.kind === "requires" ? "var(--mp-warn, #B08900)" : lineBase,
           strokeWidth: bad ? 2 : 1.4,
           strokeDasharray: edge.kind === "requires" || edge.kind === "uses" ? "5 4" : undefined,
-          strokeOpacity: linkOn ? 1 : 0.12,
+          style: { visibility: linkOn ? "visible" : "hidden" },
         })
                     
       }
@@ -3229,10 +3237,10 @@ window.__ModuleLoader__.load({
             setActive(chosen ? "" : node.id)
           },
         },
-        h("rect", { width: TREE_NODE_W, height: TREE_NODE_H, rx: 9, fill: "var(--dsw-alias-bg-base, var(--mp-on-primary, #fff))", stroke: chosen ? color : color, strokeWidth: chosen ? 2.6 : 1.4 }),
+        h("rect", { width: TREE_NODE_W, height: TREE_NODE_H, rx: 9, fill: nodeFill, stroke: chosen ? color : color, strokeWidth: chosen ? 2.6 : 1.4 }),
         h("rect", { width: 4, height: TREE_NODE_H, rx: 2, fill: color }),
-        h("text", { x: 12, y: 21, fontSize: 12.5, fontWeight: 600, fill: "currentColor" }, treeEllipsis(node.label, 26)),
-        h("text", { x: 12, y: 38, fontSize: 10, fill: "rgba(128,128,128,0.95)" }, treeEllipsis(node.sub || TREE_KIND_TEXT[node.kind] || node.kind, 30)),
+        h("text", { x: 12, y: 21, fontSize: 12.5, fontWeight: 600, fill: ink }, treeEllipsis(node.label, 26)),
+        h("text", { x: 12, y: 38, fontSize: 10, fill: inkSoft }, treeEllipsis(node.sub || TREE_KIND_TEXT[node.kind] || node.kind, 30)),
         h("text", { x: 12, y: 50, fontSize: 9, fill: color },
           treeEllipsis((TREE_KIND_TEXT[node.kind] || node.kind)
             + ((shareCount.get(node.id) || 0) > 1 ? " · 共享 ×" + shareCount.get(node.id) : "")
@@ -3295,6 +3303,7 @@ window.__ModuleLoader__.load({
             h("button", { type: "button", style: chipBtn, onClick: () => zoom(0.8) }, "缩小"),
             h("button", { type: "button", style: chipBtn, disabled: busy, onClick: () => load(kind, picked) }, busy ? "刷新中…" : "刷新"),
             h("button", { type: "button", style: linesOnTop ? chipOn : chipBtn, title: "连线压在节点上面更清楚，压在下面不挡字", onClick: () => setLinesOnTop(!linesOnTop) }, linesOnTop ? "连线在上" : "连线在下"),
+            h("button", { type: "button", style: night ? chipOn : chipBtn, title: "画布黑底，节点与文字换深色那套", onClick: () => setNight(!night) }, night ? "夜间（开）" : "夜间"),
             h("button", { type: "button", style: btn, onClick: props.onClose }, "关闭")),
           h("div", { style: { flex: 1, display: "flex", minHeight: 0 } },
             h("div", { style: { width: "272px", flexShrink: 0, borderRight: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", display: "flex", flexDirection: "column", gap: "6px", padding: "10px" } },
@@ -3312,7 +3321,7 @@ window.__ModuleLoader__.load({
               h("div", { style: { ...hint, fontSize: "11px" } }, "列表 = 本机已装的插件 + 插件市场目录里支持的插件（没装的只有声明可看，兼容判定会标「看不出来」）。")),
             h("div", {
               ref: holder,
-              style: { flex: 1, minWidth: 0, cursor: "grab", touchAction: "none", backgroundImage: "radial-gradient(circle, rgba(128,128,128,0.18) 1px, transparent 1px)", backgroundSize: "22px 22px" },
+              style: { flex: 1, minWidth: 0, cursor: "grab", touchAction: "none", background: canvasBg, backgroundImage: "radial-gradient(circle, " + gridColor + " 1px, transparent 1px)", backgroundSize: "22px 22px" },
               onPointerDown,
               onPointerMove,
               onPointerUp,
