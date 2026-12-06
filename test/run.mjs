@@ -3310,7 +3310,9 @@ await testAsync("插件树：勾中的插件要摊开自己的前置条件，长
   assertEqual(graphSrc.includes('随插件自带'), true, '自带依赖要标出来')
   assertEqual(cli.includes('function treeEllipsis(text, max)'), true, '长名字要中间省略')
   assertEqual(cli.includes('const TREE_WRAP = 9'), true, '一列太长要折成并排的多列')
-  assertEqual(cli.includes('slot: base + Math.floor(index / TREE_WRAP)'), true, '折列按槽位算 x')
+  assertEqual(cli.includes('slot: base + chunk'), true, '折列按槽位算 x')
+  assertEqual(cli.includes('const TREE_WRAP_GAP = 236'), true, '折列间距单独给一个值')
+  assertEqual(cli.includes('const TREE_WRAP_STAGGER = 30'), true, '折列错开量单独给一个值')
 
   assertEqual(cli.includes('treeEllipsis(node.label, 26)'), true, '节点标题用中间省略')
   assertEqual(cli.includes('treeCut(node.label, 20)'), false, '别再砍尾巴截成一排相同的盒子')
@@ -3378,6 +3380,15 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
   assertEqual(wideXs.length >= 2, true, '15 个前置要折成至少两列：' + wideXs.join(','))
   assertEqual(Math.max(...perCol.values()) <= 9, true, '每列不超过 9 个，否则还是太高')
   assertEqual(wideXs.filter((x) => x > rootSpot.x).length, 0, '前置列都在根节点左边')
+  // 折出来的相邻两列：横向间距要比正常列距小，纵向还要错开一点（不超过一个节点高）
+  const sortedX = [...wideXs].sort((a, b) => a - b)
+  const gaps = sortedX.slice(1).map((x, i) => x - sortedX[i])
+  assertEqual(Math.min(...gaps) === 236, true, '折出来那两列之间用 236，比正常列距 340 小：' + gaps.join(','))
+  assertEqual(gaps.every((gap) => gap > 0 && gap <= 340), true, '间距只能是 236（折列）或 340（换语义列）：' + gaps.join(','))
+  const staggerSet = new Set()
+  for (const item of wide.placed.values()) staggerSet.add((item.y - 24) % 86)
+  assertEqual([...staggerSet].some((v) => v > 0 && v < 56), true, '相邻折列要错开，且高差小于一个节点高 56')
+
   assertEqual(layout.placed.get('dep:shared').x, layout.placed.get('dep:deep').x, '前置排在同一列')
   assert(layout.placed.get('plugin:a').x > layout.placed.get('dep:shared').x, '勾中的插件在前置右边')
   assert(layout.placed.get('user:c').x > layout.placed.get('plugin:a').x, '要它的在最右')

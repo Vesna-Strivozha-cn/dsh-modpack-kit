@@ -2833,7 +2833,9 @@ window.__ModuleLoader__.load({
     const TREE_NODE_H = 56
     const TREE_COL = 340
     const TREE_ROW = 86
-    const TREE_WRAP = 9 // 一列超过这么多就折成并排的第二列，前置很多时不至于拖成一条几百像素的竖线
+    const TREE_WRAP = 9
+    const TREE_WRAP_GAP = 236 // 折出来的相邻两列之间用这个间距（比正常列距 340 小，看起来是一整片）
+    const TREE_WRAP_STAGGER = 30 // 相邻折列整体错开半个行距（小于节点高 56），两列「穿插」着排 // 一列超过这么多就折成并排的第二列，前置很多时不至于拖成一条几百像素的竖线
     const TREE_KIND_COLOR = { plugin: "var(--mp-primary, #4C7DF0)", dep: "var(--mp-warn, #B08900)", peer: "var(--mp-accent, #8B5CF6)", user: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", subplugin: "var(--mp-accent, #8B5CF6)", route: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", main: "var(--mp-primary, #4C7DF0)", ok: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", warn: "var(--mp-warn, #E0771B)", unknown: "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))" }
     const TREE_KIND_TEXT = { plugin: "插件", dep: "依赖", peer: "版本要求", user: "被谁用", subplugin: "附属小插件", route: "接口" }
     const TREE_VERDICT_TEXT = { ok: "兼容", warn: "可能不兼容", unknown: "看不出来" }
@@ -2973,12 +2975,35 @@ window.__ModuleLoader__.load({
       for (const { c, items } of chunked) {
         const base = slotOf.has(c) ? slotOf.get(c) : 0
         items.forEach((node, index) => {
-          raw.push({ node, slot: base + Math.floor(index / TREE_WRAP), y: 24 + (index % TREE_WRAP) * TREE_ROW })
+          const chunk = Math.floor(index / TREE_WRAP)
+          raw.push({ node, c, slot: base + chunk, chunk, y: 24 + chunk * TREE_WRAP_STAGGER + (index % TREE_WRAP) * TREE_ROW })
         })
       }
-      const minSlot = raw.length ? Math.min(...raw.map((item) => item.slot)) : 0
+      // 横向位置按「相邻槽位」累加：同一个 c 里折出来的相邻两列用 TREE_WRAP_GAP，换到下一个语义列才用 TREE_COL
+      const slotMeta = new Map()
       for (const item of raw) {
-        placed.set(item.node.id, { x: 24 + (item.slot - minSlot) * TREE_COL, y: item.y, node: item.node })
+        const known = slotMeta.get(item.slot)
+        if (!known || item.chunk < known.chunk) slotMeta.set(item.slot, { c: item.c, chunk: item.chunk })
+      }
+      const slots = [...slotMeta.keys()].sort((a, b) => a - b)
+      const xOf = new Map()
+      let cursorX = 24
+      for (const slot of slots) {
+        if (!xOf.size) xOf.set(slot, 24)
+        else {
+          const prev = xOf.get(slots[slots.indexOf(slot) - 1])
+          const here = slotMeta.get(slot)
+          const before = slotMeta.get(slots[slots.indexOf(slot) - 1])
+          const sameGroup = before && here && before.c === here.c
+          xOf.set(slot, prev + (sameGroup ? TREE_WRAP_GAP : TREE_COL))
+          cursorX = xOf.get(slot)
+        }
+      }
+      const minSlot = slots.length ? slots[0] : 0
+      const firstX = xOf.has(minSlot) ? xOf.get(minSlot) : 24
+      for (const item of raw) {
+        const x = 24 + ((xOf.get(item.slot) || firstX) - firstX)
+        placed.set(item.node.id, { x, y: item.y, node: item.node })
         yOf.set(item.node.id, item.y)
       }
       return { placed, cols, rootIds }
