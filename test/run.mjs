@@ -3301,7 +3301,10 @@ await testAsync("插件树：勾中的插件要摊开自己的前置条件，长
   const cli = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
   assertEqual(cli.includes('function treeLayout(nodes, edges, roots)'), true, '布局要按关系方向分列（前置 / 勾中的 / 被用）')
   assertEqual(cli.includes('const layout = treeLayout(shownNodes, shownEdges, rootIds)'), true, '布局只拿「折叠后可见」的节点和边去摆')
-  assertEqual(cli.includes('const hideRoutes = kind !== "compat" && !showRoutes'), true, '相关性视图默认把接口收起来，别把前置条件挤到一屏之外')
+  // 接口列在 0.3.1 之后的整理里被整体删掉（主人判定纯噪音）：树里不该再有 route 节点或开关
+  assertEqual(cli.includes('showRoutes'), false, '接口开关要彻底删掉')
+  assertEqual(cli.includes('hideRoutes'), false, '接口过滤逻辑要一起删掉')
+  assertEqual(fs.readFileSync(path.join(root, 'lib', 'plugin-graph.mjs'), 'utf8').includes("kind: 'route'"), false, '服务端不再产出接口节点')
   assertEqual(cli.includes('const hideUsers = kind !== "compat" && !showUsers'), true, '后置关系要能一键收起')
   assertEqual(cli.includes('显示后置 ✓'), true, '头部要有「显示后置」开关')
   const graphSrc = fs.readFileSync(path.join(root, 'lib', 'plugin-graph.mjs'), 'utf8')

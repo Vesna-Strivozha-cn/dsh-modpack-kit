@@ -2836,8 +2836,8 @@ window.__ModuleLoader__.load({
     const TREE_WRAP = 9
     const TREE_WRAP_GAP = 236 // 折出来的相邻两列之间用这个间距（比正常列距 340 小，看起来是一整片）
     const TREE_WRAP_STAGGER = 30 // 相邻折列整体错开半个行距（小于节点高 56），两列「穿插」着排 // 一列超过这么多就折成并排的第二列，前置很多时不至于拖成一条几百像素的竖线
-    const TREE_KIND_COLOR = { plugin: "var(--mp-primary, #4C7DF0)", dep: "var(--mp-warn, #B08900)", peer: "var(--mp-accent, #8B5CF6)", user: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", subplugin: "var(--mp-accent, #8B5CF6)", route: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", main: "var(--mp-primary, #4C7DF0)", ok: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", warn: "var(--mp-warn, #E0771B)", unknown: "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))" }
-    const TREE_KIND_TEXT = { plugin: "插件", dep: "依赖", peer: "版本要求", user: "被谁用", subplugin: "附属小插件", route: "自己的接口" }
+    const TREE_KIND_COLOR = { plugin: "var(--mp-primary, #4C7DF0)", dep: "var(--mp-warn, #B08900)", peer: "var(--mp-accent, #8B5CF6)", user: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", subplugin: "var(--mp-accent, #8B5CF6)", main: "var(--mp-primary, #4C7DF0)", ok: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", warn: "var(--mp-warn, #E0771B)", unknown: "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))" }
+    const TREE_KIND_TEXT = { plugin: "插件", dep: "依赖", peer: "版本要求", user: "被谁用", subplugin: "附属小插件" }
     const TREE_VERDICT_TEXT = { ok: "兼容", warn: "可能不兼容", unknown: "看不出来" }
 
     // 折叠：从勾中的插件往外走，一步以内总是可见，再深要它自己展开过。
@@ -2947,7 +2947,7 @@ window.__ModuleLoader__.load({
     // 布局按「关系方向」分列，而不是按离根几步：
     //   第 0 列 = 它自己要的东西（依赖 / 版本要求），第 1 列 = 勾中的插件，第 2 列 = 要它的（插件 / 接口）。
     // 同一列里先按「父节点排到第几行」取平均，再把没算出来的按名字补在末尾，保证勾选变化时顺序不乱跳。
-    const TREE_COL_OF_KIND = { dep: 0, peer: 0, plugin: 1, main: 1, user: 2, route: 2, subplugin: 2 }
+    const TREE_COL_OF_KIND = { dep: 0, peer: 0, plugin: 1, main: 1, user: 2, subplugin: 2 }
 
     function treeLayout(nodes, edges, roots) {
       const list = Array.isArray(nodes) ? nodes : []
@@ -3074,7 +3074,6 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState("")
       const [view, setView] = useState({ x: 150, y: 320, k: 1 })
       const [active, setActive] = useState("")
-      const [showRoutes, setShowRoutes] = useState(false)
       const [showUsers, setShowUsers] = useState(true) // 默认就把「谁把它当前置」摆出来：主人明确要能看见后置关系
       const [expanded, setExpanded] = useState(initial.expanded && typeof initial.expanded === "object" ? initial.expanded : {})
       const [pinned, setPinned] = useState(Array.isArray(initial.pinned) ? initial.pinned : [])
@@ -3176,10 +3175,8 @@ window.__ModuleLoader__.load({
       // 否则一屏全是 /api/…，真正想知道的前置条件被挤到看不见。
       const rawNodes = (data && Array.isArray(data.nodes)) ? data.nodes : []
       const rawEdges = (data && Array.isArray(data.edges)) ? data.edges : []
-      const hideRoutes = kind !== "compat" && !showRoutes && !query.trim()
       const hideUsers = kind !== "compat" && !showUsers && !query.trim()
       const nodes = rawNodes.filter((node) => {
-        if (hideRoutes && (node.kind === "route" || node.kind === "subplugin")) return false
         if (hideUsers && node.kind === "user") return false
         return true
       })
@@ -3317,9 +3314,6 @@ window.__ModuleLoader__.load({
             h("span", { style: { ...H, fontSize: "11px" } }, "左列=它要的、中间=勾中的、右列=要它的；蓝=插件、黄=依赖、紫=版本要求、绿=被谁用；线按「要求方」上色（同一节点的前置线同色）、橙边=不满足、灰点=看不出来；点节点展开下一层，右下角小圆钉住它只看这条线"),
             h("div", { style: { ...row, marginLeft: "10px" } },
               h("button", { type: "button", style: kind === "compat" ? chipOnN : chipN, title: "这棵树本来就是相关性视图；点一下看兼容性，再点回来", onClick: () => setKind(kind === "compat" ? "plugin" : "compat") }, kind === "compat" ? "兼容性 ✓" : "兼容性"),
-              kind === "plugin"
-                ? h("button", { type: "button", style: showRoutes ? chipOn : chipBtn, title: "本插件自己注册在本机 HTTP 上的接口（只给这个面板用，别的插件不会调用）；打开只是让你看清接口怎么挂的，默认关", onClick: () => setShowRoutes(!showRoutes) }, showRoutes ? "收起自己的接口" : "显示自己的接口")
-                : null,
               kind === "plugin"
                 ? h("button", { type: "button", style: showUsers ? chipOn : chipBtn, title: "显示「哪些插件把它当前置条件」（后置关系）", onClick: () => setShowUsers(!showUsers) }, showUsers ? "显示后置 ✓" : "显示后置")
                 : null),

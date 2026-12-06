@@ -961,10 +961,11 @@ await step('附属小插件：清单、标注自检、两棵树都能读，关�
   const pluginTree = await call('/dsh-modpack-kit/api/tree/plugin?names=' + encodeURIComponent('dsh-modpack-kit'))
   assert.equal(pluginTree.code, 200, '插件树 200')
   assert.ok(pluginTree.data.roots.includes('plugin:dsh-modpack-kit'), '勾了谁，根就该是谁')
-  assert.ok(pluginTree.data.nodes.length >= 10, '插件树节点太少了')
-  assert.ok(pluginTree.data.edges.length >= 8, '插件树连边太少了')
+  assert.ok(pluginTree.data.nodes.length >= 4, '插件树节点太少了')
+  assert.ok(pluginTree.data.edges.length >= 3, '插件树连边太少了')
+  // 接口列已经整体删掉（主人判定纯噪音）：服务端不该再产出 route 节点
   const hasRoute = pluginTree.data.nodes.some((n) => n.kind === 'route')
-  assert.ok(hasRoute, '插件树里要有「接口」这一类节点')
+  assert.equal(hasRoute, false, '接口节点应该已经删干净')
   const hasSub = pluginTree.data.nodes.filter((n) => n.kind === 'subplugin').length
   assert.equal(hasSub, 3, '三个附属小插件都要出现在树里')
   // 勾一个本机没装的：只有声明可看，要如实标「看不出来」，不能假装兼容
