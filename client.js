@@ -3548,6 +3548,8 @@ window.__ModuleLoader__.load({
         return () => { alive = false }
       }, [])
       useEffect(() => { cached.subFold = { ...subFold } }, [subFold])
+      // 切页签 / 从 DSH 的插件页或市场改了启停回来后，立刻重读一次，不等 8 秒轮询。
+      useEffect(() => { try { load(true) } catch {} }, [tab])
       const [query, setQuery] = useState(cached.query || "")
       // props.snapshot 可以直接塞一份列表进来（测试 / 预渲染用）；平时走 /plugins
       const [data, setData] = useState(cached.data || (props && props.snapshot) || null)
@@ -3755,13 +3757,28 @@ window.__ModuleLoader__.load({
         })
       }
 
+      // 服务端在「有 agent 正在运行」时会回 409；这里问一句，确认后带上标记重发。
+      // 跟插件市场同一个规矩：不强行打断，先让人知道。
+      const withAgentConfirm = async (run, what) => {
+        try {
+          return await run({})
+        } catch (e) {
+          const payload = (e && e.data) || null
+          if (!e || e.status !== 409 || !payload || payload.agentsBusy !== true) throw e
+          const list = (payload.runningAgents || []).join("、") || "有 agent"
+          const yes = window.confirm("有 agent 正在运行（" + list + "）。\n" + what + "会替换插件文件，可能打断它。\n\n仍然继续？")
+          if (!yes) throw new Error("已取消：等你确认了再" + what)
+          return await run({ confirmAgentsRunning: true })
+        }
+      }
+
       const startBulk = async () => {
         if (!askBulk) return
         setBusy("bulk")
         setError("")
         setMsg("")
         try {
-          const res = await api("/plugins/update-all", { names: askBulk.names })
+          const res = await withAgentConfirm((extra) => api("/plugins/update-all", { names: askBulk.names, ...extra }), "批量更新")
           setMsg("已开始一键更新 " + ((res.names || []).length) + " 个插件：进度在悬浮窗里，装完要重启 DSH 生效")
           setAskBulk(null)
           if (res.job) setWatching(true)
@@ -3839,7 +3856,7 @@ window.__ModuleLoader__.load({
         setError("")
         setMsg("")
         try {
-          const res = await api("/plugins/reinstall", { name: item.name, version: version || undefined, keepConfig: ask.keepConfig })
+          const res = await withAgentConfirm((extra) => api("/plugins/reinstall", { name: item.name, version: version || undefined, keepConfig: ask.keepConfig, ...extra }), "重装")
           const label = (res.job && res.job.label) || ("重装 " + item.name)
           setMsg("已开始" + label + "：进度在悬浮窗里，装完要重启 DSH 生效")
           setAsk(null)
@@ -3968,8 +3985,11 @@ window.__ModuleLoader__.load({
             item.hasConfig ? chipTag("有配置", "") : null),
           item.description ? h("div", { style: { ...hint, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, item.description) : null),
         h("div", { style: { display: "flex", gap: "4px", flexWrap: "wrap", justifyContent: "flex-end", maxWidth: compact ? "150px" : "240px" } },
-          item.hasUpdate ? actionBtn("更新", () => openAsk(item, "latest"), { primary: true, disabled: busy !== "", title: "按插件市场的版本重装一次（" + item.latestVersion + "）" }) : null,
-          actionBtn("重装", () => openAsk(item, item.latestVersion && item.hasUpdate ? "latest" : "current"), { disabled: busy !== "", title: "先卸载再安装；可以选要不要保留本机配置" }),
+          item.followParent === true
+            ? h("span", { style: { ...hint, alignSelf: "center" } }, item.staleVersion ? "随主包更新（有新版 " + item.latestVersion + "）" : "随主包更新")
+            : null,
+          item.followParent === true ? null : (item.hasUpdate ? actionBtn("更新", () => openAsk(item, "latest"), { primary: true, disabled: busy !== "", title: "按插件市场的版本重装一次（" + item.latestVersion + "）" }) : null),
+          item.followParent === true ? null : actionBtn("重装", () => openAsk(item, item.latestVersion && item.hasUpdate ? "latest" : "current"), { disabled: busy !== "", title: "先卸载再安装；可以选要不要保留本机配置" }),
           item.isDirect === false ? null : actionBtn(item.enabled ? "禁用" : "启用", () => toggle(item), { disabled: busy !== "", danger: item.enabled, title: "写下停用状态，下次启动 DSH 生效" }),
           actionBtn("目录", () => reveal(item), { title: "在资源管理器里打开这个插件的目录" })))
 

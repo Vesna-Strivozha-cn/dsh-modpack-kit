@@ -3679,11 +3679,55 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
   {
     const src = fs.readFileSync(fileURLToPath(new URL('../lib/plugin-manager.mjs', import.meta.url)), 'utf8')
     assert(src.includes("String(target.latest || target.latestVersion || '')"), '读目标版本要兼容 latestVersion（曾就读 target.latest 导致空版本）')
-    assert(src.includes("(to ? installed === to : installed !== before)"), '没给目标版本时，必须「版本变了」才算核验通过')
+    assert(src.includes('to ? installed === to : installed !== before'), '没给目标版本时，必须「版本变了」才算核验通过')
+    assert(src.includes("sourceSpec\n        ? (installed !== before || headAfter !== headBefore)"), 'git/tar 来源按 spec 重拉，核验要看版本或 gitHead 变没变')
     const cli = fs.readFileSync(fileURLToPath(new URL('../client.js', import.meta.url)), 'utf8')
     assert(cli.includes('if (verified.length) {'), '客户端要在任务结束时立刻把已核对的行摘掉')
     assert(cli.includes('hasUpdate: false, version: installedOf.get(item.name)'), '摘的时候要顺带把版本号改成磁盘上的新版本')
     results.push(['ok', '一键更新：目标版本读 latestVersion，同版本重装不算更新，跑完就地摘行', ''])
+  }
+
+  // 子包不单独更新：父插件升级时整棵依赖树一起换，单独列进可更新会自相矛盾
+  {
+    const pm = fs.readFileSync(fileURLToPath(new URL('../lib/plugin-manager.mjs', import.meta.url)), 'utf8')
+    const cli = fs.readFileSync(fileURLToPath(new URL('../client.js', import.meta.url)), 'utf8')
+    assert(pm.includes('const subPackage = item.isDirect === false'), '要能认出子包（跟随父插件）')
+    assert(pm.includes('const hasUpdate = !subPackage && staleVersion'), '子包不能标成可更新')
+    assert(pm.includes('followParent: subPackage'), '行上要带 followParent 给界面')
+    assert(pm.includes('item.isDirect !== false &&'), '一键更新的候选要排除子包')
+    assert(cli.includes('随主包更新'), '子包行要说明「随主包更新」，不给单独更新按钮')
+    assert(cli.includes('}, [tab])'), '切页签要立刻重读，跟插件市场自己的页面同步')
+    results.push(['ok', '子包：不单独更新、行内说明随主包、切页签立刻同步', ''])
+  }
+
+  // 更新与重装都要把插件里的自定义配置保住（CLI 有时会顺手抹掉 patch 里那一块）
+  {
+    const pm = fs.readFileSync(fileURLToPath(new URL('../lib/plugin-manager.mjs', import.meta.url)), 'utf8')
+    const stub = fs.readFileSync(fileURLToPath(new URL('../dev/tools/cli-stub.cjs', import.meta.url)), 'utf8')
+    assert(pm.includes('export function patchBlockOf(profileDir, name)'), '要能把插件在配置层那一块抄下来')
+    assert(pm.includes('export function restorePatchBlock(profileDir, name, block)'), '丢了要能补回')
+    assert(pm.includes('const restoredConfig = restorePatchBlock(profileDir, name, patchBlock)'), '更新后要把配置补回')
+    assert(pm.includes('configRestored'), '重装要报告配置有没有补回')
+    assert(stub.includes('stripPatchBlock'), '桩要能模拟「CLI 把配置抹掉」')
+    results.push(['ok', '更新/重装：自定义配置块会被抄走并在丢失时补回', ''])
+  }
+
+  // 与插件市场对齐的两条：有 agent 在跑要拦一下；git 来源按 spec 重拉
+  {
+    const idx = fs.readFileSync(fileURLToPath(new URL('../index.js', import.meta.url)), 'utf8')
+    const cli = fs.readFileSync(fileURLToPath(new URL('../client.js', import.meta.url)), 'utf8')
+    const pm = fs.readFileSync(fileURLToPath(new URL('../lib/plugin-manager.mjs', import.meta.url)), 'utf8')
+    assert(idx.includes("ctx.get('agents')"), '要读宿主的 agents 服务')
+    assert(idx.includes("agent.status !== 'running'"), '只看 running 的 agent（其它状态一律当没在跑）')
+    assert(idx.includes('const blockedByAgents'), '统一一个拦截函数')
+    assert(idx.includes('body.confirmAgentsRunning === true'), '没带确认就拦（带了 true 才放行）')
+    assert(idx.includes("agentsBusy: true"), '409 要带 agentsBusy 给界面识别')
+    assert(cli.includes('const withAgentConfirm'), '界面要弹一句确认再重试')
+    assert(cli.includes('confirmAgentsRunning: true'), '确认后重试要带这个字段')
+    assert(idx.includes("kind !== 'git' && kind !== 'archive' && kind !== 'url'"), '点名更新要允许 git/tar 来源')
+    assert(pm.includes('const spec = sourceSpec || (to ? name +'),
+      '来源更新按原 spec 重拉'.replace('按原 spec 重拉', '重拉一次'))
+    results.push(['ok', '跟市场对齐：有 agent 在跑要拦、git/tar 来源按 spec 重拉', ''])
   }
 
   // 页签 id 只能有一份真相：MANAGER_TABS 里是 "update"，别的地方写 "updated" 就渲染不出来
@@ -3779,7 +3823,8 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     const pm = fs.readFileSync(new URL('../lib/plugin-manager.mjs', import.meta.url), 'utf8')
     const idx = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
     const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-    assert(pm.includes('const verified = Boolean(installed) && (to ? installed === to : installed !== before)'), '要以装完的真实版本判定是否更新成功（没给目标版本时也必须真的变了）')
+    assert(pm.includes('const verified = Boolean(installed) && (sourceSpec'), '要以装完的真实版本判定是否更新成功（没给目标版本时也必须真的变了）')
+    assert(pm.includes('installed !== before || headAfter !== headBefore'), 'git/tar 来源要按 gitHead 或版本变化判成功')
     assert(pm.includes('changed: installed !== before'), '要记录版本是否真的变了')
     assert(pm.includes('const unverified = okRows.filter((row) => row.verified === false)'), '要单独统计版本没变的')
     assert(idx.includes('verifiedNames: (result.results || []).filter((row) => row.ok && row.verified)'), '任务结果要带「真更新了」的名字')

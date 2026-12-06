@@ -44,7 +44,34 @@ if (mode === 'young' && !releaseAgeOff) {
   process.exit(1)
 }
 
+// 部分版本的真 CLI 在 remove 时会把配置层里那行（连同它的 config）一起删掉，
+// 这里照样模拟：测试要证明「重装前抄下来的配置块会被补回去」。
+const stripPatchBlock = (name) => {
+  const file = path.join(profileDir, 'cordis.patch.yml')
+  let text = ''
+  try { text = fs.readFileSync(file, 'utf8') } catch { return }
+  const lines = text.split(/\r?\n/)
+  const starts = []
+  for (let i = 0; i < lines.length; i += 1) if (/^-(?:\s|$)/.test(lines[i])) starts.push(i)
+  const keep = []
+  let cursor = 0
+  for (let index = 0; index < starts.length; index += 1) {
+    const start = starts[index]
+    const end = index + 1 < starts.length ? starts[index + 1] : lines.length
+    const block = lines.slice(start, end).join('\n')
+    const idMatch = /^-\s+id:\s*(.+)$/m.exec(block)
+    const id = idMatch ? idMatch[1].trim().replace(/^['"]|['"]$/g, '') : ''
+    const nameMatch = /^\s+name:\s*(.+)$/m.exec(block)
+    const pkg = nameMatch ? nameMatch[1].trim().replace(/^['"]|['"]$/g, '') : ''
+    if (id === name || pkg === name) { keep.push(...lines.slice(cursor, start)); cursor = end }
+  }
+  keep.push(...lines.slice(cursor))
+  const next = keep.join('\n').replace(/\s+$/, '')
+  fs.writeFileSync(file, next === '' ? '[]\n' : next + '\n')
+}
+
 if (verb === 'remove') {
+  stripPatchBlock(parseSpec(spec).name)
   const { name } = parseSpec(spec)
   fs.rmSync(path.join(profileDir, 'node_modules', name), { recursive: true, force: true })
   process.stdout.write('stub: removed ' + name + '\n')

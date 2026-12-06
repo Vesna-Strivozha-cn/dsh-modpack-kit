@@ -127,6 +127,8 @@ export default {
         pluginVersion: VERSION,
         // 测试模式：界面据此在顶部挂一个橙色标记，免得有人以为真装了东西
         testMode: testModeOn(config),
+        runningAgents: runningAgentIds().ids,
+        agentGuardAvailable: runningAgentIds().available,
         // 配色：id + 两个实色 + 算好的 CSS 变量，界面直接挂到 :root 上。
         // native（跟宿主黑白）时 vars 是空的，界面据此什么都不注入。
         theme: (() => {
@@ -218,6 +220,38 @@ export default {
         }
       } catch {}
       return false
+    }
+
+    // —— 有 agent 在跑时先问一句（跟插件市场同一个判断：agents 服务 list() 里 status === 'running'）——
+    // 更新/重装/启停会替换插件文件或改加载名单，正在运行的 agent 手里还攥着旧代码。
+    const runningAgentIds = () => {
+      let service
+      try { service = ctx.get('agents') } catch { service = undefined }
+      if (service === undefined || service === null) return { available: false, ids: [] }
+      let listed
+      try { listed = service.list() } catch { return { available: false, ids: [] } }
+      if (!Array.isArray(listed)) return { available: false, ids: [] }
+      const ids = []
+      for (const agent of listed) {
+        if (!agent || typeof agent !== 'object' || agent.status !== 'running') continue
+        const id = typeof agent.id === 'string' && agent.id ? agent.id : 'agent'
+        if (!ids.includes(id)) ids.push(id)
+      }
+      return { available: true, ids }
+    }
+    // 返回 true 表示已经回过 409，调用方别再往下走
+    const blockedByAgents = (res, body, what) => {
+      const guard = runningAgentIds()
+      if (guard.ids.length === 0) return false
+      if (body && body.confirmAgentsRunning === true) return false
+      json(res, 409, {
+        ok: false,
+        agentsBusy: true,
+        runningAgents: guard.ids,
+        error: '有 agent 正在运行（' + guard.ids.join('、') + '），' + what + '会替换插件文件，可能打断它。等它跑完，或确认后继续。',
+        hint: '确认继续就在请求里带 confirmAgentsRunning: true',
+      })
+      return true
     }
 
     function route(pathname, handler) {
@@ -1560,6 +1594,7 @@ const COVER_MAX_BYTES = 300 * 1024
     route('/dsh-modpack-kit/api/plugins/toggle', async (req, res) => {
       if (!needPost(req, res)) return
       const body = await readJsonBody(req)
+      if (blockedByAgents(res, body, '启停')) return
       const name = typeof body.name === 'string' ? body.name.trim() : ''
       if (!isValidPluginName(name)) { json(res, 400, { ok: false, error: '插件名不合法' }); return }
       if (typeof body.enabled !== 'boolean') { json(res, 400, { ok: false, error: 'enabled 要给 true 或 false' }); return }
@@ -1611,6 +1646,7 @@ const COVER_MAX_BYTES = 300 * 1024
     route('/dsh-modpack-kit/api/plugins/update-all', async (req, res) => {
       if (!needPost(req, res)) return
       const body = await readJsonBody(req)
+      if (blockedByAgents(res, body, '批量更新')) return
       const dir = profileDir()
       let items = []
       try { items = listManaged(dir, config).items } catch (error) {
@@ -1619,7 +1655,19 @@ const COVER_MAX_BYTES = 300 * 1024
       }
       const wanted = Array.isArray(body.names) ? body.names.map((name) => String(name || '').trim()).filter(Boolean) : []
       let targets = updatableItems(items)
-      if (wanted.length) targets = targets.filter((item) => wanted.includes(item.name))
+      if (wanted.length) {
+        targets = targets.filter((item) => wanted.includes(item.name))
+        // 点名更新时允许 git / 直链 tar 来源：更新方式是按原 spec 重新拉一次
+        // （注册表来源的插件不在 wanted 里时不会被动到）
+        for (const item of items) {
+          if (!wanted.includes(item.name)) continue
+          if (targets.some((row) => row.name === item.name)) continue
+          const kind = String(item.installKind || '')
+          if (kind !== 'git' && kind !== 'archive' && kind !== 'url') continue
+          if (item.enabled === false || item.isDirect === false) continue
+          targets.push({ ...item, latest: '', spec: item.installSpec })
+        }
+      }
       if (!targets.length) {
         json(res, 400, {
           ok: false,
@@ -1650,7 +1698,7 @@ const COVER_MAX_BYTES = 300 * 1024
             profileDir: dir,
             profile: profileName(config),
             config,
-            targets: targets.map((item) => ({ name: item.name, latest: item.latest })),
+            targets: targets.map((item) => ({ name: item.name, latest: item.latest, latestVersion: item.latestVersion, spec: item.spec || (item.installSpec && item.installSpec) || '' })),
             isCancelled: () => Boolean(job.cancelled),
             onProgress: (info) => {
               if (job.cancelled) return
@@ -1708,6 +1756,7 @@ const COVER_MAX_BYTES = 300 * 1024
     route('/dsh-modpack-kit/api/plugins/reinstall', async (req, res) => {
       if (!needPost(req, res)) return
       const body = await readJsonBody(req)
+      if (blockedByAgents(res, body, '重装')) return
       const name = typeof body.name === 'string' ? body.name.trim() : ''
       if (!isValidPluginName(name)) { json(res, 400, { ok: false, error: '插件名不合法' }); return }
       const wanted = typeof body.version === 'string' ? body.version.trim() : ''
