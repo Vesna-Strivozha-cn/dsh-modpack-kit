@@ -3320,7 +3320,12 @@ await testAsync("插件树：勾中的插件要摊开自己的前置条件，长
   assertEqual(cli.includes('const ink = night ? "#F2F4F8"'), true, '夜间模式要换一套字色')
   assertEqual(cli.includes('const nodeFill = night ? "#1D2126"'), true, '夜间模式节点底要变深')
   assertEqual(cli.includes('const canvasBg = night ? "#14171B"'), true, '夜间模式画布要黑底')
-  assertEqual(cli.includes('night ? "夜间模式：开" : "夜间模式：关"'), true, '开关文案要写清楚')
+  assertEqual(cli.includes('const night = true'), true, '插件树固定深色，不再给开关')
+  // 可选版本要求（peerDependenciesMeta.optional）不能算「缺前置」，否则 cc-safety-net 这种写两条可选 peer 的会被误报「缺 2」
+  assertEqual(graphSrc.includes('optional: Boolean((record.peerMeta || {})[peerName]'), true, '要把可选版本要求标出来')
+  assertEqual(graphSrc.includes("item.kind === 'peer' && !item.installed && !item.optional"), true, '缺失只算必需的版本要求')
+  assertEqual(graphSrc.includes('item.peerMeta && item.peerMeta[name] && item.peerMeta[name].optional'), true, '候选行的缺失也要跳过可选')
+  assertEqual(cli.includes('夜间模式：开'), false, '夜间开关要彻底去掉，别留按钮')
   assertEqual(cli.includes('const ink = night ? "#F2F4F8" : "#1F2329"'), true, '白天/夜间两套字色互不影响')
   assertEqual(cli.includes('const nodeFill = night ? "#1D2126" : "#FFFFFF"'), true, '白天节点是白卡，不跟宿主混')
   assertEqual(cli.includes('background: night ? "#14171B" : "#FFFFFF"'), true, '整块浮层底色也要跟着切')

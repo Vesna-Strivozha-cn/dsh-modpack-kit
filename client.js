@@ -3070,12 +3070,14 @@ window.__ModuleLoader__.load({
       const [pinned, setPinned] = useState(Array.isArray(initial.pinned) ? initial.pinned : [])
       const [onlyIssues, setOnlyIssues] = useState(initial.onlyIssues === true)
       const [linesOnTop, setLinesOnTop] = useState(initial.linesOnTop === true)
-      const [night, setNight] = useState(initial.night === true) // 夜间：黑底，节点与文字换深色那套
+      // 插件树固定用深色那套：白天背景下相关性（哪些线连着谁）根本看不出来，
+      // 所以不再给开关，省得主人误关。
+      const night = true
       const [query, setQuery] = useState("")
       const holder = useRef(null)
       const drag = useRef(null)
 
-      useEffect(() => { treeUi.value = { picked, query: pickQuery, view: kind, expanded, pinned, onlyIssues, linesOnTop, night } }, [picked, pickQuery, kind, expanded, pinned, onlyIssues, linesOnTop, night])
+      useEffect(() => { treeUi.value = { picked, query: pickQuery, view: kind, expanded, pinned, onlyIssues, linesOnTop } }, [picked, pickQuery, kind, expanded, pinned, onlyIssues, linesOnTop])
 
       // 先拿候选：已装的 + 市场里支持的（都是只读声明，不联网）
       useEffect(() => {
@@ -3330,7 +3332,6 @@ window.__ModuleLoader__.load({
             h("button", { type: "button", style: chipN, onClick: () => zoom(0.8) }, "缩小"),
             h("button", { type: "button", style: chipN, disabled: busy, onClick: () => load(kind, picked) }, busy ? "刷新中…" : "刷新"),
             h("button", { type: "button", style: linesOnTop ? chipOn : chipBtn, title: "连线压在节点上面更清楚，压在下面不挡字", onClick: () => setLinesOnTop(!linesOnTop) }, linesOnTop ? "连线在上" : "连线在下"),
-            h("button", { type: "button", style: night ? chipOn : chipBtn, title: "整块浮层换深色那套（白天的颜色不受影响，两套各存各的）", onClick: () => setNight(!night) }, night ? "夜间模式：开" : "夜间模式：关"),
             h("button", { type: "button", style: btn, onClick: props.onClose }, "关闭")),
           h("div", { style: { flex: 1, display: "flex", minHeight: 0 } },
             h("div", { style: { width: "272px", flexShrink: 0, borderRight: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", display: "flex", flexDirection: "column", gap: "6px", padding: "10px" } },
