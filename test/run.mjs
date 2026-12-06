@@ -3654,7 +3654,13 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     assert(idx.includes("route('/dsh-modpack-kit/api/plugins/check-updates'"), '要有检查更新的接口')
     assert(idx.includes('syncCatalog(config, { force: true })'), '检查更新要强制同步，不能命中缓存')
     assert(cli.includes('const checkUpdates = async (manual) =>'), '前端要有检查更新的函数')
-    assert(cli.includes('checkUpdates(false)'), '页面第一次打开要自动查一次')
+    // 自动查移交给了服务端（启动 8 秒后自己发起），页面挂载只「接上已有任务」，不再二次发请求
+    assert(!cli.includes('checkUpdates(false)'), '页面挂载时不该再自动发一次检查请求（会和服务端启动那次撞成两个任务）')
+    assert(cli.includes('const running = (data.jobs || []).some((job) => job.kind === "update"'), '页面挂载要能接上正在跑的检查任务')
+    assert(idx.includes('const startUpdateCheck = ({ auto = false } = {}) =>'), '检查更新要收成一个可复用的入口')
+    assert(idx.includes("if (existing.kind === 'update' && existing.status === 'running') return { job: existing, reused: true }"), '同一时刻只能有一个检查更新任务')
+    assert(idx.includes('const scheduleStartupCheck = () =>'), '启动后要自动查一次')
+    assert(idx.includes('if (config.enabled === false || testModeOn(config) || autoSyncDone.updates) return'), '关掉插件或测试模式或本次已查过，都不跑启动检查')
     assert(cli.includes('onClick: () => checkUpdates(true)'), '可更新栏要能手动再查')
     assert(cli.includes('"检查更新")'), '按钮文案要是「检查更新」')
     results.push(['ok', '插件管理：打开即查更新，可更新栏可手动刷新', ''])
@@ -3743,7 +3749,7 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
   {
     const src = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
     assert(src.includes("void (async () => {"), '检查更新要放后台跑，别再 await 在请求里')
-    assert(src.includes("json(res, 200, { ok: true, job: publicJob(job), accepted: true })"), '接口要立刻把任务回给前端')
+    assert(src.includes("json(res, 200, { ok: true, job: publicJob(job), accepted: true, reused })"), '接口要立刻把任务回给前端（并告诉是不是复用了已有任务）')
     assert(src.includes("if (job.kind === 'update' && job.data === null)"), '只读任务取消要立刻生效')
     assert(src.includes("throw new JobCancelled('已取消')"), '同步中途被取消要能中断')
     results.push(['ok', '检查更新：后台任务 + 立刻取消（不再卡在 10%）', ''])

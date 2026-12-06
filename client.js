@@ -3513,13 +3513,21 @@ window.__ModuleLoader__.load({
       const [subFold, setSubFold] = useState(() => ({ ...(cached.subFold || {}) }) )
       const [bulk, setBulk] = useState(null)
       const [checking, setChecking] = useState(false)
-      const [autoChecked, setAutoChecked] = useState(false)
       useEffect(() => {
-        // 第一次打开插件管理页就查一次；同一页面里不重复查（重进页面才重新查）
-        if (autoChecked) return
-        setAutoChecked(true)
-        checkUpdates(false)
-      }, [autoChecked])
+        // 检查更新只在「启动后自动跑一次」（服务端 8 秒后自己发起）或用户手点时发生。
+        // 页面挂载时不再自己发请求——那会和启动那次撞成两个任务，悬浮窗与页面各显示一个进度。
+        // 这里只做一件事：如果已经有一个「检查插件更新」在跑，接上它（让悬浮窗显示进度）。
+        let alive = true
+        fetch(API + "/jobs")
+          .then((res) => res.json())
+          .then((data) => {
+            if (!alive) return
+            const running = (data.jobs || []).some((job) => job.kind === "update" && job.status === "running")
+            if (running) setWatching(true)
+          })
+          .catch(() => {})
+        return () => { alive = false }
+      }, [])
       useEffect(() => { cached.subFold = { ...subFold } }, [subFold])
       const [query, setQuery] = useState(cached.query || "")
       // props.snapshot 可以直接塞一份列表进来（测试 / 预渲染用）；平时走 /plugins

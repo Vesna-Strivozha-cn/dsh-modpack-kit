@@ -1482,19 +1482,13 @@ const COVER_MAX_BYTES = 300 * 1024
 
     // 检查更新：强制同步一次插件市场目录（不强制会命中 6 小时缓存，等于没查），再逐个比对版本。
     // 页面第一次打开会自动调一次，可更新那一栏也能手动点。
-    route('/dsh-modpack-kit/api/plugins/check-updates', async (req, res) => {
-      if (!needPost(req, res)) return
-      const body = await readJsonBody(req).catch(() => ({}))
-      const auto = body && body.auto === true
-      if (auto && autoSyncDone.updates) {
-        json(res, 200, { ok: true, skipped: true, reason: '本次启动已经自动查过一次更新', note: '要再查请点「检查更新」' })
-        return
-      }
-      if (auto) autoSyncDone.updates = true
-      if (testModeOn(config)) {
-        const view = listManaged(profileDir(), config)
-        json(res, 200, { ok: true, test: true, note: testNote('检查插件更新'), checked: view.items.length, updates: [], testedAt: new Date().toISOString() })
-        return
+    // 检查更新：只有这一个入口。启动时自动跑一次、页面里手动点也走这里，
+    // 同一时刻只允许一个「检查插件更新」任务在跑（重复触发直接复用现有任务，
+    // 以前自动 + 手动会各起一个任务，悬浮窗和页面各显示一个进度，看起来像重复了）。
+    // 返回 { job, reused }
+    const startUpdateCheck = ({ auto = false } = {}) => {
+      for (const existing of jobs.values()) {
+        if (existing.kind === 'update' && existing.status === 'running') return { job: existing, reused: true }
       }
       const job = createJob('update', '检查插件更新')
       // 同步市场目录是网络活，放后台跑：接口立刻把任务回给前端，进度和「终止」都走 /jobs。
@@ -1502,14 +1496,11 @@ const COVER_MAX_BYTES = 300 * 1024
       void (async () => {
         try {
           job.pct = 10
-          job.note = '正在同步插件市场目录'
+          job.note = auto ? '启动后自动检查插件更新（正在同步市场目录）' : '正在同步插件市场目录'
           if (job.cancelled) throw new JobCancelled('已取消')
-          // 网络这一段没有真实进度：10 → 55 慢慢爬，至少让人看出它在动，而不是卡在 10%
           const waitStart = Date.now()
           const creep = setInterval(() => {
             if (job.status !== 'running') return
-            // 网络这段没有真实进度：10 → 88 慢慢爬，并且把「已等几秒」写进说明，
-            // 否则一到 55 不动就会以为又卡死了
             job.pct = Math.min(88, Number(job.pct || 0) + 3)
             const waited = Math.round((Date.now() - waitStart) / 1000)
             if (waited >= 3) job.note = '正在同步插件市场目录（已等 ' + waited + ' 秒）'
@@ -1530,7 +1521,7 @@ const COVER_MAX_BYTES = 300 * 1024
           job.pct = 100
           job.status = 'done'
           job.note = updates.length ? '有 ' + updates.length + ' 个插件可以更新' : '都是最新版'
-          job.data = { updates, checkedAt: new Date().toISOString(), catalog: { ok: !(synced && synced.ok === false), count: (synced && synced.count) || 0, source: (synced && synced.source) || '' } }
+          job.data = { updates, auto, checkedAt: new Date().toISOString(), catalog: { ok: !(synced && synced.ok === false), count: (synced && synced.count) || 0, source: (synced && synced.source) || '' } }
         } catch (error) {
           job.pct = 100
           if (error && error.name === 'JobCancelled') {
@@ -1545,7 +1536,25 @@ const COVER_MAX_BYTES = 300 * 1024
           job.finishedAt = new Date().toISOString()
         }
       })()
-      json(res, 200, { ok: true, job: publicJob(job), accepted: true })
+      return { job, reused: false }
+    }
+
+    route('/dsh-modpack-kit/api/plugins/check-updates', async (req, res) => {
+      if (!needPost(req, res)) return
+      const body = await readJsonBody(req).catch(() => ({}))
+      const auto = body && body.auto === true
+      if (auto && autoSyncDone.updates) {
+        json(res, 200, { ok: true, skipped: true, reason: '本次启动已经自动查过一次更新', note: '要再查请点「检查更新」' })
+        return
+      }
+      if (auto) autoSyncDone.updates = true
+      if (testModeOn(config)) {
+        const view = listManaged(profileDir(), config)
+        json(res, 200, { ok: true, test: true, note: testNote('检查插件更新'), checked: view.items.length, updates: [], testedAt: new Date().toISOString() })
+        return
+      }
+      const { job, reused } = startUpdateCheck({ auto })
+      json(res, 200, { ok: true, job: publicJob(job), accepted: true, reused })
     })
 
     route('/dsh-modpack-kit/api/plugins/toggle', async (req, res) => {
@@ -2396,6 +2405,22 @@ const COVER_MAX_BYTES = 300 * 1024
     // 自动同步在一次 DSH 启动里只做一次（第一次进插件时），之后要再同步只能手动点。
     // 不这样做的话，过期判断 + 每次进页面都会去敲网络，用户看到的就是「一直在同步」。
     const autoSyncDone = { catalog: false, market: false, updates: false }
+    // 启动后自动查一次更新：把等待挪到用户看不到的时候（先等 8 秒避开启用/加载高峰）。
+    // 关掉本插件、测试模式、或本次启动已经查过，都不再跑。
+    const scheduleStartupCheck = () => {
+      if (config.enabled === false || testModeOn(config) || autoSyncDone.updates) return
+      autoSyncDone.updates = true
+      const timer = setTimeout(() => {
+        try {
+          if (config.enabled === false || testModeOn(config)) return
+          startUpdateCheck({ auto: true })
+        } catch (error) {
+          appendLog('startup update check failed: ' + String((error && error.message) || error))
+        }
+      }, 8000)
+      if (timer && typeof timer.unref === 'function') timer.unref()
+    }
+    scheduleStartupCheck()
     const ensureCatalog = (force) => {
       if (catalogJob) return catalogJob
       if (force !== true) {
