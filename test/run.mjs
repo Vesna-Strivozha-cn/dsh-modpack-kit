@@ -3313,7 +3313,9 @@ await testAsync("插件树：勾中的插件要摊开自己的前置条件，长
   assertEqual(graphSrc.includes('随插件自带'), true, '自带依赖要标出来')
   assertEqual(cli.includes('function treeEllipsis(text, max)'), true, '长名字要中间省略')
   assertEqual(cli.includes('const TREE_WRAP = 9'), true, '一列太长要折成并排的多列')
-  assertEqual(cli.includes('x += TREE_NODE_W + TREE_GAP_X'), true, '列坐标只由累加器推：x += 节点宽 + 列距')
+  assertEqual(cli.includes('x += TREE_NODE_W'), true, '列坐标只由累加器推：每放完一竖条 x += 节点宽')
+  assertEqual(cli.includes('x += TREE_GAP_X'), true, '换语义列时再加一次列距')
+  assertEqual(cli.includes('x += TREE_WRAP_GAP'), true, '同列折出来的竖条只加很小的折列距')
   assertEqual(cli.includes('const TREE_ROW = TREE_NODE_H + 30'), true, '行距由节点高推出来，必须大于节点高')
   assertEqual(cli.includes('const linkOn = !pinned.length || (related.has(edge.from) && related.has(edge.to))'), true, '钉住时要判断这条线两头是否都相关')
   assertEqual(cli.includes('strokeOpacity: linkOn ? 1 : 0.2'), true, '钉住时不相关的连线是半透明，跟节点一个力度')
@@ -3349,6 +3351,10 @@ await testAsync("插件树：勾中的插件要摊开自己的前置条件，长
   assertEqual(cli.includes('}, "相关性"),'), false, '相关性按钮要去掉（这棵树本来就是相关性视图）')
   assertEqual(cli.includes('const H = night ? { ...hint, color: inkSoft }'), true, '夜间提示文字要换色，别用白底那套')
   assertEqual(cli.includes('const TREE_GAP_X = 56'), true, '列距单独给一个值，必须大于节点宽')
+  // 同列太多要折成「错高穿插」的并排竖条：折列距 236（208 + 28）、换语义列 264（208 + 56）
+  assertEqual(cli.includes('const TREE_WRAP_GAP = 28'), true, '折列间距要单独给值（28，加节点宽=236）')
+  assertEqual(cli.includes('const TREE_WRAP_STAGGER = 30'), true, '折列要逐条错开半个行距')
+  assertEqual(cli.includes('const offsetY = inCol * TREE_WRAP_STAGGER'), true, '错高按第几条折列算')
 
   assertEqual(cli.includes('treeEllipsis(node.label, 24)'), true, '节点标题用中间省略')
   // 附属小插件要单独一列，否则会跟「被谁用」挤在同一列互相压住
@@ -3518,6 +3524,9 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
         }
       }
       assertEqual(overlaps, 0, '节点不许互相压住（' + JSON.stringify(counts) + ' 共 ' + boxes.length + ' 个节点）')
+      const colXs = [...new Set(boxes.map((item) => item.x))].sort((a, b) => a - b)
+      const gaps = colXs.slice(1).map((x, i) => x - colXs[i])
+      assertEqual(gaps.every((gap) => gap === 236 || gap === 264), true, '竖列间距只允许 236（折列）或 264（换语义列）：' + gaps.join(','))
     }
   }
   assertEqual(layout.placed.get('dep:shared').x, layout.placed.get('dep:deep').x, '前置排在同一列')

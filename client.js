@@ -2838,6 +2838,10 @@ window.__ModuleLoader__.load({
     const TREE_GAP_X = 56
     // 一列超过 TREE_WRAP 个就折成并排的第二个竖条，避免一条几百像素的竖线。
     const TREE_WRAP = 9
+    // 同一语义列折出来的两条竖条靠得更近（236 = 208 + 28），并且第二条整体下移半个行距，
+    // 看起来是「穿插着排」。两种偏移都小于一个节点宽/高的一半，横向仍隔 28px、纵向仍隔 56px 以上，不会叠。
+    const TREE_WRAP_GAP = 28
+    const TREE_WRAP_STAGGER = 30
     const TREE_KIND_COLOR = { plugin: "var(--mp-primary, #4C7DF0)", dep: "var(--mp-warn, #B08900)", peer: "var(--mp-accent, #8B5CF6)", user: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", subplugin: "var(--mp-accent, #8B5CF6)", main: "var(--mp-primary, #4C7DF0)", ok: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", warn: "var(--mp-warn, #E0771B)", unknown: "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))" }
     const TREE_KIND_TEXT = { plugin: "插件", dep: "依赖", peer: "版本要求", user: "被谁用", subplugin: "附属小插件" }
     const TREE_VERDICT_TEXT = { ok: "兼容", warn: "可能不兼容", unknown: "看不出来" }
@@ -3011,13 +3015,25 @@ window.__ModuleLoader__.load({
       }
       const placed = new Map()
       let x = 24
+      // 同一个语义列的折列：间距小、逐条错开半个行距（穿插）；换语义列时才用正常列距。
+      let lastCol = null
+      let inCol = 0
       for (const chunk of chunks) {
+        if (chunk.col !== lastCol) {
+          if (lastCol !== null) x += TREE_GAP_X
+          lastCol = chunk.col
+          inCol = 0
+        } else {
+          x += TREE_WRAP_GAP
+        }
+        const offsetY = inCol * TREE_WRAP_STAGGER
         chunk.items.forEach((node, index) => {
-          placed.set(node.id, { node, c: chunk.col, x, y: 24 + index * TREE_ROW })
+          placed.set(node.id, { node, c: chunk.col, x, y: 24 + offsetY + index * TREE_ROW })
         })
-        x += TREE_NODE_W + TREE_GAP_X
+        inCol += 1
+        x += TREE_NODE_W
       }
-      return { placed, roots: rootIds, width: x, height: 24 + Math.max(0, ...chunks.map((chunk) => chunk.items.length)) * TREE_ROW }
+      return { placed, roots: rootIds, width: x, height: 24 + Math.max(0, ...chunks.map((chunk) => chunk.items.length)) * TREE_ROW + TREE_WRAP_STAGGER * 2 }
     }
 
     // 名字用「中间省略」：长名字前面几个字都一样（dsh-plugin-wallpaper-…）时，
