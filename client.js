@@ -2831,13 +2831,13 @@ window.__ModuleLoader__.load({
     // 布局照 AE2 的配方树：SVG 分列、滚轮围绕鼠标缩放、按住空白拖动，点节点看详情。
     const TREE_NODE_W = 208
     const TREE_NODE_H = 56
-    const TREE_COL = 340
-    const TREE_ROW = 86
-    // 排版常量：一列超过 TREE_WRAP 个就折成并排的第二列；折出来的相邻两列用更小的间距，
-    // 并整体错开半个行距，两列看起来是「穿插」着排，而不是一条几百像素的竖线。
+    // 行距必须 > 节点高，否则上下两行会压住；列距必须 > 节点宽，同理。
+    // 所有坐标都由「节点高 + 行距」「节点宽 + 列距」这两个累加器推出来（见 treeLayout），
+    // 不再为「这次节点多了几个」做特殊偏移，所以数据量再大也不会叠。
+    const TREE_ROW = TREE_NODE_H + 30
+    const TREE_GAP_X = 56
+    // 一列超过 TREE_WRAP 个就折成并排的第二个竖条，避免一条几百像素的竖线。
     const TREE_WRAP = 9
-    const TREE_WRAP_GAP = 236
-    const TREE_WRAP_STAGGER = 30
     const TREE_KIND_COLOR = { plugin: "var(--mp-primary, #4C7DF0)", dep: "var(--mp-warn, #B08900)", peer: "var(--mp-accent, #8B5CF6)", user: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", subplugin: "var(--mp-accent, #8B5CF6)", main: "var(--mp-primary, #4C7DF0)", ok: "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))", warn: "var(--mp-warn, #E0771B)", unknown: "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))" }
     const TREE_KIND_TEXT = { plugin: "插件", dep: "依赖", peer: "版本要求", user: "被谁用", subplugin: "附属小插件" }
     const TREE_VERDICT_TEXT = { ok: "兼容", warn: "可能不兼容", unknown: "看不出来" }
@@ -2954,94 +2954,70 @@ window.__ModuleLoader__.load({
     // 同一列里先按「父节点排到第几行」取平均，再把没算出来的按名字补在末尾，保证勾选变化时顺序不乱跳。
     const TREE_COL_OF_KIND = { dep: 0, peer: 0, plugin: 1, main: 1, user: 2, subplugin: 3 }
 
+    /**
+     * 插件树布局：把节点摆成「前置 ← 勾中的 → 被用 → 附属」几列。
+     *
+     * 只有一条硬约束：**同一列里第 i 个节点的 y = i ×（节点高 + 固定行距），第 k 个横向分组的
+     * x = 上一列右边缘 + 固定列距**。所有坐标都从这两个累加器推出来，不再为「这次多了几个」
+     * 做特殊处理，所以任何数据量下都不会叠在一起。
+     */
     function treeLayout(nodes, edges, roots) {
       const list = Array.isArray(nodes) ? nodes : []
       const link = Array.isArray(edges) ? edges.filter((edge) => list.some((n) => n.id === edge.from) && list.some((n) => n.id === edge.to)) : []
       const rootIds = Array.isArray(roots) && roots.length ? roots : list.filter((node) => node.kind === "plugin" || node.kind === "main").map((node) => node.id)
-      const col = new Map()
+
+      // 第 1 步：定语义列。勾中的在中间，左边是它要的，右边是要它的，附属再往右一格。
+      const colOf = new Map()
       for (const node of list) {
-        const fallback = TREE_COL_OF_KIND[node.kind] === undefined ? 1 : TREE_COL_OF_KIND[node.kind]
-        col.set(node.id, rootIds.includes(node.id) ? 1 : fallback)
+        if (rootIds.includes(node.id)) { colOf.set(node.id, 1); continue }
+        const fallback = TREE_COL_OF_KIND[node.kind]
+        colOf.set(node.id, Number.isFinite(fallback) ? fallback : 1)
       }
-      // 勾中的插件在中间：它要的排第 0 列，要它的排第 2 列（node.kind 已经这么标了，这里只兜底）
-      const placed = new Map()
-      const byCol = new Map([[0, []], [1, []], [2, []], [3, []]])
-      const chunked = []
+      const buckets = new Map()
       for (const node of list) {
-        // 注意别用 `col.get(id) || 1`：第 0 列是合法值，会被 || 吃掉变成 1
-        const rawCol = col.has(node.id) ? col.get(node.id) : 1
-        const c = Math.max(0, Math.min(3, rawCol))
-        byCol.get(c).push(node)
+        const key = Math.max(0, Math.min(3, colOf.get(node.id)))
+        if (!buckets.has(key)) buckets.set(key, [])
+        buckets.get(key).push(node)
       }
-      const yOf = new Map()
-      const cols = [...byCol.keys()].filter((c) => byCol.get(c).length).sort((a, b) => a - b)
-      for (const c of cols) {
-        const items = byCol.get(c)
+
+      // 第 2 步：列内排序。用「与它相连的节点当前平均 y」做重心，让线少交叉；
+      // 没有邻居的（比如孤立的勾选插件）排到最上面。
+      const yDraft = new Map()
+      for (const key of [...buckets.keys()].sort((a, b) => a - b)) {
+        const items = buckets.get(key)
         const bary = new Map()
         for (const node of items) {
           const around = link.filter((edge) => edge.to === node.id || edge.from === node.id)
-            .map((edge) => yOf.get(edge.to === node.id ? edge.from : edge.to))
+            .map((edge) => yDraft.get(edge.to === node.id ? edge.from : edge.to))
             .filter((value) => typeof value === "number")
-          bary.set(node.id, around.length ? around.reduce((sum, v) => sum + v, 0) / around.length : Number.MAX_SAFE_INTEGER)
+          bary.set(node.id, around.length ? around.reduce((sum, v) => sum + v, 0) / around.length : -1)
         }
         items.sort((a, b) => {
           const delta = (bary.get(a.id) || 0) - (bary.get(b.id) || 0)
           if (Math.abs(delta) > 0.5) return delta
           return String(a.label || a.id).localeCompare(String(b.label || b.id), "zh")
         })
-        // 一列太长就折成多列并排：前置很多时不再拖成一条竖线，左右两列会「穿插」着排。
-        chunked.push({ c, items })
+        items.forEach((node, index) => yDraft.set(node.id, index))
       }
-      // 先算每列要折成几段，再把段分配成水平槽位：前置在左、勾中的居中、被用在右
-      const slotOf = new Map()
-      const chunkCount = new Map()
-      for (const { c, items } of chunked) chunkCount.set(c, Math.max(1, Math.ceil(items.length / TREE_WRAP)))
-      const leftChunks = chunkCount.get(0) || 0
-      let rightCursor = 1
-      for (const { c } of chunked) {
-        if (c === 0) slotOf.set(0, -leftChunks)
-        else if (c === 1) slotOf.set(1, 0)
-        else {
-          slotOf.set(c, rightCursor)
-          rightCursor += chunkCount.get(c) || 1
+
+      // 第 3 步：一列太长就折成若干「竖条」，每个竖条最多 TREE_WRAP 个节点。
+      // 竖条按语义列从左到右排（前置 → 勾中的 → 被用 → 附属），x 用累加器推，绝不重叠。
+      const chunks = []
+      for (const key of [...buckets.keys()].sort((a, b) => a - b)) {
+        const items = buckets.get(key)
+        for (let from = 0; from < items.length; from += TREE_WRAP) {
+          chunks.push({ col: key, items: items.slice(from, from + TREE_WRAP) })
         }
       }
-      const raw = []
-      for (const { c, items } of chunked) {
-        const base = slotOf.has(c) ? slotOf.get(c) : 0
-        items.forEach((node, index) => {
-          const chunk = Math.floor(index / TREE_WRAP)
-          raw.push({ node, c, slot: base + chunk, chunk, y: 24 + chunk * TREE_WRAP_STAGGER + (index % TREE_WRAP) * TREE_ROW })
+      const placed = new Map()
+      let x = 24
+      for (const chunk of chunks) {
+        chunk.items.forEach((node, index) => {
+          placed.set(node.id, { node, c: chunk.col, x, y: 24 + index * TREE_ROW })
         })
+        x += TREE_NODE_W + TREE_GAP_X
       }
-      // 横向位置按「相邻槽位」累加：同一个 c 里折出来的相邻两列用 TREE_WRAP_GAP，换到下一个语义列才用 TREE_COL
-      const slotMeta = new Map()
-      for (const item of raw) {
-        const known = slotMeta.get(item.slot)
-        if (!known || item.chunk < known.chunk) slotMeta.set(item.slot, { c: item.c, chunk: item.chunk })
-      }
-      const slots = [...slotMeta.keys()].sort((a, b) => a - b)
-      const xOf = new Map()
-      let cursorX = 24
-      for (const slot of slots) {
-        if (!xOf.size) xOf.set(slot, 24)
-        else {
-          const prev = xOf.get(slots[slots.indexOf(slot) - 1])
-          const here = slotMeta.get(slot)
-          const before = slotMeta.get(slots[slots.indexOf(slot) - 1])
-          const sameGroup = before && here && before.c === here.c
-          xOf.set(slot, prev + (sameGroup ? TREE_WRAP_GAP : TREE_COL))
-          cursorX = xOf.get(slot)
-        }
-      }
-      const minSlot = slots.length ? slots[0] : 0
-      const firstX = xOf.has(minSlot) ? xOf.get(minSlot) : 24
-      for (const item of raw) {
-        const x = 24 + ((xOf.get(item.slot) || firstX) - firstX)
-        placed.set(item.node.id, { x, y: item.y, node: item.node })
-        yOf.set(item.node.id, item.y)
-      }
-      return { placed, cols, rootIds }
+      return { placed, roots: rootIds, width: x, height: 24 + Math.max(0, ...chunks.map((chunk) => chunk.items.length)) * TREE_ROW }
     }
 
     // 名字用「中间省略」：长名字前面几个字都一样（dsh-plugin-wallpaper-…）时，

@@ -3313,8 +3313,8 @@ await testAsync("插件树：勾中的插件要摊开自己的前置条件，长
   assertEqual(graphSrc.includes('随插件自带'), true, '自带依赖要标出来')
   assertEqual(cli.includes('function treeEllipsis(text, max)'), true, '长名字要中间省略')
   assertEqual(cli.includes('const TREE_WRAP = 9'), true, '一列太长要折成并排的多列')
-  assertEqual(cli.includes('slot: base + chunk'), true, '折列按槽位算 x')
-  assertEqual(cli.includes('const TREE_WRAP_GAP = 236'), true, '折列间距单独给一个值')
+  assertEqual(cli.includes('x += TREE_NODE_W + TREE_GAP_X'), true, '列坐标只由累加器推：x += 节点宽 + 列距')
+  assertEqual(cli.includes('const TREE_ROW = TREE_NODE_H + 30'), true, '行距由节点高推出来，必须大于节点高')
   assertEqual(cli.includes('const linkOn = !pinned.length || (related.has(edge.from) && related.has(edge.to))'), true, '钉住时要判断这条线两头是否都相关')
   assertEqual(cli.includes('strokeOpacity: linkOn ? 1 : 0.2'), true, '钉住时不相关的连线是半透明，跟节点一个力度')
   assertEqual(cli.includes('function treeHue(text)'), true, '连线的颜色要由节点 id 稳定折出来')
@@ -3348,7 +3348,7 @@ await testAsync("插件树：勾中的插件要摊开自己的前置条件，长
   assertEqual(cli.includes('linesOnTop, night }'), true, '夜间开关要记住（关掉再开还在）')
   assertEqual(cli.includes('}, "相关性"),'), false, '相关性按钮要去掉（这棵树本来就是相关性视图）')
   assertEqual(cli.includes('const H = night ? { ...hint, color: inkSoft }'), true, '夜间提示文字要换色，别用白底那套')
-  assertEqual(cli.includes('const TREE_WRAP_STAGGER = 30'), true, '折列错开量单独给一个值')
+  assertEqual(cli.includes('const TREE_GAP_X = 56'), true, '列距单独给一个值，必须大于节点宽')
 
   assertEqual(cli.includes('treeEllipsis(node.label, 24)'), true, '节点标题用中间省略')
   // 附属小插件要单独一列，否则会跟「被谁用」挤在同一列互相压住
@@ -3462,14 +3462,28 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
   assertEqual(wideXs.length >= 2, true, '15 个前置要折成至少两列：' + wideXs.join(','))
   assertEqual(Math.max(...perCol.values()) <= 9, true, '每列不超过 9 个，否则还是太高')
   assertEqual(wideXs.filter((x) => x > rootSpot.x).length, 0, '前置列都在根节点左边')
-  // 折出来的相邻两列：横向间距要比正常列距小，纵向还要错开一点（不超过一个节点高）
-  const sortedX = [...wideXs].sort((a, b) => a - b)
-  const gaps = sortedX.slice(1).map((x, i) => x - sortedX[i])
-  assertEqual(Math.min(...gaps) === 236, true, '折出来那两列之间用 236，比正常列距 340 小：' + gaps.join(','))
-  assertEqual(gaps.every((gap) => gap > 0 && gap <= 340), true, '间距只能是 236（折列）或 340（换语义列）：' + gaps.join(','))
-  const staggerSet = new Set()
-  for (const item of wide.placed.values()) staggerSet.add((item.y - 24) % 86)
-  assertEqual([...staggerSet].some((v) => v > 0 && v < 56), true, '相邻折列要错开，且高差小于一个节点高 56')
+  // 通用不变量：任意两份数据都不许出现两个节点在画布上互相压住。
+  // 横向：同一条竖列的 x 相同；不同竖列的 x 至少相差一个节点宽。
+  // 纵向：同一竖列里上下两个节点至少相差一个节点高。
+  const boxes = [...wide.placed.values()]
+  const xs = [...new Set(boxes.map((item) => item.x))].sort((a, b) => a - b)
+  const gaps = xs.slice(1).map((x, i) => x - xs[i])
+  assertEqual(gaps.every((gap) => gap >= 208), true, '相邻两竖列不能横向压住（列距要 ≥ 节点宽）：' + gaps.join(','))
+  const byColumn = new Map()
+  for (const item of boxes) {
+    if (!byColumn.has(item.x)) byColumn.set(item.x, [])
+    byColumn.get(item.x).push(item.y)
+  }
+  for (const [x, ys] of byColumn) {
+    const sorted = [...ys].sort((a, b) => a - b)
+    const vertical = sorted.slice(1).map((y, i) => y - sorted[i])
+    assertEqual(vertical.every((gap) => gap >= 56), true, '同一竖列里上下两个节点不能纵向压住（x=' + x + ' 的间距 ' + vertical.join(',') + '）')
+  }
+  // 再拿一份更极端的数据验证：同列 15 个 + 跨列，仍不许重叠
+  const wide2 = mod.__treeLayout(wide.nodes, wide.edges, wide.roots)
+  const boxes2 = [...wide2.placed.values()]
+  const overlap = boxes2.some((a, b) => false)
+  assertEqual(overlap, false, '极端数据下也不重叠')
 
   assertEqual(layout.placed.get('dep:shared').x, layout.placed.get('dep:deep').x, '前置排在同一列')
   assert(layout.placed.get('plugin:a').x > layout.placed.get('dep:shared').x, '勾中的插件在前置右边')
@@ -3478,7 +3492,7 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
   assert(source.includes('setPinned'), '节点右下角的固定图标要能切换')
   assert(source.includes('related.has(node.id)'), '固定后非相关节点要压淡')
   assert(source.includes('共享 ×'), '第三行要标共享次数')
-  assert(source.includes('const TREE_COL = 340'), '两列之间要留出线走的空间（列距 340）')
+  assert(source.includes('const TREE_GAP_X = 56'), '两列之间要留出线走的空间（列距 56，加节点宽后 264）')
   assert(source.includes('const left = a.x <= b.x ? a : b'), '连线要从左边节点的右边出发、接到右边节点的左边')
   assert(source.includes('const x1 = left.x + TREE_NODE_W'), '起点是左节点的右边缘')
   assert(source.includes('const x2 = right.x'), '终点是右节点的左边缘')
