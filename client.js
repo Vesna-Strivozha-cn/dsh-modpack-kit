@@ -3197,6 +3197,8 @@ window.__ModuleLoader__.load({
         const y2 = right.y + TREE_NODE_H / 2
         const mid = (x1 + x2) / 2
         const bad = edge.label === "不满足"
+        // 钉住节点时，只有「两头都在相关集合里」的线才是亮的，其余连同线一起虚化
+        const linkOn = !pinned.length || (related.has(edge.from) && related.has(edge.to))
         return h("path", {
           key: "e" + index,
           d: "M" + x1 + "," + y1 + " C" + mid + "," + y1 + " " + mid + "," + y2 + " " + x2 + "," + y2,
@@ -3204,6 +3206,7 @@ window.__ModuleLoader__.load({
           stroke: bad ? "var(--mp-warn, #E0771B)" : edge.kind === "requires" ? "var(--mp-warn, #B08900)" : "rgba(128,128,128,0.55)",
           strokeWidth: bad ? 2 : 1.4,
           strokeDasharray: edge.kind === "requires" || edge.kind === "uses" ? "5 4" : undefined,
+          strokeOpacity: linkOn ? 1 : 0.12,
         })
                     
       }
