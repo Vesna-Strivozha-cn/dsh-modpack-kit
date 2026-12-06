@@ -3329,6 +3329,11 @@ await testAsync("插件树：勾中的插件要摊开自己的前置条件，长
   assertEqual(cli.includes('const ink = palette.ink'), true, '字色跟着调色板走')
   assertEqual(cli.includes('const nodeFill = palette.nodeFill'), true, '节点底色跟着调色板走')
   assertEqual(cli.includes('const palette = treePalette(night)'), true, '组件里要用同一份调色板')
+  // 头部按钮曾经漏掉：关闭键用的是宿主 btn，夜间底上几乎看不见；相关性按钮也是多余的
+  assertEqual(cli.includes('onClick: props.onClose } }, "关闭")') || cli.includes('fontWeight: 600 }, onClick: props.onClose }, "关闭")'), true, '关闭键要用我们自己那套颜色')
+  assertEqual(cli.includes('style: btn, onClick: props.onClose'), false, '关闭键不许再用宿主 btn（夜间看不见）')
+  assertEqual(cli.includes('setKind(kind === "compat" ? "plugin" : "compat")'), true, '兼容性按钮再点一下要能回到相关性')
+  assertEqual(cli.includes('}, "相关性"),'), false, '相关性按钮要去掉（这棵树本来就是相关性视图）')
   assertEqual(cli.includes('const H = night ? { ...hint, color: inkSoft }'), true, '夜间提示文字要换色，别用白底那套')
   assertEqual(cli.includes('const TREE_WRAP_STAGGER = 30'), true, '折列错开量单独给一个值')
 

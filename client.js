@@ -3311,13 +3311,12 @@ window.__ModuleLoader__.load({
       const chipOnN = night ? { ...chipOn, color: ink, borderColor: "rgba(255,255,255,0.4)", background: "rgba(255,255,255,0.1)" } : chipOn // lint-allow-color
       return h("div", { style: { position: "fixed", inset: 0, zIndex: 9999, background: "rgba(8, 10, 16, 0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: "24px" } },
         h("div", { style: { position: "relative", width: "min(1320px, 97vw)", height: "min(800px, 93vh)", background: night ? "#14171B" : "#FFFFFF", color: ink, borderRadius: "12px", border: "0.5px solid " + (night ? "rgba(255,255,255,0.14)" : "rgba(31,35,41,0.14)"), display: "flex", flexDirection: "column", overflow: "hidden" } }, // lint-allow-color
-          h("div", { style: { display: "flex", alignItems: "center", gap: "10px", padding: "12px 14px", borderBottom: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", flexWrap: "wrap" } },
+          h("div", { style: { display: "flex", alignItems: "center", gap: "10px", padding: "12px 14px", borderBottom: "0.5px solid " + palette.line, flexWrap: "wrap" } },
             h("span", { style: { fontSize: "14px", fontWeight: 600 } }, "插件树"),
             h("span", { style: H }, "勾插件看它的相关性 · 点节点看详情 · 滚轮缩放 · 按住空白拖动"),
             h("span", { style: { ...H, fontSize: "11px" } }, "左列=它要的、中间=勾中的、右列=要它的；蓝=插件、黄=依赖、紫=版本要求、绿=被谁用；线按「要求方」上色（同一节点的前置线同色）、橙边=不满足、灰点=看不出来；点节点展开下一层，右下角小圆钉住它只看这条线"),
             h("div", { style: { ...row, marginLeft: "10px" } },
-              h("button", { type: "button", style: kind === "plugin" ? chipOn : chipBtn, onClick: () => setKind("plugin") }, "相关性"),
-              h("button", { type: "button", style: kind === "compat" ? chipOn : chipBtn, onClick: () => setKind("compat") }, "兼容性"),
+              h("button", { type: "button", style: kind === "compat" ? chipOnN : chipN, title: "这棵树本来就是相关性视图；点一下看兼容性，再点回来", onClick: () => setKind(kind === "compat" ? "plugin" : "compat") }, kind === "compat" ? "兼容性 ✓" : "兼容性"),
               kind === "plugin"
                 ? h("button", { type: "button", style: showRoutes ? chipOn : chipBtn, title: "把附属小插件与它们各自的接口也画出来（节点会多很多）", onClick: () => setShowRoutes(!showRoutes) }, showRoutes ? "收起接口" : "显示接口")
                 : null,
@@ -3337,15 +3336,15 @@ window.__ModuleLoader__.load({
               },
             }, "全部展开"),
             pinned.length ? h("button", { type: "button", style: chipN, onClick: () => setPinned([]) }, "清空固定 (" + pinned.length + ")") : null,
-            h("input", { style: { ...input, width: "170px", marginLeft: "auto" }, placeholder: "搜节点名或 id", value: query, onChange: (e) => setQuery(e.target.value) }),
+            h("input", { style: { ...input, width: "170px", marginLeft: "auto", color: ink, background: "transparent", borderColor: palette.line }, placeholder: "搜节点名或 id", value: query, onChange: (e) => setQuery(e.target.value) }),
             h("button", { type: "button", style: chipN, onClick: () => setView({ x: 150, y: 320, k: 1 }) }, "居中"),
             h("button", { type: "button", style: chipN, onClick: () => zoom(1.2) }, "放大"),
             h("button", { type: "button", style: chipN, onClick: () => zoom(0.8) }, "缩小"),
             h("button", { type: "button", style: chipN, disabled: busy, onClick: () => load(kind, picked) }, busy ? "刷新中…" : "刷新"),
             h("button", { type: "button", style: linesOnTop ? chipOn : chipBtn, title: "连线压在节点上面更清楚，压在下面不挡字", onClick: () => setLinesOnTop(!linesOnTop) }, linesOnTop ? "连线在上" : "连线在下"),
-            h("button", { type: "button", style: btn, onClick: props.onClose }, "关闭")),
+            h("button", { type: "button", style: { ...chipN, borderColor: palette.line, color: ink, fontWeight: 600 }, onClick: props.onClose }, "关闭")),
           h("div", { style: { flex: 1, display: "flex", minHeight: 0 } },
-            h("div", { style: { width: "272px", flexShrink: 0, borderRight: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", display: "flex", flexDirection: "column", gap: "6px", padding: "10px" } },
+            h("div", { style: { width: "272px", flexShrink: 0, borderRight: "0.5px solid " + palette.line, display: "flex", flexDirection: "column", gap: "6px", padding: "10px" } },
               h("div", { style: { display: "flex", alignItems: "center", gap: "6px" } },
                 h("span", { style: { ...strong, color: ink } }, "要看的插件"),
                 h("span", { style: H }, "已勾 " + picked.length + (candidates ? " · 共 " + all.length : ""))),
@@ -3376,7 +3375,7 @@ window.__ModuleLoader__.load({
                     nodes.map(nodeNode),
                     h("g", { key: "edges-over", style: { display: linesOnTop ? "inline" : "none" } }, edges.map(edgeNode)))),),
             activeNode
-              ? h("div", { style: { width: "268px", borderLeft: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", padding: "12px", display: "flex", flexDirection: "column", gap: "6px", overflowY: "auto" } },
+              ? h("div", { style: { width: "268px", borderLeft: "0.5px solid " + palette.line, padding: "12px", display: "flex", flexDirection: "column", gap: "6px", overflowY: "auto" } },
                 h("div", { style: { ...strong, color: ink, fontSize: "13.5px" } }, activeNode.label || activeNode.id),
                 h("div", { style: { ...mono, color: inkSoft, wordBreak: "break-all" } }, activeNode.id || ""),
                 h("div", { style: row },
@@ -3408,10 +3407,10 @@ window.__ModuleLoader__.load({
                       : null,
                   ]
                 })(),
-                h("div", { style: { ...H, borderTop: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", paddingTop: "6px" } },
+                h("div", { style: { ...H, borderTop: "0.5px solid " + palette.line, paddingTop: "6px" } },
                   "连出去 " + edges.filter((edge) => edge.from === activeNode.id).length + " 条 · 连进来 " + edges.filter((edge) => edge.to === activeNode.id).length + " 条"))
               : null),
-          h("div", { style: { display: "flex", alignItems: "center", gap: "12px", padding: "8px 14px", borderTop: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", flexWrap: "wrap" } },
+          h("div", { style: { display: "flex", alignItems: "center", gap: "12px", padding: "8px 14px", borderTop: "0.5px solid " + palette.line, flexWrap: "wrap" } },
             h("span", { style: H }, "插件 " + Number(counts.plugins || picked.length) + " · 节点 " + nodes.length + " · 边 " + edges.length),
             h("span", { style: H }, "缩放 " + Math.round(view.k * 100) + "%"),
             ["plugin", "dep", "peer", "user", "subplugin", "route"].map((key) => h("span", { key: "lg-" + key, style: { ...H, display: "inline-flex", alignItems: "center", gap: "5px" } },
