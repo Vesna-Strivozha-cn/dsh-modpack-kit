@@ -3050,7 +3050,10 @@ window.__ModuleLoader__.load({
     // 勾选哪些插件要看哪棵树：勾选结果留在 managerUi 里，关掉浮层再打开还在
     const treeUi = { value: { picked: [], query: "", view: "plugin", expanded: {}, pinned: [], onlyIssues: false, linesOnTop: false } }
 
-    function PluginTreeOverlay(props) {
+    function PluginTreeOverlay(
+      // 夜间模式把整块浮层换成深色那套：这里的 H / chipN / chipOnN 是「本地覆盖」，
+      // 不改进全局的 hint / chipBtn（别处还在用白底那套）。
+      props) {
       const initial = treeUi.value || { picked: [], query: "", view: "plugin" }
       const [kind, setKind] = useState(initial.view === "compat" ? "compat" : "plugin")
       const [picked, setPicked] = useState(Array.isArray(initial.picked) ? initial.picked : [])
@@ -3182,11 +3185,11 @@ window.__ModuleLoader__.load({
       const related = treeRelated(edges, pinned)
       const linkColors = treeLinkColors(edges, night)
       // 夜间模式只影响这棵树自己的画布，不碰别处：底色、节点底、字色、网格、连线各自一套
-      const ink = night ? "#E7EAF0" : "var(--dsw-alias-label-primary, #2a2e35)" // lint-allow-color：夜间那套固定色，白天走宿主变量
-      const inkSoft = night ? "rgba(231,234,240,0.62)" : "rgba(128,128,128,0.95)"
-      const nodeFill = night ? "#1D2126" : "var(--dsw-alias-bg-base, var(--mp-on-primary, #fff))" // lint-allow-color
-      const gridColor = night ? "rgba(255,255,255,0.08)" : "rgba(128,128,128,0.18)" // lint-allow-color
-      const canvasBg = night ? "#14171B" : "transparent" // lint-allow-color
+      const ink = night ? "#F2F4F8" : "#1F2329" // lint-allow-color：两套独立配色，不混宿主色
+      const inkSoft = night ? "rgba(242,244,248,0.66)" : "rgba(31,35,41,0.62)" // lint-allow-color
+      const nodeFill = night ? "#1D2126" : "#FFFFFF" // lint-allow-color
+      const gridColor = night ? "rgba(255,255,255,0.08)" : "rgba(31,35,41,0.12)" // lint-allow-color
+      const canvasBg = night ? "#14171B" : "#F7F8FA" // lint-allow-color
       const layout = treeLayout(shownNodes, shownEdges, rootIds)
 
       const needle = query.trim().toLowerCase()
@@ -3204,7 +3207,7 @@ window.__ModuleLoader__.load({
         h("input", { type: "checkbox", checked: picked.includes(item.name), onChange: () => togglePick(item.name), style: { marginTop: "2px" } }),
         h("span", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "1px" } },
           h("span", { style: { fontSize: "12.5px", wordBreak: "break-all" } }, item.title || item.name),
-          h("span", { style: { ...hint, fontSize: "11px" } },
+          h("span", { style: { ...H, fontSize: "11px" } },
             (item.self ? "本插件 · " : item.installed ? "已装 · " : "市场 · ") + (item.version || "?") + (item.category ? " · " + item.category : ""),
             item.installed && item.requires
               ? h("span", { style: { marginLeft: "6px", color: item.missing ? "var(--mp-warn, #E0771B)" : "var(--mp-ok, #2bb673)" } },
@@ -3290,12 +3293,15 @@ window.__ModuleLoader__.load({
                     
       }
 
+      const H = night ? { ...hint, color: inkSoft } : hint // lint-allow-color
+      const chipN = night ? { ...chipBtn, color: ink, borderColor: "rgba(255,255,255,0.26)" } : chipBtn // lint-allow-color
+      const chipOnN = night ? { ...chipOn, color: ink, borderColor: "rgba(255,255,255,0.4)", background: "rgba(255,255,255,0.1)" } : chipOn // lint-allow-color
       return h("div", { style: { position: "fixed", inset: 0, zIndex: 9999, background: "rgba(8, 10, 16, 0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: "24px" } },
-        h("div", { style: { position: "relative", width: "min(1320px, 97vw)", height: "min(800px, 93vh)", background: "var(--mp-card, var(--dsw-alias-bg-base, #fff))", color: "var(--mp-text, var(--dsw-alias-label-primary))", borderRadius: "12px", border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", display: "flex", flexDirection: "column", overflow: "hidden" } },
+        h("div", { style: { position: "relative", width: "min(1320px, 97vw)", height: "min(800px, 93vh)", background: night ? "#14171B" : "#FFFFFF", color: ink, borderRadius: "12px", border: "0.5px solid " + (night ? "rgba(255,255,255,0.14)" : "rgba(31,35,41,0.14)"), display: "flex", flexDirection: "column", overflow: "hidden" } }, // lint-allow-color
           h("div", { style: { display: "flex", alignItems: "center", gap: "10px", padding: "12px 14px", borderBottom: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", flexWrap: "wrap" } },
             h("span", { style: { fontSize: "14px", fontWeight: 600 } }, "插件树"),
-            h("span", { style: hint }, "勾插件看它的相关性 · 点节点看详情 · 滚轮缩放 · 按住空白拖动"),
-            h("span", { style: { ...hint, fontSize: "11px" } }, "左列=它要的、中间=勾中的、右列=要它的；蓝=插件、黄=依赖、紫=版本要求、绿=被谁用；线按「要求方」上色（同一节点的前置线同色）、橙边=不满足、灰点=看不出来；点节点展开下一层，右下角小圆钉住它只看这条线"),
+            h("span", { style: H }, "勾插件看它的相关性 · 点节点看详情 · 滚轮缩放 · 按住空白拖动"),
+            h("span", { style: { ...H, fontSize: "11px" } }, "左列=它要的、中间=勾中的、右列=要它的；蓝=插件、黄=依赖、紫=版本要求、绿=被谁用；线按「要求方」上色（同一节点的前置线同色）、橙边=不满足、灰点=看不出来；点节点展开下一层，右下角小圆钉住它只看这条线"),
             h("div", { style: { ...row, marginLeft: "10px" } },
               h("button", { type: "button", style: kind === "plugin" ? chipOn : chipBtn, onClick: () => setKind("plugin") }, "相关性"),
               h("button", { type: "button", style: kind === "compat" ? chipOn : chipBtn, onClick: () => setKind("compat") }, "兼容性"),
@@ -3306,10 +3312,10 @@ window.__ModuleLoader__.load({
                 ? h("button", { type: "button", style: showUsers ? chipOn : chipBtn, title: "显示「哪些插件把它当前置条件」（后置关系）", onClick: () => setShowUsers(!showUsers) }, showUsers ? "显示后置 ✓" : "显示后置")
                 : null),
             h("button", { type: "button", style: onlyIssues ? chipOn : chipBtn, title: "把完全兼容的节点压淡，只留下要注意的", onClick: () => setOnlyIssues(!onlyIssues) }, onlyIssues ? "只看有问题 ✓" : "只看有问题"),
-            h("button", { type: "button", style: chipBtn, title: "折回到默认的一层", onClick: () => setExpanded({}) }, "收起到一层"),
+            h("button", { type: "button", style: chipN, title: "折回到默认的一层", onClick: () => setExpanded({}) }, "收起到一层"),
             h("button", {
               type: "button",
-              style: chipBtn,
+              style: chipN,
               title: "把所有节点一次展开",
               onClick: () => {
                 const all = {}
@@ -3317,29 +3323,29 @@ window.__ModuleLoader__.load({
                 setExpanded(all)
               },
             }, "全部展开"),
-            pinned.length ? h("button", { type: "button", style: chipBtn, onClick: () => setPinned([]) }, "清空固定 (" + pinned.length + ")") : null,
+            pinned.length ? h("button", { type: "button", style: chipN, onClick: () => setPinned([]) }, "清空固定 (" + pinned.length + ")") : null,
             h("input", { style: { ...input, width: "170px", marginLeft: "auto" }, placeholder: "搜节点名或 id", value: query, onChange: (e) => setQuery(e.target.value) }),
-            h("button", { type: "button", style: chipBtn, onClick: () => setView({ x: 150, y: 320, k: 1 }) }, "居中"),
-            h("button", { type: "button", style: chipBtn, onClick: () => zoom(1.2) }, "放大"),
-            h("button", { type: "button", style: chipBtn, onClick: () => zoom(0.8) }, "缩小"),
-            h("button", { type: "button", style: chipBtn, disabled: busy, onClick: () => load(kind, picked) }, busy ? "刷新中…" : "刷新"),
+            h("button", { type: "button", style: chipN, onClick: () => setView({ x: 150, y: 320, k: 1 }) }, "居中"),
+            h("button", { type: "button", style: chipN, onClick: () => zoom(1.2) }, "放大"),
+            h("button", { type: "button", style: chipN, onClick: () => zoom(0.8) }, "缩小"),
+            h("button", { type: "button", style: chipN, disabled: busy, onClick: () => load(kind, picked) }, busy ? "刷新中…" : "刷新"),
             h("button", { type: "button", style: linesOnTop ? chipOn : chipBtn, title: "连线压在节点上面更清楚，压在下面不挡字", onClick: () => setLinesOnTop(!linesOnTop) }, linesOnTop ? "连线在上" : "连线在下"),
-            h("button", { type: "button", style: night ? chipOn : chipBtn, title: "画布黑底，节点与文字换深色那套", onClick: () => setNight(!night) }, night ? "夜间（开）" : "夜间"),
+            h("button", { type: "button", style: night ? chipOn : chipBtn, title: "整块浮层换深色那套（白天的颜色不受影响，两套各存各的）", onClick: () => setNight(!night) }, night ? "夜间模式：开" : "夜间模式：关"),
             h("button", { type: "button", style: btn, onClick: props.onClose }, "关闭")),
           h("div", { style: { flex: 1, display: "flex", minHeight: 0 } },
             h("div", { style: { width: "272px", flexShrink: 0, borderRight: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", display: "flex", flexDirection: "column", gap: "6px", padding: "10px" } },
               h("div", { style: { display: "flex", alignItems: "center", gap: "6px" } },
                 h("span", { style: strong }, "要看的插件"),
-                h("span", { style: hint }, "已勾 " + picked.length + (candidates ? " · 共 " + all.length : ""))),
+                h("span", { style: H }, "已勾 " + picked.length + (candidates ? " · 共 " + all.length : ""))),
               h("input", { type: "search", style: { ...input, width: "100%" }, placeholder: "搜插件名 / 分类", value: pickQuery, onChange: (e) => setPickQuery(e.target.value || "") }),
               h("div", { style: { display: "flex", gap: "4px", flexWrap: "wrap" } },
-                h("button", { type: "button", style: chipBtn, onClick: () => setPicked(all.filter((item) => item.installed).slice(0, 12).map((item) => item.name)) }, "勾已装（最多 12）"),
-                h("button", { type: "button", style: chipBtn, onClick: () => setPicked([]) }, "清空")),
+                h("button", { type: "button", style: chipN, onClick: () => setPicked(all.filter((item) => item.installed).slice(0, 12).map((item) => item.name)) }, "勾已装（最多 12）"),
+                h("button", { type: "button", style: chipN, onClick: () => setPicked([]) }, "清空")),
               h("div", { style: { flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: "1px" } },
                 !candidates
-                  ? h("div", { style: hint }, "读取候选…")
+                  ? h("div", { style: H }, "读取候选…")
                   : all.filter(listHit).slice(0, 300).map(pickRow)),
-              h("div", { style: { ...hint, fontSize: "11px" } }, "列表 = 本机已装的插件 + 插件市场目录里支持的插件（没装的只有声明可看，兼容判定会标「看不出来」）。")),
+              h("div", { style: { ...H, fontSize: "11px" } }, "列表 = 本机已装的插件 + 插件市场目录里支持的插件（没装的只有声明可看，兼容判定会标「看不出来」）。")),
             h("div", {
               ref: holder,
               style: { flex: 1, minWidth: 0, cursor: "grab", touchAction: "none", background: canvasBg, backgroundImage: "radial-gradient(circle, " + gridColor + " 1px, transparent 1px)", backgroundSize: "22px 22px" },
@@ -3374,7 +3380,7 @@ window.__ModuleLoader__.load({
                     const value = String(detail[key])
                     const color = key === "是否安装" ? (value === "是" ? "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" : "var(--mp-muted, var(--dsw-alias-label-tertiary))") : key === "版本要求" && value !== "无来源" ? "var(--mp-primary, #4C7DF0)" : undefined
                     return h("div", { key: "k-" + key, style: { display: "flex", gap: "8px", alignItems: "baseline", lineHeight: "18px" } },
-                      h("span", { style: { ...hint, minWidth: "58px", flexShrink: 0 } }, key),
+                      h("span", { style: { ...H, minWidth: "58px", flexShrink: 0 } }, key),
                       h("span", { style: { fontSize: "12px", fontWeight: key === "是否安装" || key === "已装版本" ? 600 : 500, color, wordBreak: "break-all" } }, value))
                   })
                   const others = Object.entries(detail).filter(([key, value]) => !keyOrder.includes(key) && value !== "" && value !== null && value !== undefined)
@@ -3383,24 +3389,24 @@ window.__ModuleLoader__.load({
                     others.length
                       ? h("div", { key: "others", style: { display: "flex", flexDirection: "column", gap: "3px" } },
                         others.map(([key, value]) => h("div", { key: "d-" + key, style: { display: "flex", gap: "6px", alignItems: "baseline" } },
-                          h("span", { style: { ...hint, minWidth: "58px", flexShrink: 0 } }, key),
+                          h("span", { style: { ...H, minWidth: "58px", flexShrink: 0 } }, key),
                           h("span", { style: { fontSize: "11.5px", color: "var(--mp-muted, var(--dsw-alias-label-secondary))", wordBreak: "break-all" } }, String(value)))))
                       : null,
                   ]
                 })(),
-                h("div", { style: { ...hint, borderTop: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", paddingTop: "6px" } },
+                h("div", { style: { ...H, borderTop: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", paddingTop: "6px" } },
                   "连出去 " + edges.filter((edge) => edge.from === activeNode.id).length + " 条 · 连进来 " + edges.filter((edge) => edge.to === activeNode.id).length + " 条"))
               : null),
           h("div", { style: { display: "flex", alignItems: "center", gap: "12px", padding: "8px 14px", borderTop: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", flexWrap: "wrap" } },
-            h("span", { style: hint }, "插件 " + Number(counts.plugins || picked.length) + " · 节点 " + nodes.length + " · 边 " + edges.length),
-            h("span", { style: hint }, "缩放 " + Math.round(view.k * 100) + "%"),
-            ["plugin", "dep", "peer", "user", "subplugin", "route"].map((key) => h("span", { key: "lg-" + key, style: { ...hint, display: "inline-flex", alignItems: "center", gap: "5px" } },
+            h("span", { style: H }, "插件 " + Number(counts.plugins || picked.length) + " · 节点 " + nodes.length + " · 边 " + edges.length),
+            h("span", { style: H }, "缩放 " + Math.round(view.k * 100) + "%"),
+            ["plugin", "dep", "peer", "user", "subplugin", "route"].map((key) => h("span", { key: "lg-" + key, style: { ...H, display: "inline-flex", alignItems: "center", gap: "5px" } },
               h("span", { style: { width: "9px", height: "9px", borderRadius: "3px", background: TREE_KIND_COLOR[key], display: "inline-block" } }),
               TREE_KIND_TEXT[key])),
             kind === "compat"
-              ? h("span", { style: hint }, "兼容 " + Number(counts.ok || 0) + " · 可能不兼容 " + Number(counts.warn || 0) + " · 看不出来 " + Number(counts.unknown || 0))
-              : Number(counts.warn || 0) > 0 ? h("span", { style: { ...hint, color: "var(--mp-warn, #E0771B)" } }, "有 " + counts.warn + " 处版本要求对不上（点橙色节点看原因）") : null,
-            h("span", { style: { ...hint, marginLeft: "auto" } }, "来源：插件的 package.json 声明（依赖、peerDependencies、engines 与 dsh 清单）"))))
+              ? h("span", { style: H }, "兼容 " + Number(counts.ok || 0) + " · 可能不兼容 " + Number(counts.warn || 0) + " · 看不出来 " + Number(counts.unknown || 0))
+              : Number(counts.warn || 0) > 0 ? h("span", { style: { ...H, color: "var(--mp-warn, #E0771B)" } }, "有 " + counts.warn + " 处版本要求对不上（点橙色节点看原因）") : null,
+            h("span", { style: { ...H, marginLeft: "auto" } }, "来源：插件的 package.json 声明（依赖、peerDependencies、engines 与 dsh 清单）"))))
     }
 
     // —— 社区资源 ——
