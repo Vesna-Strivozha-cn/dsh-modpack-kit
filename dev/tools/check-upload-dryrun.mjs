@@ -14,7 +14,18 @@ const { default: plugin } = await import('../../index.js')
 const { mountFakeHost } = await import('./fake-host.mjs')
 const { call } = mountFakeHost(plugin)
 
-const packPath = 'D:/桌面/测试基础包-2026-11-27-lite.dshpack'
+// 测试包路径：优���环境变量 PACK_PATH，其次找几个常见位置；
+// 都没有就明确说「跳过」而不是抛 stack（这个脚本不联网，跳过不会掩盖真实问题）。
+const candidates = [
+  String(process.env.PACK_PATH || '').trim(),
+  'D:/桌面/danika/dsh-dev/整合包/test/fixtures/sample-lite.dshpack',
+  path.join(os.homedir(), '.dsh', 'dsh-modpack', 'packs', 'sample-lite.dshpack'),
+].filter(Boolean)
+const packPath = candidates.find((item) => { try { return fs.statSync(item).isFile() } catch { return false } })
+if (!packPath) {
+  console.log('SKIP 没有测试包：设置 PACK_PATH=<某个轻量包.dshpack> 再跑（或用「社区资源 → 预览」导出一个）')
+  process.exit(0)
+}
 const bytes = fs.readFileSync(packPath)
 console.log('包', path.basename(packPath), bytes.length, '字节')
 

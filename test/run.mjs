@@ -2576,7 +2576,8 @@ test('一键上传：用自己的 GitHub 凭据开 PR，凭据不进设置、不
   assert(server.includes("if (error && error.name === 'JobCancelled') {\n          job.status = 'cancelled'") || server.includes("job.status = 'cancelled'\n          job.note = '已取消（没有开 PR）'"), '取消的任务要标成 cancelled，别翻成失败')
   // 4) fork 里已有同名条目/包时提前给能照做的话，而不是 GitHub 的 "sha wasn't supplied"
   assert(github.includes('const ensureFresh = async (filePath, what) =>'), '放文件前先查同名')
-  assert(github.includes("throw new Error('目录里已经有' + what"), '同名时要说清怎么办')
+  assert(/已?经?有' \+ what|（[^）]*里已经有/u.test(github) || github.includes("'里已经有' + what"), '同名时要说清怎么办')
+  assert(github.includes("where.label + '里已经有' + what"), 'fork 与上游两处都要查同名，并在报错里说清是哪一处')
   // 5) 分支建不出来不能继续（原来撞名 5 次后会拿不存在的分支去写文件）
   assert(github.includes('let branchReady = false'), '分支创建要记成功与否')
   assert(github.includes('分支建不出来（连续 5 次撞名）'), '分支建不出来要明确报错')
@@ -4078,6 +4079,32 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     if (oldMode === undefined) delete process.env.DSH_MODPACK_STUB_MODE
     else process.env.DSH_MODPACK_STUB_MODE = oldMode
   }
+}
+
+{
+  // GitHub 上传链路：失败分类、重试等待、响应头解析、幂等与默认分支
+  const gh = await import('../lib/github.mjs')
+  const h403 = { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 1) }
+  assertEqual(gh.isRetryableStatus(0, {}), true, '断网（status 0）要重试')
+  assertEqual(gh.isRetryableStatus(502, {}), true, '网关错误要重试')
+  assertEqual(gh.isRetryableStatus(429, {}), true, '429 要重试')
+  assertEqual(gh.isRetryableStatus(403, h403), true, '额度用完的 403 要重试')
+  assertEqual(gh.isRetryableStatus(403, { 'x-ratelimit-remaining': '9' }), false, '还有额度的 403（权限不够）不该重试')
+  assertEqual(gh.isRetryableStatus(404, {}), false, '404 不重试')
+  assertEqual(gh.retryDelayMs({ 'retry-after': '2' }, 0), 2000, 'retry-after 优先')
+  assert(gh.retryDelayMs({}, 3) <= 8000, '退避不超过 8 秒上限')
+  const headers = gh.parseHeaders('HTTP/2 403\r\nX-RateLimit-Remaining: 0\r\nX-OAuth-Scopes: repo, workflow\r\n\r\n')
+  assertEqual(headers['x-ratelimit-remaining'], '0', '响应头键统一小写')
+  assertEqual(headers['x-oauth-scopes'], 'repo, workflow', '能读到 token 权限')
+  assert(gh.describeFailure(401, 'Bad credentials', {}).includes('重新生成'), '401 要提示换 token')
+  assert(gh.describeFailure(403, 'nope', { 'x-oauth-scopes': 'gist' }).includes('gist'), '403 要把权限带出来')
+  const src = fs.readFileSync(new URL('../lib/github.mjs', import.meta.url), 'utf8')
+  assertEqual(src.includes('export async function withRetry'), true, '要有统一重试')
+  assertEqual(src.includes('state=open&head='), true, 'PR 已存在时要能找回来（幂等）')
+  assertEqual(src.includes('const baseName = await defaultBranch(token, catalog)'), true, '基线分支要读仓库默认分支')
+  assertEqual(src.includes('&label='), true, '资产要带 label')
+  const worker = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  assertEqual(worker.includes('user.writable === false'), true, '上传前要检查 token 写权限')
 }
 
 for (const [state, name, detail] of results) {

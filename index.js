@@ -921,7 +921,11 @@ const COVER_MAX_BYTES = 300 * 1024
           return
         }
         const user = await whoAmI(token)
-        push('登录为 ' + user.login, 20)
+        push('登录为 ' + user.login + (user.scopes && user.scopes.length ? '（权限：' + user.scopes.join(',') + '）' : ''), 20)
+        // 能读到权限且明确没有 repo/public_repo 时提前说清楚：省得跑到最后一步才 403
+        if (user.writable === false) {
+          push('这个 token 没有写权限（' + (user.scopes.join(',') || '无 scopes') + '）：开 PR 多半会被拒，建议换一个带 repo 的 token', 25)
+        }
         if (!uploadWho) uploadWho = user
         if (edited) push('按你改的内容重写清单：' + Object.keys(edited).join('、'), 15)
         if (host === 'release') {
