@@ -4022,6 +4022,11 @@ window.__ModuleLoader__.load({
             item.title ? h("span", { style: hint }, "| " + item.name) : null,
             h("span", { style: { ...mono, color: item.hasUpdate ? "var(--mp-warn, #ff9b52)" : "var(--mp-muted, var(--dsw-alias-label-tertiary))" } }, item.version || "?"),
             item.hasUpdate ? h("span", { style: { color: "var(--mp-warn, #ff9b52)", fontSize: "12px" }, title: "插件市场目录里的最新版" }, "↑ " + item.latestVersion) : null,
+            // 停用的插件照样出现在「可更新」里，但默认不参与一键更新：行上直接标出来，
+            // 免得用户以为它被藏了，或者反过来以为一键更新会动它。
+            item.hasUpdate && item.enabled === false
+              ? h("span", { style: { color: "var(--mp-muted, var(--dsw-alias-label-tertiary))", fontSize: "11px" }, title: "停用的插件不参与一键更新；要升它就在这一行点「更新」" }, "· 不参与批量")
+              : null,
             childrenOf(item.name).length
               ? h("button", {
                 type: "button",
@@ -4175,8 +4180,10 @@ window.__ModuleLoader__.load({
                   onClick: () => setAskBulk({ names: bulkReady.map((item) => item.name) }),
                 }, "一键更新 (" + bulkReady.length + ")")
                 : null,
-              bulkReady.length === 0 && bulkSkipped.length
-                ? h("span", { style: hint }, "这一栏有 " + bulkSkipped.length + " 个可更新，但都是停用的或按路径装的，不在一键更新范围里")
+              bulkSkipped.length
+                ? h("span", { style: hint }, bulkReady.length === 0
+                  ? "这一栏有 " + bulkSkipped.length + " 个可更新，但都是停用的或按路径装的，不在一键更新范围里"
+                  : "其中 " + bulkSkipped.length + " 个已停用或按路径装，默认不参与一键更新")
                 : null,
             )
             : null),

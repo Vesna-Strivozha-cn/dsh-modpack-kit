@@ -3814,7 +3814,8 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     assert(updated.includes('一键更新 (1)'), '可更新栏要有「一键更新 (1)」（只算启用中的那条）')
     assert(updated.includes('检查更新'), '可更新栏要有「检查更新」')
     const allTab = text(renderPanel('PluginManagerPanel', { snapshot: snap, initialTab: 'all' }))
-    assert(!allTab.includes('一键更新'), '其他栏不该出现一键更新')
+    // 只认按钮文案（一定带数量括号）；说明文字里也会提到「一键更新」三个字，不能一刀切
+    assert(!allTab.includes('一键更新 ('), '其他栏不该出现一键更新按钮')
     results.push(['ok', '可更新栏：页签 id 一致，一键更新与检查更新都在', ''])
   }
 
@@ -3909,6 +3910,13 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     ]
     const withAll = renderPanel('PluginManagerPanel', { snapshot: { ok: true, items: base, counts: { all: 2, enabled: 1, disabled: 1, updatable: 2 }, groups: [] }, initialTab: 'update' })
     assert(withAll.includes('一键更新 (1)'), '有能批量动的就要给一键更新，数量只算启用且按版本装的')
+    // 停用的插件默认不更新，但「可更新」栏里必须还看得到它们（2026-12-07 主人明确要求）
+    assert(withAll.includes('dsh-b'), '停用的可更新插件也要出现在可更新栏里，不能藏起来')
+    assert(withAll.includes('不参与批量'), '停用的那行要标「不参与批量」，否则会被误以为藏了或以为一键更新会动它')
+    assert(withAll.includes('其中 1 个已停用或按路径装'), '有能批量动的、也有跳过的，要说明其中几个默认不动')
+    const disabledOnlyText = renderPanel('PluginManagerPanel', { snapshot: { ok: true, items: [base[1]], counts: { all: 1, enabled: 0, disabled: 1, updatable: 1 }, groups: [] }, initialTab: 'update' })
+    assert(disabledOnlyText.includes('dsh-b'), '只剩停用的可更新项时，列表里也要有它')
+    assert(disabledOnlyText.includes('这一栏有 1 个可更新'), '只剩停用的要说明为什么没有一键更新')
     const onlySkipped = renderPanel('PluginManagerPanel', { snapshot: { ok: true, items: [base[1]], counts: { all: 1, enabled: 0, disabled: 1, updatable: 1 }, groups: [] }, initialTab: 'update' })
     assert(!onlySkipped.includes('一键更新 '), '全是停用的就不该出现一键更新')
     assert(onlySkipped.includes('不在一键更新范围里'), '没有一键更新时要说明为什么没有')
