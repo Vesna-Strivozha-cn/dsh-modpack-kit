@@ -3979,18 +3979,76 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     const dup = registriesFor({ registries: ['https://registry.npmjs.org', 'https://registry.npmmirror.com'] })
     assert(new Set(dup).size === dup.length, '本机 .npmrc 的镜像不能和配置里重复')
     const src = fs.readFileSync(new URL('../lib/market-catalog.mjs', import.meta.url), 'utf8')
-    assert(src.includes('Promise.any(CATALOG_SOURCES.map(attempt))'), '目录几家源要并行抢，不要串行等超时')
     assert(src.includes('const SOURCE_TIMEOUT_MS = 20000'), '目录源超时要收到 20 秒')
+    assert(src.includes('Promise.any(attempts)'), '目录几家源要并行抢，不要串行等超时')
+    assert(src.includes('const inflight = new Map()'), '同一份缓存只允许一个同步在跑（并发调用要共用）')
+    assert(src.includes('controller.abort()'), '赢家定了或超时了，剩下的下载要能停掉')
     const idx = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
-    // 旧写法是 Math.min(88, …) 线性加：撞上限就不动了，看着就是「卡在 88%」。
     assert(!idx.includes('job.pct = Math.min(88'), '不能再用线性加到 88 上限的写法（会卡 88%）')
     assert(idx.includes('startCreep({'), '同步这类没有分母的等待要用爬升器，永远在动')
-    assert(idx.includes("withDeadline(() => syncCatalog(config, { force: true }), 45000)"), '整个同步要有 45 秒整体截止时间')
-    // 比对阶段也不能写死一个数停在那儿：那是「卡 88%」的另一半原因
+    assert(idx.includes('await syncCatalog(config, { force: true })'), '截止时间归 syncCatalog 管，不要再套一层')
     assert(idx.includes('const stopCompare = startCreep({'), '比对阶段同样要用爬升器')
     assert(!/job\.pct = Math\.max\([^)]*88\)/u.test(idx), '不能再把进度直接顶到 88 然后停住')
-    assert(src.includes('timedOut: true'), '目录同步超时要能返回「超时」让调用方用缓存')
-    results.push(['ok', '目录同步：并行抢源 + 20 秒超时 + .npmrc 镜像优先 + 不卡在 88%', ''])
+
+    // —— 行为：真的跑一遍（注入 fetcher，不碰网络）——
+    {
+      const { syncCatalog, __syncInflight, readIndex, writeIndex, buildIndex } = await import('../lib/market-catalog.mjs')
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-sync-'))
+      const oldState = process.env.DSH_MODPACK_STATE_DIR
+      process.env.DSH_MODPACK_STATE_DIR = tmp
+      const config = { ...DEFAULT_CONFIG }
+      try {
+        const payload = { plugins: [{ name: 'sync-test-a', metadata: { category: 'dev' } }, { name: 'sync-test-b' }] }
+
+        // 1) 新鲜缓存 + 不 force：不该去下载
+        writeIndex(config, buildIndex(payload, 'test'))
+        let calls = 0
+        const skipped = await syncCatalog(config, { fetcher: () => { calls += 1; return payload } })
+        assertEqual(skipped.skipped, true, '缓存还新鲜时应该直接跳过')
+        assertEqual(calls, 0, '跳过时不该发起下载')
+
+        // 2) 并发调用共用同一次下载
+        const slow = (source) => new Promise((resolve) => setTimeout(() => { calls += 1; resolve(payload) }, 40))
+        const [r1, r2] = await Promise.all([
+          syncCatalog(config, { force: true, fetcher: slow }),
+          syncCatalog(config, { force: true, fetcher: slow }),
+        ])
+        assertEqual(r1.ok, true, '第一次同步要成功')
+        assertEqual(r2.ok, true, '并发的那次也要拿到结果')
+        assertEqual(calls, 1, '两次并发只能真正下载一次')
+        assertEqual(r1.count, 2, '索引条数要对上')
+        assertEqual(Boolean(r1.shared) || Boolean(r2.shared), true, '并发里的后到者要标成 shared')
+
+        // 3) 超时：源一直不返回，deadline 到了就返回 timedOut，且不卡住
+        const t0 = Date.now()
+        const stuck = await syncCatalog(config, {
+          force: true,
+          deadlineMs: 80,
+          fetcher: () => new Promise(() => {}),
+        })
+        const spent = Date.now() - t0
+        assertEqual(stuck.ok, false, '全部源都卡住时要返回失败')
+        assertEqual(stuck.timedOut, true, '要让调用方知道是「超时」，好用缓存继续')
+        assert(spent < 2000, '截止时间到了就得返回，不能一直等（实际 ' + spent + 'ms）')
+        assertEqual(__syncInflight(), 0, '结束后不能留下在途任务')
+
+        // 4) 失败时报错要截断，不能把整个进度窗撑爆
+        const bad = await syncCatalog(config, { force: true, fetcher: () => { throw new Error('x'.repeat(2000)) } })
+        assertEqual(bad.ok, false, '全部源都失败时 ok 要 false')
+        assert(bad.error.length <= 420, '报错串要截断（实际 ' + bad.error.length + '）')
+        assert(bad.error.includes('cdn:'), '报错要带上是哪个源')
+
+        // 5) 成功后会落盘，再读能读到
+        const good = await syncCatalog(config, { force: true, fetcher: () => payload })
+        assertEqual(good.ok, true, '正常源要成功')
+        assertEqual(readIndex(config).count, 2, '落盘后的索引要能读回来')
+      } finally {
+        if (oldState === undefined) delete process.env.DSH_MODPACK_STATE_DIR
+        else process.env.DSH_MODPACK_STATE_DIR = oldState
+        try { fs.rmSync(tmp, { recursive: true, force: true }) } catch {}
+      }
+    }
+
   }
 
   // 进度工具：渐近爬升不停死、整体截止不无限等、任务结束自己收摊

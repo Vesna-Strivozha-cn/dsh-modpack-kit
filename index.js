@@ -1540,24 +1540,29 @@ const COVER_MAX_BYTES = 300 * 1024
           // 同步阶段没有真实分母：用渐近曲线往上爬（10 → 85，永远不会到 85 以上），
           // 同时给整个同步加一道 45 秒的整体截止时间——以前这里是 Math.min(88, …) 线性加，
           // 撞上限之后进度条就不动了，看着就是「卡在 88%」。
+          // 进度交给渐近爬升；整体截止时间由 syncCatalog 自己持有（45 秒），
+          // 这里不再套第二层 withDeadline——两层各算一遍容易把「谁超时」的判断搞乱。
+          // shouldStop 让「终止」能立刻把计时器停掉。
           const stopCreep = startCreep({
             job,
             from: 10,
             to: 85,
+            shouldStop: () => job.cancelled || job.status !== 'running',
             note: (seconds) => '正在同步插件市场目录（已等 ' + seconds + ' 秒）',
           })
           let synced = null
-          let syncTimedOut = false
           try {
-            const race = await withDeadline(() => syncCatalog(config, { force: true }), 45000)
-            syncTimedOut = race.timedOut
-            synced = race.timedOut ? { ok: false, error: '目录同步超过 45 秒，先用本机缓存比对' } : race.value
+            synced = await syncCatalog(config, { force: true })
+          } catch (error) {
+            // syncCatalog 正常不会抛，兜住任何意外，保证界面拿到的是「用缓存继续」而不是死等
+            synced = { ok: false, error: String((error && error.message) || error) }
           } finally {
             stopCreep()
           }
           if (job.cancelled) throw new JobCancelled('已取消')
           // 比对阶段同样没有真实分母（本机 100 多个插件要逐个读 package.json、查目录缓存），
           // 那就继续慢慢爬，而不是直接写死 88 停在那儿——那正是「卡 88%」的观感来源。
+          const syncTimedOut = Boolean(synced && synced.timedOut)
           const compareNote = syncTimedOut
             ? '目录同步超时，用本机缓存比对'
             : (synced && synced.ok === false ? '市场目录同步失败，用本机缓存比对' : '正在比对版本')
@@ -1565,6 +1570,7 @@ const COVER_MAX_BYTES = 300 * 1024
             job,
             from: Number(job.pct || 0),
             to: 97,
+            shouldStop: () => job.cancelled || job.status !== 'running',
             note: (seconds) => compareNote + '（已等 ' + seconds + ' 秒）',
           })
           let view = null
@@ -1579,7 +1585,7 @@ const COVER_MAX_BYTES = 300 * 1024
           job.pct = 100
           job.status = 'done'
           job.note = updates.length ? '有 ' + updates.length + ' 个插件可以更新' : '都是最新版'
-          job.data = { updates, auto, checkedAt: new Date().toISOString(), catalog: { ok: !(synced && synced.ok === false), count: (synced && synced.count) || 0, source: (synced && synced.source) || '' } }
+          job.data = { updates, auto, checkedAt: new Date().toISOString(), catalog: { ok: !(synced && synced.ok === false), timedOut: syncTimedOut, skipped: Boolean(synced && synced.skipped), count: (synced && synced.count) || 0, source: (synced && synced.source) || '', ms: (synced && synced.ms) || 0, error: (synced && synced.error) || '' } }
         } catch (error) {
           job.pct = 100
           if (error && error.name === 'JobCancelled') {
