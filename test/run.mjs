@@ -3982,9 +3982,55 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     assert(src.includes('Promise.any(CATALOG_SOURCES.map(attempt))'), '目录几家源要并行抢，不要串行等超时')
     assert(src.includes('const SOURCE_TIMEOUT_MS = 20000'), '目录源超时要收到 20 秒')
     const idx = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
-    assert(idx.includes('Math.min(88'), '检查更新的等待进度要能爬到 88，不能停在 55')
-    assert(idx.includes("已等 ' + waited + ' 秒"), '等待时要显示已等几秒')
-    results.push(['ok', '目录同步：并行抢源 + 20 秒超时 + .npmrc 镜像优先 + 进度不再停在 55', ''])
+    // 旧写法是 Math.min(88, …) 线性加：撞上限就不动了，看着就是「卡在 88%」。
+    assert(!idx.includes('job.pct = Math.min(88'), '不能再用线性加到 88 上限的写法（会卡 88%）')
+    assert(idx.includes('startCreep({'), '同步这类没有分母的等待要用爬升器，永远在动')
+    assert(idx.includes("withDeadline(() => syncCatalog(config, { force: true }), 45000)"), '整个同步要有 45 秒整体截止时间')
+    // 比对阶段也不能写死一个数停在那儿：那是「卡 88%」的另一半原因
+    assert(idx.includes('const stopCompare = startCreep({'), '比对阶段同样要用爬升器')
+    assert(!/job\.pct = Math\.max\([^)]*88\)/u.test(idx), '不能再把进度直接顶到 88 然后停住')
+    assert(src.includes('timedOut: true'), '目录同步超时要能返回「超时」让调用方用缓存')
+    results.push(['ok', '目录同步：并行抢源 + 20 秒超时 + .npmrc 镜像优先 + 不卡在 88%', ''])
+  }
+
+  // 进度工具：渐近爬升不停死、整体截止不无限等、任务结束自己收摊
+  {
+    const { creepFraction, startCreep, withDeadline } = await import('../lib/progress.mjs')
+    assertEqual(creepFraction(0, { from: 10, to: 85 }), 10, '起点就是 from')
+    let prev = -1
+    let prevT = 0
+    let prevRate = Infinity
+    for (const t of [0, 500, 2000, 8000, 20000, 60000, 300000]) {
+      const v = creepFraction(t, { from: 10, to: 85 })
+      assert(v > prev, '进度要一直往上走（t=' + t + '）')
+      if (prev >= 0 && t > prevT) {
+        // 比「每秒涨多少」而不是「这一次涨多少」：采样间隔本来就不等长
+        const rate = (v - prev) / ((t - prevT) / 1000)
+        assert(rate <= prevRate + 0.02, '越接近上限涨得越慢（渐近），t=' + t)
+        prevRate = rate
+      }
+      prev = v
+      prevT = t
+    }
+    assert(prev < 85, '永远到不了上限，最后 100 由真实结果给')
+    assert(creepFraction(60 * 60 * 1000, { from: 10, to: 85 }) < 85, '放一小时也不会越过上限')
+
+    const job = { status: 'running', pct: 0, note: '' }
+    const stop = startCreep({ job, from: 10, to: 85, intervalMs: 5, note: (s) => '已等 ' + s + ' 秒' })
+    await new Promise((r) => setTimeout(r, 40))
+    stop()
+    assert(job.pct > 10 && job.pct < 85, '爬升器要在 from 与上限之间（实际 ' + job.pct + '）')
+    assert(job.note.startsWith('已等'), '爬升器要能按秒写说明')
+
+    const t0 = Date.now()
+    const slow = await withDeadline(new Promise((r) => setTimeout(() => r('late'), 200)), 20, { onTimeout: () => 'fallback' })
+    assertEqual(slow.timedOut, true, '超过截止时间要报超时')
+    assertEqual(slow.value, 'fallback', '超时要能给出兜底值')
+    assert(Date.now() - t0 < 150, '不能真的等到底层慢活干完')
+    const fast = await withDeadline(Promise.resolve('ok'), 500)
+    assertEqual(fast.timedOut, false, '没超时就是正常返回')
+    assertEqual(fast.value, 'ok', '正常返回值要透传')
+    results.push(['ok', '进度工具：渐近爬升 + 整体截止时间', ''])
   }
 
 // —— 安装 / 更新 / 重装：用假 CLI 真跑一遍（不联网、不碰真 profile）——

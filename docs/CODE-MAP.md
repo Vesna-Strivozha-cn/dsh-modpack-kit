@@ -39,6 +39,7 @@ docs/STATUS.md      交接卡：当前在做什么、下一步、卡点（每完
 | 安装界面 / 预览 | `client.js` | `InstallPanel`、`subscribeInstallRequest` | `grep -n "function InstallPanel" client.js` |
 | 设置与记录 | `client.js` + `lib/store.mjs` | `SettingsPanel`、`DEFAULT_CONFIG`、`clampConfig`、`clearHistory` | `grep -n "function SettingsPanel" client.js` |
 | 进度窗 / 任务队列 | `client.js` + `index.js` | `JobDock`、`clampDockPos`、`useJobs`；`createJob`、`pruneJobs`、`performPack` | `grep -n "function JobDock" client.js` |
+| 进度曲线 / 截止时间 | `lib/progress.mjs` | `creepFraction`、`startCreep`、`withDeadline` | `grep -n "function creepFraction" lib/progress.mjs` |
 | 打包策略可用性判定 | `index.js` | `computePlan`、`versionOf` | `grep -n "function computePlan" index.js` |
 | 分组读写 / 重名避让 | `lib/groups.mjs` | `readMarketGroups`、`groupViews`、`applyMarketGroups` | `grep -n "applyMarketGroups" lib/groups.mjs` |
 | 插件管理（列表 / 开关 / 更新 / 重装） | `lib/plugin-manager.mjs` + `client.js` | `listManaged`、`setPluginEnabled`、`reinstallPlugin`；`PluginManagerPanel` | `grep -n "function PluginManagerPanel" client.js` |
@@ -56,51 +57,51 @@ docs/STATUS.md      交接卡：当前在做什么、下一步、卡点（每完
 
 | 路由 | 行 |
 | --- | --- |
-| `status` | 446 |
-| `settings` | 452 |
-| `catalog` | 482 |
-| `catalog/status` | 492 |
-| `catalog/lookup` | 504 |
-| `catalog/sync` | 515 |
-| `catalog/search` | 526 |
-| `market` | 561 |
-| `market/search` | 579 |
-| `market/sync` | 603 |
-| `upload/status` | 617 |
-| `upload/token` | 634 |
-| `upload/preview` | 660 |
-| `upload/submit` | 738 |
-| `market/preview` | 988 |
-| `market/download` | 1031 |
-| `versions` | 1118 |
-| `pack/plan` | 1428 |
-| `plugin/install` | 1440 |
-| `plugins` | 1488 |
-| `plugins/check-updates` | 1556 |
-| `plugins/toggle` | 1574 |
-| `plugins/reveal` | 1597 |
-| `plugins/icon` | 1609 |
-| `plugins/update-all` | 1626 |
-| `plugins/reinstall` | 1736 |
-| `pack` | 1825 |
-| `jobs/ack` | 1853 |
-| `jobs/dismiss` | 1888 |
-| `jobs/clear` | 1901 |
-| `jobs/cancel` | 1920 |
-| `jobs` | 1952 |
-| `download` | 1959 |
-| `save` | 1987 |
-| `packs` | 2031 |
-| `packs/open` | 2047 |
-| `packs/remove` | 2062 |
-| `pack/drop` | 2091 |
-| `inspect` | 2156 |
-| `install` | 2369 |
-| `install/replace` | 2382 |
-| `history` | 2408 |
-| `history/clear` | 2414 |
-| `history/remove` | 2420 |
-| `plugin-summary` | 2428 |
+| `status` | 447 |
+| `settings` | 453 |
+| `catalog` | 483 |
+| `catalog/status` | 493 |
+| `catalog/lookup` | 505 |
+| `catalog/sync` | 516 |
+| `catalog/search` | 527 |
+| `market` | 562 |
+| `market/search` | 580 |
+| `market/sync` | 604 |
+| `upload/status` | 618 |
+| `upload/token` | 635 |
+| `upload/preview` | 661 |
+| `upload/submit` | 739 |
+| `market/preview` | 993 |
+| `market/download` | 1036 |
+| `versions` | 1123 |
+| `pack/plan` | 1453 |
+| `plugin/install` | 1465 |
+| `plugins` | 1513 |
+| `plugins/check-updates` | 1589 |
+| `plugins/toggle` | 1607 |
+| `plugins/reveal` | 1630 |
+| `plugins/icon` | 1642 |
+| `plugins/update-all` | 1659 |
+| `plugins/reinstall` | 1769 |
+| `pack` | 1858 |
+| `jobs/ack` | 1886 |
+| `jobs/dismiss` | 1921 |
+| `jobs/clear` | 1934 |
+| `jobs/cancel` | 1953 |
+| `jobs` | 1985 |
+| `download` | 1992 |
+| `save` | 2020 |
+| `packs` | 2064 |
+| `packs/open` | 2080 |
+| `packs/remove` | 2095 |
+| `pack/drop` | 2124 |
+| `inspect` | 2189 |
+| `install` | 2402 |
+| `install/replace` | 2415 |
+| `history` | 2441 |
+| `history/clear` | 2447 |
+| `history/remove` | 2453 |
+| `plugin-summary` | 2461 |
 
 > 全部挂在 `/dsh-modpack-kit/api/` 下；路由体统一 `if (!needPost(req, res)) return` + `await readJsonBody(req)`，不要再写 `fenced()`。
 
@@ -127,13 +128,13 @@ docs/STATUS.md      交接卡：当前在做什么、下一步、卡点（每完
 
 ## 3. 文件职责与符号
 
-### `index.js`（2542 行）
+### `index.js`（2575 行）
 
 Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度
 
-- `runtimeFreshness` L62
+- `runtimeFreshness` L63
 
-### `client.js`（5824 行）
+### `client.js`（5864 行）
 
 客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 四块界面 + 悬浮进度窗
 
@@ -197,21 +198,31 @@ Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进�
 - `versionOf` L23
 - `checkCompatibility` L32（导出）
 
-### `lib/github.mjs`（301 行）
+### `lib/github.mjs`（495 行）
 
 GitHub 写接口：fork、Release 资产、改词条、开 PR（一键上传）
 
 - `run` L25
-- `gh` L41（导出）
-- `whoAmI` L82（导出）
-- `ensureFork` L88（导出）
-- `openPackPullRequest` L114（导出）
-- `entryFileName` L195（导出）
-- `packFileName` L201（导出）
-- `runRaw` L206
-- `parseStatus` L219
-- `ensureRelease` L230（导出）
-- `uploadReleaseAsset` L252（导出）
+- `ghFull` L45（导出）
+- `gh` L106（导出）
+- `parseHeaders` L112（导出）
+- `isRetryableStatus` L123（导出）
+- `retryDelayMs` L131（导出）
+- `describeFailure` L144（导出）
+- `withRetry` L164（导出）
+- `defaultBranch` L183（导出）
+- `checkToken` L189（导出）
+- `whoAmI` L207（导出）
+- `ensureFork` L213（导出）
+- `openPackPullRequest` L239（导出）
+- `encodePath` L341
+- `entryFileName` L345（导出）
+- `packFileName` L351（导出）
+- `runRaw` L356
+- `parseStatus` L369
+- `findReleaseByTag` L384
+- `ensureRelease` L404（导出）
+- `uploadReleaseAsset` L424（导出）
 
 ### `lib/groups.mjs`（162 行）
 
@@ -260,26 +271,26 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `normalizeManifest` L97（导出）
 - `buildReadme` L160（导出）
 
-### `lib/market-catalog.mjs`（447 行）
+### `lib/market-catalog.mjs`（456 行）
 
 插件市场目录（分类 + 分页搜索 + 已装优先），数据源是 npm 包 dsh-plugin-catalog
 
-- `CATEGORY_FALLBACK` L35（导出常量）
-- `CATALOG_SOURCES` L62（导出常量）
-- `PAGE_SIZE_DEFAULT` L67（导出常量）
-- `catalogPaths` L72（导出）
-- `categoriesOf` L80（导出）
-- `normalizePlugin` L97
-- `buildIndex` L133（导出）
-- `readIndex` L153（导出）
-- `writeIndex` L177（导出）
-- `catalogSummary` L185（导出）
-- `fetchSource` L217
-- `syncCatalog` L232（导出）
-- `relevance` L269
-- `searchCatalog` L309（导出）
-- `categoryMapFor` L415（导出）
-- `lookupPlugins` L427（导出）
+- `CATEGORY_FALLBACK` L36（导出常量）
+- `CATALOG_SOURCES` L63（导出常量）
+- `PAGE_SIZE_DEFAULT` L68（导出常量）
+- `catalogPaths` L73（导出）
+- `categoriesOf` L81（导出）
+- `normalizePlugin` L98
+- `buildIndex` L134（导出）
+- `readIndex` L154（导出）
+- `writeIndex` L178（导出）
+- `catalogSummary` L186（导出）
+- `fetchSource` L218
+- `syncCatalog` L233（导出）
+- `relevance` L278
+- `searchCatalog` L318（导出）
+- `categoryMapFor` L424（导出）
+- `lookupPlugins` L436（导出）
 
 ### `lib/modpack-catalog.mjs`（394 行）
 
@@ -399,6 +410,14 @@ dsh-modpack.json 的构造、归一化、校验与包内 README 生成
 - `normalizePluginArgs` L263
 - `decodeOutput` L275
 - `runDshPlugin` L289（导出）
+
+### `lib/progress.mjs`（106 行）
+
+长任务进度：渐近爬升（永不停死）+ 整体截止时间（永不无限等）
+
+- `creepFraction` L25（导出）
+- `startCreep` L42（导出）
+- `withDeadline` L83（导出）
 
 ### `lib/registry.mjs`（285 行）
 

@@ -19,6 +19,7 @@ const PURPOSE = {
   'lib/net.mjs': '网络层：https 白名单、逐跳校验、体积上限、重试、curl 兜底',
   'lib/pack.mjs': '打包：收集插件 → 抓配置/数据 → 扫描 → 写清单与安装器 → 压 zip',
   'lib/plugin-manager.mjs': '插件管理：已装列表（含分组/新版）、启用停用、重装（可保留配置）',
+  'lib/progress.mjs': '长任务进度：渐近爬升（永不停死）+ 整体截止时间（永不无限等）',
   'lib/profile.mjs': '读写 profile：已装列表、bundles、cordis.patch.yml、调官方 CLI',
   'lib/registry.mjs': '从 npm 取版本清单与 tarball（三层退让 + curl 兜底）',
   'lib/scan.mjs': '安全检测：敏感信息 + 恶意代码痕迹；按来源分组；同内容去重',
@@ -102,6 +103,7 @@ md.push('| 打包界面 / 策略卡片 | `client.js` | `PackPanel`、`computePla
 md.push('| 安装界面 / 预览 | `client.js` | `InstallPanel`、`subscribeInstallRequest` | `grep -n "function InstallPanel" client.js` |')
 md.push('| 设置与记录 | `client.js` + `lib/store.mjs` | `SettingsPanel`、`DEFAULT_CONFIG`、`clampConfig`、`clearHistory` | `grep -n "function SettingsPanel" client.js` |')
 md.push('| 进度窗 / 任务队列 | `client.js` + `index.js` | `JobDock`、`clampDockPos`、`useJobs`；`createJob`、`pruneJobs`、`performPack` | `grep -n "function JobDock" client.js` |')
+md.push('| 进度曲线 / 截止时间 | `lib/progress.mjs` | `creepFraction`、`startCreep`、`withDeadline` | `grep -n "function creepFraction" lib/progress.mjs` |')
 md.push('| 打包策略可用性判定 | `index.js` | `computePlan`、`versionOf` | `grep -n "function computePlan" index.js` |')
 md.push('| 分组读写 / 重名避让 | `lib/groups.mjs` | `readMarketGroups`、`groupViews`、`applyMarketGroups` | `grep -n "applyMarketGroups" lib/groups.mjs` |')
 md.push('| 插件管理（列表 / 开关 / 更新 / 重装） | `lib/plugin-manager.mjs` + `client.js` | `listManaged`、`setPluginEnabled`、`reinstallPlugin`；`PluginManagerPanel` | `grep -n "function PluginManagerPanel" client.js` |')

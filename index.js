@@ -27,6 +27,7 @@ import { spawn } from 'node:child_process'
 import { randomBytes, createHash } from 'node:crypto'
 import { loadConfig, saveConfig, pathsFor, profileName, readHistory, appendHistory, clearHistory, removeHistory, appendLog, ensureDir, slugify, DEFAULT_CONFIG } from './lib/store.mjs'
 import { listInstalled, dshVersion, readProfilePackage, readBundles, runDshPlugin } from './lib/profile.mjs'
+import { startCreep, withDeadline } from './lib/progress.mjs'
 import { downloadPackage, npmMetadata, pickVersion, fetchLimited, relativeTime, probeRegistry } from './lib/registry.mjs'
 import { buildPack, PackRefused } from './lib/pack.mjs'
 import { inspectPackBuffer, installPack, readPackFromUrl } from './lib/install.mjs'
@@ -1200,6 +1201,22 @@ const COVER_MAX_BYTES = 300 * 1024
         risk: null,
         body: null,
       }
+      // 进度只升不降：任务跑着的时候，后写的低值一律忽略。
+      // 以前「检查更新」同步到 88 之后又写 60，看起来像重来了一遍；
+      // 现在爬升器与真实事件同时写也不会打架。
+      let lastPct = 0
+      Object.defineProperty(job, 'pct', {
+        configurable: true,
+        enumerable: true,
+        get: () => lastPct,
+        set: (value) => {
+          const n = Number(value)
+          if (!Number.isFinite(n)) return
+          const clamped = Math.max(0, Math.min(100, n))
+          if (job.status === 'running' && clamped < lastPct) return
+          lastPct = clamped
+        },
+      })
       jobs.set(job.id, job)
       pruneJobs()
       return job
@@ -1396,8 +1413,12 @@ const COVER_MAX_BYTES = 300 * 1024
       job.finishedAt = new Date().toISOString()
       job.updatedAt = job.finishedAt
     }
+    // 长任务统一挂一个爬升器：网络下载、pnpm 写入、大包解压这类阶段没有真实分母，
+    // 进度只靠事件的话会长时间停在同一格。爬升只往上抬（10 → 95），事件给了更高值就以事件为准。
+    const attachCreep = (job, from = 10) => startCreep({ job, from, to: 95, intervalMs: 1200 })
     const startPackJob = (body, label) => {
       const job = createJob('pack', label || ('打包「' + String((body.options && body.options.name) || 'DSH 整合包') + '」'))
+      if (!testModeOn(config)) attachCreep(job, 3)
       if (testModeOn(config)) {
         // 测试模式：不打包、不联网、不写文件，只把流程与进度演一遍（见 lib/testmode.mjs）
         playTestJob(job, testStepsFor('pack'), { action: '打包', cancelled: () => Boolean(job.cancelled), data: { selection: Array.isArray(body.selection) ? body.selection : [] } })
@@ -1516,23 +1537,42 @@ const COVER_MAX_BYTES = 300 * 1024
           job.pct = 10
           job.note = auto ? '启动后自动检查插件更新（正在同步市场目录）' : '正在同步插件市场目录'
           if (job.cancelled) throw new JobCancelled('已取消')
-          const waitStart = Date.now()
-          const creep = setInterval(() => {
-            if (job.status !== 'running') return
-            job.pct = Math.min(88, Number(job.pct || 0) + 3)
-            const waited = Math.round((Date.now() - waitStart) / 1000)
-            if (waited >= 3) job.note = '正在同步插件市场目录（已等 ' + waited + ' 秒）'
-          }, 900)
-          let synced
+          // 同步阶段没有真实分母：用渐近曲线往上爬（10 → 85，永远不会到 85 以上），
+          // 同时给整个同步加一道 45 秒的整体截止时间——以前这里是 Math.min(88, …) 线性加，
+          // 撞上限之后进度条就不动了，看着就是「卡在 88%」。
+          const stopCreep = startCreep({
+            job,
+            from: 10,
+            to: 85,
+            note: (seconds) => '正在同步插件市场目录（已等 ' + seconds + ' 秒）',
+          })
+          let synced = null
+          let syncTimedOut = false
           try {
-            synced = await syncCatalog(config, { force: true })
+            const race = await withDeadline(() => syncCatalog(config, { force: true }), 45000)
+            syncTimedOut = race.timedOut
+            synced = race.timedOut ? { ok: false, error: '目录同步超过 45 秒，先用本机缓存比对' } : race.value
           } finally {
-            clearInterval(creep)
+            stopCreep()
           }
           if (job.cancelled) throw new JobCancelled('已取消')
-          job.pct = 60
-          job.note = synced && synced.ok === false ? '市场目录同步失败，用本机缓存比对' : '正在比对版本'
-          const view = listManaged(profileDir(), config)
+          // 比对阶段同样没有真实分母（本机 100 多个插件要逐个读 package.json、查目录缓存），
+          // 那就继续慢慢爬，而不是直接写死 88 停在那儿——那正是「卡 88%」的观感来源。
+          const compareNote = syncTimedOut
+            ? '目录同步超时，用本机缓存比对'
+            : (synced && synced.ok === false ? '市场目录同步失败，用本机缓存比对' : '正在比对版本')
+          const stopCompare = startCreep({
+            job,
+            from: Number(job.pct || 0),
+            to: 97,
+            note: (seconds) => compareNote + '（已等 ' + seconds + ' 秒）',
+          })
+          let view = null
+          try {
+            view = listManaged(profileDir(), config)
+          } finally {
+            stopCompare()
+          }
           const updates = view.items
             .filter((item) => item.isDirect !== false && item.hasUpdate)
             .map((item) => ({ name: item.name, version: item.version, latestVersion: item.latestVersion, enabled: item.enabled !== false, source: item.source }))
