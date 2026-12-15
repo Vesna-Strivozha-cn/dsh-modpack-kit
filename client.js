@@ -136,6 +136,17 @@ window.__ModuleLoader__.load({
       const num = Number.parseInt(String(hex).slice(1), 16)
       return "rgba(" + ((num >> 16) & 255) + "," + ((num >> 8) & 255) + "," + (num & 255) + "," + alpha + ")"
     }
+    // 两个颜色按权重混：0 = 全 a，1 = 全 b（与 lib/theme.mjs 的 blend 一致）
+    const blendHex = (a, b, weight) => {
+      const pa = Number.parseInt(String(a).slice(1), 16)
+      const pb = Number.parseInt(String(b).slice(1), 16)
+      const mixOne = (va, vb, shift) => {
+        const ca = (va >> shift) & 255
+        const cb = (vb >> shift) & 255
+        return Math.round(ca + (cb - ca) * weight)
+      }
+      return "#" + [16, 8, 0].map((shift) => mixOne(pa, pb, shift).toString(16).padStart(2, "0")).join("")
+    }
     // 与 lib/theme.mjs 的 readableOn 同一套算法：底色亮就用黑字，暗就用白字。
     // 之前一律写死 #ffffff，遇到琥珀 / 樱粉 / 青这类浅色底就白字看不见。
     const readableOn = (hex) => {
@@ -150,28 +161,40 @@ window.__ModuleLoader__.load({
     }
     const localThemeVars = (primary, accent, card) => {
       if (!hexOk(primary)) return {}
-      const page = shade(primary, "white", 0.94)
-      // 卡片底色单独一项：填了就用它，留空维持白卡（与 lib/theme.mjs 的规则一致）
-      const cardColor = hexOk(card) ? card : "#ffffff" // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
+      // 卡片底色单独一项：填了就用它，并把页面底、渐变、边框、悬停、文字全部从卡片色派生，
+      // 避免边缘还是白底、内部却是深色卡的不同步；留空维持白卡 + 主色淡底。
+      const hasCard = hexOk(card)
+      const cardColor = hasCard ? card : "#ffffff" // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
+      const onBase = readableOn(cardColor)
+      const darkBase = onBase === "#ffffff" // lint-allow-color：按底色亮度二选一，前景色不参与主题变量
+      const page = hasCard ? cardColor : shade(primary, "white", 0.94)
+      const text = hasCard ? onBase : "#2a2e35" // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
+      const muted = hasCard ? blendHex(text, cardColor, 0.36) : "#77839a" // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
+      const line = hasCard ? blendHex(cardColor, onBase, darkBase ? 0.24 : 0.14) : shade(primary, "white", 0.8)
+      const lineStrong = hasCard ? blendHex(cardColor, onBase, darkBase ? 0.36 : 0.24) : shade(primary, "white", 0.62)
+      const hover = hasCard ? blendHex(cardColor, onBase, darkBase ? 0.10 : 0.06) : shade(primary, "white", 0.92)
+      const accentColor = hexOk(accent) ? accent : primary
       return {
         "--mp-primary": primary,
         "--mp-primary-strong": shade(primary, "black", 0.18),
-        "--mp-primary-soft": shade(primary, "white", 0.88),
+        "--mp-primary-soft": hasCard ? blendHex(cardColor, primary, 0.16) : shade(primary, "white", 0.88),
         "--mp-on-primary": readableOn(primary),
-        "--mp-accent": hexOk(accent) ? accent : primary,
-        "--mp-accent-strong": shade(hexOk(accent) ? accent : primary, "black", 0.62),
-        "--mp-accent-soft": shade(hexOk(accent) ? accent : primary, "white", 0.86),
-        "--mp-on-accent": readableOn(hexOk(accent) ? accent : primary),
-        "--mp-on-soft": shade(primary, "black", 0.74),
-        "--mp-line": shade(primary, "white", 0.8),
-        "--mp-line-strong": shade(primary, "white", 0.62),
-        "--mp-hover": shade(primary, "white", 0.92),
-        "--mp-text": "#2a2e35",
-        "--mp-muted": "#77839a",
+        "--mp-accent": accentColor,
+        "--mp-accent-strong": shade(accentColor, "black", 0.62),
+        "--mp-accent-soft": hasCard ? blendHex(cardColor, accentColor, 0.16) : shade(accentColor, "white", 0.86),
+        "--mp-on-accent": readableOn(accentColor),
+        "--mp-on-soft": hasCard ? text : shade(primary, "black", 0.74),
+        "--mp-line": line,
+        "--mp-line-strong": lineStrong,
+        "--mp-hover": hover,
+        "--mp-text": text,
+        "--mp-muted": muted,
         "--mp-card": cardColor, // lint-allow-color：取色表 / 示例色，不是界面里直接上色的地方
-        "--mp-card-soft": hexOk(card) ? shade(cardColor, "black", 0.04) : shade(primary, "white", 0.97),
+        "--mp-card-soft": hasCard ? blendHex(cardColor, primary, 0.06) : shade(primary, "white", 0.97),
         "--mp-page": page,
-        "--mp-page-grad": "linear-gradient(180deg," + page + " 0%,#ffffff 78%)",
+        "--mp-page-grad": hasCard
+          ? "linear-gradient(180deg," + cardColor + " 0%," + cardColor + " 100%)"
+          : "linear-gradient(180deg," + page + " 0%,#ffffff 78%)", // lint-allow-color：未设置卡片色时的白底兜底
         "--mp-header": primary,
         "--mp-header-soft": shade(primary, "white", 0.88),
         "--mp-shadow": "0 2px 12px " + alphaOf(primary, 0.1),
@@ -228,6 +251,61 @@ window.__ModuleLoader__.load({
     const chip = { fontSize: "11px", padding: "1px 6px", borderRadius: "999px", border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", color: "var(--mp-muted, var(--dsw-alias-label-secondary))", background: "var(--mp-card-soft, transparent)" }
     const chipBtn = { ...chip, cursor: "pointer", background: "transparent", fontFamily: "inherit" }
     const chipOn = { ...chipBtn, color: "var(--mp-accent-strong, var(--mp-accent, #16C2C8))", borderColor: "var(--mp-accent, #16C2C8)", background: "var(--mp-accent-soft, transparent)", fontWeight: 600 }
+
+    // 通用尺寸适配：不再按「设置页 / 侧边栏 / 插件页签」各写一套像素，外层容器多宽就按容器宽度重排。
+    // 用 CSS container query 而不是媒体查询：同一个插件可以同时嵌在插件页签的窄栏、设置页的大栏和侧边栏里，
+    // 只看视口宽度会把「窗口很宽、但所在栏很窄」的情况判错。所有面板共用 .mp-root 这个容器。
+    const ADAPTIVE_CSS = `
+.mp-root, .mp-root *, .mp-root *::before, .mp-root *::after { box-sizing: border-box; }
+.mp-root { container-type: inline-size; width: 100%; max-width: 100%; min-width: 0; }
+.mp-root .mp-col { min-width: 0; width: 100%; max-width: 100%; }
+.mp-root .mp-panel { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.mp-root .mp-panel * { box-sizing: border-box; }
+.mp-root .mp-tabs { min-width: 0; max-width: 100%; }
+.mp-root .mp-tabs > * { flex-shrink: 0; max-width: 100%; }
+.mp-root .mp-tabs > span { flex-shrink: 1; min-width: 0; overflow-wrap: anywhere; }
+.mp-root .mp-tabs .mp-env { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.mp-root .mp-tabs > button { white-space: nowrap; }
+.mp-root .mp-market { min-width: 0; }
+.mp-root .mp-market-rail { min-width: 0; }
+.mp-root .mp-market-main { min-width: 0; }
+.mp-root .mp-manager-row { min-width: 0; }
+.mp-root .mp-manager-main { min-width: 0; overflow-wrap: anywhere; }
+.mp-root .mp-manager-actions { min-width: 0; }
+.mp-root .mp-search { min-width: 0; }
+.mp-root .mp-search > * { min-width: 0; max-width: 100%; }
+.mp-root .mp-code { max-width: 100%; overflow-x: auto; }
+@container (max-width: 760px) {
+  .mp-root .mp-col { padding-left: 0 !important; padding-right: 0 !important; }
+  .mp-root .mp-panel { padding: 10px !important; }
+  .mp-root .mp-tabs { gap: 6px !important; }
+  .mp-root .mp-tabs > * { order: 2; }
+  .mp-root .mp-tabs .mp-env { order: 10; flex: 1 0 100%; margin-left: 0 !important; }
+  .mp-root .mp-market { flex-direction: column !important; align-items: stretch !important; gap: 10px !important; }
+  .mp-root .mp-market-rail {
+    width: 100% !important; flex: 0 0 auto !important; flex-direction: row !important; flex-wrap: wrap;
+    border-right: 0 !important; border-bottom: 0.5px solid var(--mp-line, var(--dsw-alias-border-l2));
+    padding-right: 0 !important; padding-bottom: 8px !important; position: static !important;
+  }
+  .mp-root .mp-market-rail > button { width: auto !important; flex: 0 1 auto; }
+  .mp-root .mp-search-plugin { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; }
+  .mp-root .mp-search-plugin > :last-child { grid-column: 1 / -1; text-align: left !important; }
+  .mp-root .mp-search-modpack { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; }
+  .mp-root .mp-manager-row { flex-wrap: wrap; }
+  .mp-root .mp-manager-actions { justify-content: flex-start !important; max-width: 100% !important; flex: 1 1 100% !important; padding-left: 44px; }
+  .mp-root .mp-settings-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)) !important; }
+}
+@container (max-width: 520px) {
+  .mp-root .mp-panel { padding: 8px !important; }
+  .mp-root .mp-tabs > button { font-size: 11.5px !important; padding: 3px 8px !important; }
+  .mp-root .mp-tabs > span { font-size: 11px !important; }
+  .mp-root .mp-search-plugin, .mp-root .mp-search-modpack { grid-template-columns: minmax(0, 1fr) !important; }
+  .mp-root .mp-search-plugin > :last-child { grid-column: auto; }
+  .mp-root .mp-manager-actions { padding-left: 0; }
+  .mp-root .mp-settings-grid { grid-template-columns: minmax(0, 1fr) !important; }
+}
+`
+    const AdaptiveStyle = () => h("style", { "data-mp-adaptive": "1" }, ADAPTIVE_CSS)
 
     const LEVEL_COLOR = { high: "var(--mp-danger, #ff6b6b)", error: "var(--mp-danger, #ff6b6b)", medium: "var(--mp-warn, #ffb020)", warn: "var(--mp-warn, #ffb020)", low: "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))", info: "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))" }
     const FORMAT_TEXT = { full: "完整版（含插件本体）", lite: "轻量版（联网取包）", hybrid: "混合包（联网取包 + 配置）" }
@@ -753,17 +831,30 @@ window.__ModuleLoader__.load({
       const [jobs, setJobs] = useState([])
       useEffect(() => {
         let alive = true
+        let last = ""
         const load = async () => {
           try {
             const res = await fetch(API + "/jobs")
             if (!res.ok) return
             const data = await res.json()
-            if (alive && data && Array.isArray(data.jobs)) setJobs(data.jobs)
+            if (!alive || !data || !Array.isArray(data.jobs)) return
+            // 只有内容真的变了才重渲染：900ms 一次轮询在空闲时不该把整个进度窗带着抖
+            const next = JSON.stringify(data.jobs)
+            if (next === last) return
+            last = next
+            setJobs(data.jobs)
           } catch { /* 轮询失败不该打断界面，下一次再试 */ }
         }
         load()
         const timer = setInterval(load, intervalMs || 900)
-        return () => { alive = false; clearInterval(timer) }
+        // 回到页面时立刻补一次，不用等下一拍
+        const onVisible = () => { if (typeof document === "undefined" || document.visibilityState !== "hidden") load() }
+        if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("visibilitychange", onVisible)
+        return () => {
+          alive = false
+          clearInterval(timer)
+          if (typeof document !== "undefined" && document.removeEventListener) document.removeEventListener("visibilitychange", onVisible)
+        }
       }, [intervalMs])
       return jobs
     }
@@ -857,6 +948,38 @@ window.__ModuleLoader__.load({
       const height = typeof window !== "undefined" && Number(window.innerHeight) ? Number(window.innerHeight) : 800
       return { width, height }
     }
+    // 悬浮窗里的等待计时：只显示纯数字 mm:ss（超过一小时才带小时），
+    // 说明文字里服务端写的「（已等 N 秒）」剥掉，避免 300px 窄窗里被省略号裁掉看不全。
+    function formatDockTime(totalSeconds) {
+      const total = Math.max(0, Math.floor(Number(totalSeconds) || 0))
+      const hours = Math.floor(total / 3600)
+      const minutes = Math.floor((total % 3600) / 60)
+      const seconds = total % 60
+      const pad = (n) => String(n).padStart(2, "0")
+      return hours > 0 ? hours + ":" + pad(minutes) + ":" + pad(seconds) : pad(minutes) + ":" + pad(seconds)
+    }
+    function stripDockWait(text) {
+      return String(text || "")
+        .replace(/\s*[（(]\s*已等\s*\d+\s*秒\s*[）)]/gu, "")
+        .replace(/\s*已等\s*\d+\s*秒/gu, "")
+        .replace(/\s{2,}/g, " ")
+        .trim()
+    }
+    function dockJobSeconds(job, now) {
+      if (!job) return 0
+      // 服务端 notes 里的「已等 N 秒」是分阶段计的（同步、比对、pnpm 写入各从 0 开始），
+      // 有它就以它为准，保证换成纯数字后语义和原来一样；没有才用任务开始时间兜底。
+      const match = String(job.note || "").match(/已等\s*(\d+)\s*秒/u)
+      if (match) return Number(match[1])
+      const startRaw = job.startedAt || job.createdAt || ""
+      const start = startRaw ? Date.parse(startRaw) : NaN
+      const endRaw = job.finishedAt || ""
+      const end = endRaw ? Date.parse(endRaw) : now
+      if (Number.isFinite(start) && start > 0 && Number.isFinite(end) && end >= start) {
+        return Math.max(0, Math.floor((end - start) / 1000))
+      }
+      return 0
+    }
 
     // ===== [区块] 悬浮进度窗（拖动 / 召回 / 终止）：JobDock =====
     function JobDock(props) {
@@ -888,7 +1011,20 @@ window.__ModuleLoader__.load({
         setPinned(true)
       }), [])
       const running = jobs.filter((job) => job.status === "running")
-      const liveCount = running.length + jobs.filter((job) => job.status === "paused").length
+      const pausedJobs = jobs.filter((job) => job.status === "paused")
+      const liveCount = running.length + pausedJobs.length
+      // 有进行中的任务时每秒重渲染一次，纯数字计时才会走；没有就不空转。
+      const [, setDockClockTick] = useState(0)
+      useEffect(() => {
+        if (running.length === 0) return undefined
+        const timer = setInterval(() => setDockClockTick((n) => n + 1), 1000)
+        return () => clearInterval(timer)
+      }, [running.length])
+      const dockNow = Date.now()
+      // 展开列表按「进行中 → 等决定 → 失败/取消 → 完成」排，新的排前面：活的任务不会被一屏历史记录埋掉
+      const jobRank = (job) => ({ running: 0, paused: 1, failed: 2, cancelled: 3, acked: 4, done: 5 }[job.status] ?? 9)
+      const jobStamp = (job) => Date.parse(job.finishedAt || job.startedAt || "") || 0
+      const orderedJobs = jobs.slice().sort((a, b) => (jobRank(a) - jobRank(b)) || (jobStamp(b) - jobStamp(a)))
       const prevLive = useRef(liveCount)
       useEffect(() => {
         // 只在「刚才还有活的 → 现在都收尾了」这一刻自动收起，
@@ -899,7 +1035,7 @@ window.__ModuleLoader__.load({
         }
         prevLive.current = liveCount
       }, [liveCount])
-      const visible = !hidden && (pinned || running.length > 0)
+      const visible = !hidden && (pinned || liveCount > 0)
       // 悬浮窗整块用「附属色」打底（原生/经典模式跟着宿主或退成中性色），字用 on-accent 保证可读
       const dockBg = "var(--mp-accent, var(--dsw-alias-brand-primary, #16C2C8))"
       const dockLine = "var(--mp-accent-strong, var(--dsw-alias-brand-primary, #0E8F93))"
@@ -910,8 +1046,8 @@ window.__ModuleLoader__.load({
 
       // 有任务开跑就自己冒出来（之前手动收起的也一并放出来）
       useEffect(() => {
-        if (running.length > 0) { setHidden(false) }
-      }, [running.length])
+        if (liveCount > 0) { setHidden(false) }
+      }, [liveCount])
 
       useEffect(() => {
         if (typeof window === "undefined" || typeof window.addEventListener !== "function") return undefined
@@ -1007,7 +1143,9 @@ window.__ModuleLoader__.load({
         return h("button", {
           ref: pillRef,
           style: summonStyle,
-          title: pos ? "打开整合包进度窗（按住可以拖到别处）" : "打开整合包进度窗（按住可以拖到别处）",
+          title: liveCount
+            ? "打开整合包进度窗（进行中 " + running.length + " 个" + (pausedJobs.length ? "、等决定 " + pausedJobs.length + " 个" : "") + "；按住可以拖到别处）"
+            : "打开整合包进度窗（按住可以拖到别处）",
           onPointerDown: (event) => startDrag(event, pillRef.current, true),
           onPointerMove: moveDrag,
           onPointerUp: endPillDrag,
@@ -1015,18 +1153,30 @@ window.__ModuleLoader__.load({
         },
           h("span", { style: { width: "7px", height: "7px", borderRadius: "99px", background: dockInk, opacity: running.length ? 1 : 0.45 } }),
           "进度",
-          badge ? h("span", { style: { ...dockSoft, marginLeft: "0", fontVariantNumeric: "tabular-nums" } }, String(badge)) : null)
+          badge ? h("span", { style: { ...dockSoft, marginLeft: "0", fontVariantNumeric: "tabular-nums" } }, String(badge)) : null,
+          pausedJobs.length
+            ? h("span", { style: { ...dockSoft, marginLeft: "0", fontVariantNumeric: "tabular-nums" }, title: "有任务停在风险确认点" }, "!" + pausedJobs.length)
+            : null)
       }
 
       // 顶端那条只显示「正在跑的 / 停在风险点的」。已完成的不占顶端，
       // 否则会出现「没有进程却显示 完成 100%」——那和历史记录混在一起会误判。
       const current = running[0] || jobs.filter((job) => job.status === "paused")[0] || null
       const headText = current
-        ? (running.length ? (current.note || "处理中") : (JOB_STATUS_TEXT[current.status] || "打包记录"))
+        ? (running.length
+          ? ((running.length > 1 ? running.length + " 个进行中 · " : "") + (stripDockWait(current.note) || "处理中"))
+          : (pausedJobs.length > 1 ? pausedJobs.length + " 个等决定 · " : "") + (JOB_STATUS_TEXT[current.status] || "打包记录"))
         : (jobs.length ? "没有正在进行" : "还没有任务")
       const headPct = current ? Math.round(current.status === "done" ? 100 : (current.pct || 0)) : 0
+      const headTimer = current && current.status === "running"
+        ? formatDockTime(dockJobSeconds(current, dockNow))
+        : ""
       const stop = async (id) => {
-        try { await api("/jobs/cancel", { id }) } catch { /* 已经结束就忽略 */ }
+        try {
+          await api("/jobs/cancel", { id })
+          // 服务端收到终止就立刻把任务标成「已终止」；这里不再等下一轮进度慢慢刷
+          setDockMsg("已终止")
+        } catch { /* 已经结束就忽略 */ }
       }
       const ack = async (id) => {
         try { await api("/jobs/ack", { id }) } catch (error) { setDockMsg((error && error.message) || "确认失败") }
@@ -1037,7 +1187,9 @@ window.__ModuleLoader__.load({
           // 删掉一条也算收尾：安装页那条「完成 · 100%」的结论一起收掉
           setCleared((prev) => (prev.includes(id) ? prev : [...prev, id]))
           fireClear()
-          if (running.length === 0) { setOpen(false); setPinned(false) }
+          if (liveCount === 0) {
+            if (running.length === 0) { setOpen(false); setPinned(false) }
+          }
         } catch (error) { setDockMsg((error && error.message) || "删除失败") }
       }
       const clearDone = async () => {
@@ -1051,7 +1203,9 @@ window.__ModuleLoader__.load({
         setCleared((prev) => [...new Set([...prev, ...targets.map((job) => job.id)])])
         fireClear()
         setDockMsg("已清 " + targets.length + " 条")
-        if (running.length === 0) { setOpen(false); setPinned(false) }
+        if (liveCount === 0) {
+          if (running.length === 0) { setOpen(false); setPinned(false) }
+        }
         try {
           await api("/jobs/clear", {})
           return
@@ -1102,9 +1256,12 @@ window.__ModuleLoader__.load({
           onPointerCancel: endDrag,
         },
           h("span", { style: { fontSize: "12px", color: dockInk, opacity: 0.9, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, headText),
-          h("span", { style: { marginLeft: "auto", fontSize: "12px", fontVariantNumeric: "tabular-nums", color: dockInk, fontWeight: 600 } }, headPct + "%"),
-          running.length > 1 ? h("span", { style: { ...dockSoft, marginLeft: "0" } }, "+" + (running.length - 1)) : null,
-          jobs.length > 0
+          h("span", { style: { marginLeft: "auto", display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 } },
+            headTimer ? h("span", { style: { fontSize: "12px", fontVariantNumeric: "tabular-nums", color: dockInk, fontWeight: 500 }, title: "已经过时间（分:秒）" }, headTimer) : null,
+            h("span", { style: { fontSize: "12px", fontVariantNumeric: "tabular-nums", color: dockInk, fontWeight: 600 } }, headPct + "%"),
+            running.length > 1 ? h("span", { style: { ...dockSoft, marginLeft: "0" } }, "+" + (running.length - 1)) : null,
+            pausedJobs.length > 1 && running.length === 0 ? h("span", { style: { ...dockSoft, marginLeft: "0" } }, "+" + (pausedJobs.length - 1)) : null),
+          finished.length > 0
             ? h("button", {
               type: "button",
               style: { ...dockChip, marginLeft: "2px", padding: "2px 8px", lineHeight: "18px", flexShrink: 0 },
@@ -1129,11 +1286,17 @@ window.__ModuleLoader__.load({
           ? (jobs.length === 0
             ? h("div", { style: dockSoft }, "还没有打包或安装任务。开始一个就会出现在这里。")
             : h("div", { style: { display: "flex", flexDirection: "column", gap: "8px", marginTop: "2px" } },
-              jobs.map((job) => h("div", { key: job.id, style: { display: "flex", flexDirection: "column", gap: "4px", paddingTop: "7px", borderTop: "0.5px solid rgba(255,255,255,.32)" } },
+              h("div", { style: { ...dockSoft, fontSize: "10.5px", display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" } },
+                h("span", null, "共 " + jobs.length + " 条"),
+                running.length ? h("span", null, "进行中 " + running.length) : null,
+                pausedJobs.length ? h("span", null, "等决定 " + pausedJobs.length) : null,
+                finished.length ? h("span", null, "已收尾 " + finished.length) : null,
+                running.length + pausedJobs.length ? h("span", { style: { opacity: 0.85 } }, "按状态排序，新的在前") : null),
+              orderedJobs.map((job) => h("div", { key: job.id, style: { display: "flex", flexDirection: "column", gap: "4px", paddingTop: "7px", borderTop: "0.5px solid rgba(255,255,255,.32)" } },
                 h("div", { style: row },
                   h("span", { style: { ...label, fontSize: "12.5px", color: dockInk } }, job.label || JOB_KIND_LABEL[job.kind] || "任务"),
-                  h("span", { style: { ...dockSoft, marginLeft: "auto" } }, (JOB_STATUS_TEXT[job.status] || job.status) + " · " + Math.round(job.pct || 0) + "%")),
-                h("div", { style: dockSoft }, job.note || ""),
+                  h("span", { style: { ...dockSoft, marginLeft: "auto", fontVariantNumeric: "tabular-nums" } }, (JOB_STATUS_TEXT[job.status] || job.status) + " · " + Math.round(job.pct || 0) + "%" + (job.status === "running" ? " · " + formatDockTime(dockJobSeconds(job, dockNow)) : ""))),
+                stripDockWait(job.note) ? h("div", { style: dockSoft }, stripDockWait(job.note)) : null,
                 // 分步骤的任务（重装插件）把每一步摊开：只加显示，判定与清空逻辑不动
                 job.steps && job.steps.length
                   ? h("div", { style: { display: "flex", flexDirection: "column", gap: "1px" } },
@@ -1183,7 +1346,7 @@ window.__ModuleLoader__.load({
                     : null,
                   job.error && job.status !== "paused" ? h("span", { style: { ...dockSoft, color: "var(--mp-warn, #ffe08a)" } }, job.error) : null)))))
           : h("div", { style: { ...dockSoft, fontSize: "10.5px" } },
-            (running.length ? running.length + " 个任务进行中 · " : "") + "按住标题能拖动，点标题展开看详情、也能中途终止"),
+            (running.length ? running.length + " 个任务进行中 · " : "") + (pausedJobs.length && !running.length ? pausedJobs.length + " 个任务等你确认 · " : "") + "按住标题能拖动，点标题展开看详情、也能中途终止"),
         dockMsg
           ? h("div", { style: { ...dockSoft, fontSize: "10.5px", display: "flex", gap: "6px", alignItems: "center" } },
             dockMsg,
@@ -2050,7 +2213,7 @@ window.__ModuleLoader__.load({
           const allNames = (preview && preview.manifest && preview.manifest.plugins ? preview.manifest.plugins : []).map((p) => p.name)
           const keepNames = allNames.filter((name) => pickedNames[name] !== false)
           const only = keepNames.length === allNames.length || keepNames.length === 0 ? undefined : keepNames
-          const installOptions = { ...options, ...(only ? { only } : {}), configChoice, syncGroups: options.syncGroups !== false, ...(options.offline === true ? { offline: true } : {}) }
+          const installOptions = { ...options, ...(only ? { only } : {}), configChoice, syncGroups: options.syncGroups !== false, ...(typeof options.offline === "boolean" ? { offline: options.offline } : {}) }
           const data = await api("/install", { ...bodyFor(), ...installOptions, async: true })
           if (!data || data.ok !== true || !data.job) {
             // 老宿主不认 async：退回同步调用
@@ -2109,6 +2272,20 @@ window.__ModuleLoader__.load({
         ? preview.manifest.plugins.map((plugin) => ({ plugin, problems: previewProblems.filter((f) => f.plugin === plugin.name) }))
           .sort((a, b) => (b.problems.length > 0 ? 1 : 0) - (a.problems.length > 0 ? 1 : 0))
         : []
+      // 选项收拢成三组，避免一排开关里重复表达同一件事：
+      // 版本来源 = 原来「优先市场版」「离线安装」两个开关；配置回填 = 原来「保留本地」「回填配置」两个开关。
+      const sourceMode = options.offline === true ? "offline" : (options.preferMarket === false ? "pack" : "auto")
+      const setSourceMode = (mode) => {
+        if (mode === "offline") setOptions((prev) => ({ ...prev, offline: true, preferMarket: false }))
+        else if (mode === "pack") setOptions((prev) => ({ ...prev, offline: undefined, preferMarket: false }))
+        else setOptions((prev) => ({ ...prev, offline: undefined, preferMarket: true }))
+      }
+      const configMode = options.applyConfig === false ? "none" : (options.keepLocal === false ? "overwrite" : "merge")
+      const setConfigMode = (mode) => {
+        if (mode === "none") setOptions((prev) => ({ ...prev, applyConfig: false }))
+        else if (mode === "overwrite") setOptions((prev) => ({ ...prev, applyConfig: true, keepLocal: false }))
+        else setOptions((prev) => ({ ...prev, applyConfig: true, keepLocal: true }))
+      }
       return h("div", { style: { display: "flex", flexDirection: "column", gap: "14px" } },
         h(Notice, null,
           h("b", null, "先看清楚，再装"),
@@ -2210,14 +2387,38 @@ window.__ModuleLoader__.load({
                   h("span", { style: label }, p.name),
                   h("span", { style: hint }, bytes(p.size) + " · " + when(p.mtime))))),
               dirInfo.dir ? h("div", { style: { ...hint, fontSize: "10.5px" } }, "当前目录：" + dirInfo.dir) : null),
-          h("div", { style: row },
-            h(Switch, { checked: options.keepLocal, label: "保留本地已有修改（不覆盖已装插件）", onChange: (v) => setOptions({ ...options, keepLocal: v }) }),
-            h(Switch, { checked: options.applyConfig, label: "安装后回填包内配置", onChange: (v) => setOptions({ ...options, applyConfig: v }) }),
-            h(Switch, { checked: options.preferMarket, label: "联网时优先用插件市场的版本（市场查不到就用包内的）", onChange: (v) => setOptions({ ...options, preferMarket: v }) }),
-            h(Switch, { checked: options.enableBundles, label: "安装后整体启用（全部登记 bundle，重启后加载）", onChange: (v) => setOptions({ ...options, enableBundles: v }) }),
-            h(Switch, { checked: options.syncGroups !== false, label: "安装后同步插件市场分组（包内组名并进同名组）", onChange: (v) => setOptions({ ...options, syncGroups: v }) }),
-            h(Switch, { checked: options.offline === true, label: "离线安装（不联网，直接用包里自带的）", onChange: (v) => setOptions({ ...options, offline: v ? true : undefined }) }),
-            h(Switch, { checked: options.force, label: "忽略阻断（我知道自己在干什么）", onChange: (v) => setOptions({ ...options, force: v }) })),
+          h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
+            h("div", { style: row },
+              h("span", { style: hint }, "版本来源"),
+              h("select", {
+                style: { ...input, flex: "1 1 260px", maxWidth: "380px" },
+                value: sourceMode,
+                onChange: (e) => setSourceMode(e.target.value),
+                title: "装整合包时优先用哪份插件代码",
+              },
+                h("option", { value: "auto" }, "联网优先市场版（查不到用包内）"),
+                h("option", { value: "pack" }, "只用包内版本（缺本体才联网）"),
+                h("option", { value: "offline" }, "离线安装（不联网，直接用包里自带的）"))),
+            h("div", { style: row },
+              h("span", { style: hint }, "配置回填"),
+              h("select", {
+                style: { ...input, flex: "1 1 220px", maxWidth: "330px" },
+                value: configMode,
+                onChange: (e) => setConfigMode(e.target.value),
+                title: "安装后怎么处理包内带来的配置条目",
+              },
+                h("option", { value: "none" }, "不回填（不写包内配置）"),
+                h("option", { value: "merge" }, "补空缺（保留本机已有）"),
+                h("option", { value: "overwrite" }, "用包内覆盖本机"))),
+            h(FoldBox, {
+              title: "高级选项",
+              summary: h("span", { style: hint }, "启用 " + (options.enableBundles ? "开" : "关") + " · 分组同步 " + (options.syncGroups !== false ? "开" : "关") + (options.force ? " · 忽略阻断 开" : "")),
+              collapsedNote: "默认不启用、同步市场分组；需要时展开调整。",
+            },
+              h("div", { style: { ...row, flexWrap: "wrap", gap: "8px 14px" } },
+                h(Switch, { checked: options.enableBundles, label: "安装后整体启用（全部登记 bundle，重启后加载）", onChange: (v) => setOptions({ ...options, enableBundles: v }) }),
+                h(Switch, { checked: options.syncGroups !== false, label: "安装后同步插件市场分组（包内组名并进同名组）", onChange: (v) => setOptions({ ...options, syncGroups: v }) }),
+                h(Switch, { checked: options.force, label: "忽略阻断（我知道自己在干什么）", onChange: (v) => setOptions({ ...options, force: v }) })))),
           h("div", { style: row },
             h("button", { style: btnPrimary, disabled: busy !== "" || (source.kind === "url" ? !source.url.trim() : !source.file), onClick: inspect }, busy === "inspect" ? "检测中…" : "检测这个包"),
             source.kind === "file" && source.file ? h("span", { style: hint }, "选中：" + source.file) : null,
@@ -2238,7 +2439,7 @@ window.__ModuleLoader__.load({
             h("span", { style: hint }, "生成于 " + when(preview.manifest.createdAt) + (preview.manifest.author ? " · " + preview.manifest.author : ""))),
           preview.manifest.description ? h("div", { style: label }, preview.manifest.description) : null,
           preview.blockingReasons && preview.blockingReasons.length
-            ? h(Notice, { tone: "bad" }, h("b", null, "阻断：" ), preview.blockingReasons.join("；"), "　（真要装，勾上面的「忽略阻断」）")
+            ? h(Notice, { tone: "bad" }, h("b", null, "阻断：" ), preview.blockingReasons.join("；"), "　（真要装，展开「高级选项」勾选「忽略阻断」）")
             : null,
           h("div", { style: { display: "flex", flexDirection: "column", gap: "4px", maxHeight: "280px", overflow: "auto" } },
             previewProblems.length ? h("div", { style: { ...hint, color: "var(--mp-warn, #ffb020)" } }, "有 " + previewProblems.length + " 条问题/提醒，相关插件已排在最前面") : null,
@@ -2252,9 +2453,21 @@ window.__ModuleLoader__.load({
                   h("div", { style: hint }, [p.localEdits ? "含本机修改" : "", p.configIncluded ? "有配置" : "", p.dataIncluded ? "有数据快照" : ""].filter(Boolean).join(" · ")),
                   row.problems.length ? h("div", { style: { ...hint, color: row.problems.some((f) => f.level === "error") ? "var(--mp-danger, #ff6b6b)" : "var(--mp-warn, #ffb020)" } },
                     row.problems.slice(0, 3).map((f) => "· " + f.message).join("；") + (row.problems.length > 3 ? "（还有 " + (row.problems.length - 3) + " 条）" : "")) : null),
-                p.configIncluded ? h("div", { style: { display: "flex", gap: "4px" } },
-                  h("button", { style: (configChoice[p.name] || "pack") === "pack" ? chipOn : chipBtn, onClick: () => setConfigChoice((prev) => ({ ...prev, [p.name]: "pack" })), title: "用包里的配置条目覆盖/补上" }, "包内配置"),
-                  h("button", { style: configChoice[p.name] === "local" ? chipOn : chipBtn, onClick: () => setConfigChoice((prev) => ({ ...prev, [p.name]: "local" })), title: "保留本机这份配置，不用包里的" }, "保持本机")) : null)
+                p.configIncluded && options.applyConfig !== false ? (() => {
+                  const explicit = configChoice[p.name]
+                  const packActive = explicit === "pack" || (!explicit && configMode === "overwrite")
+                  const localActive = explicit === "local"
+                  const toggleChoice = (value) => setConfigChoice((prev) => {
+                    const next = { ...prev }
+                    if (next[p.name] === value) delete next[p.name]
+                    else next[p.name] = value
+                    return next
+                  })
+                  return h("div", { style: { display: "flex", gap: "4px", alignItems: "center", flexWrap: "wrap" } },
+                    h("button", { style: packActive ? chipOn : chipBtn, onClick: () => toggleChoice("pack"), title: "只用包里的配置条目（覆盖同名本机配置）；再点一次恢复跟随上方配置回填" }, "包内配置"),
+                    h("button", { style: localActive ? chipOn : chipBtn, onClick: () => toggleChoice("local"), title: "保留本机这份配置，不用包里的；再点一次恢复跟随上方配置回填" }, "保持本机"),
+                    !explicit ? h("span", { style: hint }, configMode === "overwrite" ? "默认覆盖" : "默认补缺") : null)
+                })() : null)
             })),
           h(ScanReport, { scan: preview.scan, groups: preview.scanGroups }),
           h(CompatList, { compat: preview.compat }),
@@ -2518,7 +2731,7 @@ window.__ModuleLoader__.load({
             savedIndex: index + 1,
           })))
           // 等宽网格：四张卡（含存下来的）宽度一致，换行也不会一宽一窄
-          return h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(178px, 1fr))", gap: "8px" } }, cards.map((preset) => {
+          return h("div", { className: "mp-settings-grid", style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(178px, 1fr))", gap: "8px" } }, cards.map((preset) => {
             const on = String(cfg.themeId || theme.id || "forest") === preset.id
             return h("div", {
               key: "theme-" + preset.id,
@@ -3595,6 +3808,13 @@ window.__ModuleLoader__.load({
       // 点图标看大图：{ name, dataUrl }
       const [zoomIcon, setZoomIcon] = useState(null)
       const [icons, setIcons] = useState(() => new Map(pluginIcons.value))
+      // 缺失前置依赖详情：{ loading, plugins:[{name,title,version,problems,...}], totals, notes }
+      const [depInfo, setDepInfo] = useState(null)
+      const [depBusy, setDepBusy] = useState("")
+      const [depError, setDepError] = useState("")
+      const [depMsg, setDepMsg] = useState("")
+      const [depPick, setDepPick] = useState({})
+      const [depFocusPeer, setDepFocusPeer] = useState("")
 
       // 切页签会把面板整个卸载，列表和页签选择留在模块里，回来不用重拉
       useEffect(() => { managerUi.value = { ...managerUi.value, tab, query, data, collapsed } }, [tab, query, data, collapsed])
@@ -3609,6 +3829,75 @@ window.__ModuleLoader__.load({
           setError(String((e && e.message) || e))
         } finally {
           if (!silent) setBusy("")
+        }
+      }
+
+      const depKey = (plugin, peer) => plugin + "::" + peer
+      const defaultDepPicks = (info) => {
+        const picks = {}
+        for (const plugin of (info && Array.isArray(info.plugins) ? info.plugins : [])) {
+          for (const problem of (plugin.problems || [])) picks[depKey(plugin.name, problem.peer)] = true
+        }
+        return picks
+      }
+      // 打开「查看详情」：按插件列出声明的缺失前置，并区分「本机未安装」与「装了但版本不够高」
+      const openDeps = async (focusPeer) => {
+        setDepError("")
+        setDepMsg("")
+        setDepFocusPeer(focusPeer || "")
+        setDepBusy("load")
+        setDepInfo({ loading: true, plugins: [] })
+        try {
+          const res = await api("/plugins/dependencies", { plugins: [] })
+          setDepInfo(res)
+          setDepPick(defaultDepPicks(res))
+        } catch (e) {
+          setDepInfo(null)
+          setDepError(String((e && e.message) || e))
+        } finally {
+          setDepBusy("")
+        }
+      }
+      const toggleDep = (plugin, peer) => {
+        const key = depKey(plugin, peer)
+        setDepPick({ ...depPick, [key]: !depPick[key] })
+      }
+      const depSelections = []
+      if (depInfo && Array.isArray(depInfo.plugins)) {
+        for (const plugin of depInfo.plugins) {
+          for (const problem of (plugin.problems || [])) {
+            if (depPick[depKey(plugin.name, problem.peer)]) depSelections.push({ plugin: plugin.name, peer: problem.peer })
+          }
+        }
+      }
+      // 一键补齐：同名的 peer 由服务端合并版本范围后安装；装完重读列表和缺失明细
+      const fixDeps = async () => {
+        if (depSelections.length === 0) { setDepError("先勾选要补齐的前置依赖"); return }
+        setDepBusy("fix")
+        setDepError("")
+        setDepMsg("")
+        try {
+          const res = await withAgentConfirm((extra) => api("/plugins/fix-dependencies", { selections: depSelections, ...extra }), "补齐依赖")
+          if (Array.isArray(res.results)) {
+            const failed = res.results.filter((row) => !row.ok)
+            if (failed.length > 0) {
+              setDepError("有 " + failed.length + " 个前置没补齐：" + failed.map((row) => row.peer + "（" + (row.error || row.code || "失败") + "）").join("；"))
+            }
+          }
+          if (res.errors && res.errors.length > 0) {
+            setDepError((res.errors || []).map((row) => (row.peer || "") + "：" + (row.error || "")).join("；"))
+          }
+          if (res.ok) {
+            setDepMsg((res.summary || "前置依赖已处理") + (res.restartRequired ? "；重启 DSH 后生效" : ""))
+          }
+          await load(true)
+          const refreshed = await api("/plugins/dependencies", { plugins: [] })
+          setDepInfo(refreshed)
+          setDepPick(defaultDepPicks(refreshed))
+        } catch (e) {
+          setDepError(String((e && e.message) || e))
+        } finally {
+          setDepBusy("")
         }
       }
 
@@ -3678,7 +3967,8 @@ window.__ModuleLoader__.load({
               if (checkDone) {
                 const found = checkDone.data.updates
                 if (found.length) {
-                  setMsg("查到 " + found.length + " 个可更新：" + found.slice(0, 4).map((it) => it.name + " → " + it.latestVersion).join("、") + (found.length > 4 ? " 等" : ""))
+                  const srcNote = checkDone.data.registry ? "（更新来源：插件市场目录 + npm registry）" : ""
+                  setMsg("查到 " + found.length + " 个可更新：" + found.slice(0, 4).map((it) => it.name + " → " + it.latestVersion).join("、") + (found.length > 4 ? " 等" : "") + srcNote)
                   setTab("update")
                 } else {
                   setMsg("查完了，都是最新版")
@@ -3821,12 +4111,30 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // 单个插件的「更新」：和批量更新走同一条后端通道（不卸载、保留配置与启停状态），
+      // 停用的插件也能单独更新，不会再落进「重装」弹窗。
+      const startUpdateOne = async (item) => {
+        setBusy(item.name)
+        setError("")
+        setMsg("")
+        try {
+          const res = await withAgentConfirm((extra) => api("/plugins/update-all", { names: [item.name], ...extra }), "更新")
+          setMsg("已开始更新 " + item.name + (item.latestVersion ? " → " + item.latestVersion : "") + "：进度在悬浮窗里，不卸载、保留配置与当前启停状态，装完重启 DSH 生效")
+          if (res.job) setWatching(true)
+          await load(true)
+        } catch (e) {
+          setError(String((e && e.message) || e))
+        } finally {
+          setBusy("")
+        }
+      }
+
       // 分组级批量：同一组里的直接依赖一起开关，逐个走上面那条通道
       // 检查更新：可更新那一栏手动点，或页面第一次打开自动跑一次（不退出 DSH 也能发现新版本）
       const checkUpdates = async (manual) => {
         if (checking) return
         setChecking(true)
-        setMsg("正在查插件市场目录里的新版本…")
+        setMsg("正在查插件市场目录和 npm registry 里的新版本…")
         try {
           const res = await api("/plugins/check-updates", { auto: !manual })
           if (res && res.job) {
@@ -3911,6 +4219,7 @@ window.__ModuleLoader__.load({
         disabled: directItems.filter((item) => !item.enabled).length,
         updatable: directItems.filter((item) => item.hasUpdate).length,
         subPackages: items.length - directItems.length,
+        problems: directItems.filter((item) => Array.isArray(item.issues) && item.issues.length > 0).length,
       }
       const tabCount = (id) => (id === "all" ? counts.all : id === "enabled" ? counts.enabled : id === "disabled" ? counts.disabled : counts.updatable)
       const keyword = query.trim().toLowerCase()
@@ -3994,6 +4303,7 @@ window.__ModuleLoader__.load({
 
       const managerRow = (item, nested) => h("div", {
         key: (nested ? "sub-" : "row-") + item.name,
+        className: "mp-manager-row",
         style: {
           display: "flex", gap: "10px", alignItems: "flex-start",
           padding: "7px 2px 7px " + (nested ? "9px" : "2px"),
@@ -4016,12 +4326,22 @@ window.__ModuleLoader__.load({
               background: item.hasUpdate ? "linear-gradient(135deg,var(--mp-warn, #ffb36b),var(--mp-warn, #ff7a59))" : item.enabled ? "linear-gradient(135deg,var(--mp-primary, var(--dsw-alias-brand-primary, #7FA3F5)),var(--mp-primary, #4C7DF0))" : "linear-gradient(135deg,var(--mp-muted, #b9bec9),var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99)))",
             },
           }, pluginInitial(item)),
-        h("div", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "2px" } },
+        h("div", { className: "mp-manager-main", style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "2px" } },
           h("div", { style: { display: "flex", gap: "6px", alignItems: "baseline", flexWrap: "wrap" } },
             h("span", { style: { ...strong, fontSize: "13.5px" } }, item.title || item.name),
             item.title ? h("span", { style: hint }, "| " + item.name) : null,
             h("span", { style: { ...mono, color: item.hasUpdate ? "var(--mp-warn, #ff9b52)" : "var(--mp-muted, var(--dsw-alias-label-tertiary))" } }, item.version || "?"),
             item.hasUpdate ? h("span", { style: { color: "var(--mp-warn, #ff9b52)", fontSize: "12px" }, title: "插件市场目录里的最新版" }, "↑ " + item.latestVersion) : null,
+            Array.isArray(item.issues) && item.issues.length > 0
+              ? item.issues.map((issue) => h("span", {
+                key: "issue-" + item.name + "-" + issue.code + "-" + ((issue.dependency && issue.dependency.peer) || ""),
+                style: {
+                  fontSize: "11px", lineHeight: "18px", padding: "0 7px", borderRadius: "999px",
+                  color: "var(--mp-on-danger, #fff)", background: "var(--mp-danger, #e5484d)", border: "1px solid var(--mp-danger, #e5484d)",
+                  whiteSpace: "normal", wordBreak: "break-word",
+                },
+                title: (issue.message || "") + (issue.suggestion ? "\n建议：" + issue.suggestion : ""),
+              }, "⚠ " + (issue.label || issue.code))) : null,
             // 停用的插件照样出现在「可更新」里，但默认不参与一键更新：行上直接标出来，
             // 免得用户以为它被藏了，或者反过来以为一键更新会动它。
             item.hasUpdate && item.enabled === false
@@ -4051,11 +4371,11 @@ window.__ModuleLoader__.load({
             item.isOrphan ? chipTag("残留包", "var(--mp-warn, #ffb020)") : null,
             item.hasConfig ? chipTag("有配置", "") : null),
           item.description ? h("div", { style: { ...hint, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, item.description) : null),
-        h("div", { style: { display: "flex", gap: "4px", flexWrap: "wrap", justifyContent: "flex-end", maxWidth: compact ? "150px" : "240px" } },
+        h("div", { className: "mp-manager-actions", style: { display: "flex", gap: "4px", flexWrap: "wrap", justifyContent: "flex-end", maxWidth: compact ? "150px" : "240px" } },
           item.followParent === true
             ? h("span", { style: { ...hint, alignSelf: "center" } }, item.staleVersion ? "随主包更新（有新版 " + item.latestVersion + "）" : "随主包更新")
             : null,
-          item.followParent === true ? null : (item.hasUpdate ? actionBtn("更新", () => openAsk(item, "latest"), { primary: true, disabled: busy !== "", title: "按插件市场的版本重装一次（" + item.latestVersion + "）" }) : null),
+          item.followParent === true ? null : (item.hasUpdate ? actionBtn("更新", () => startUpdateOne(item), { primary: true, disabled: busy !== "", title: "更新到插件市场最新版本 " + item.latestVersion + "（不卸载、保留配置与当前启停状态）" }) : null),
           item.followParent === true ? null : actionBtn("重装", () => openAsk(item, item.latestVersion && item.hasUpdate ? "latest" : "current"), { disabled: busy !== "", title: "先卸载再安装；可以选要不要保留本机配置" }),
           item.isDirect === false ? null : actionBtn(item.enabled ? "禁用" : "启用", () => toggle(item), { disabled: busy !== "", danger: item.enabled, title: "写下停用状态，下次启动 DSH 生效" }),
           actionBtn("目录", () => reveal(item), { title: "在资源管理器里打开这个插件的目录" })))
@@ -4098,6 +4418,112 @@ window.__ModuleLoader__.load({
         h("div", { style: { display: "flex", flexDirection: "column", gap: "8px", alignItems: "center" } },
           h("img", { src: zoomIcon.dataUrl, alt: zoomIcon.name, style: { maxWidth: "min(70vw, 560px)", maxHeight: "70vh", borderRadius: "12px", background: "var(--mp-card, var(--dsw-alias-bg-base, #fff))", padding: "8px" } }),
           h("span", { style: { color: "var(--mp-on-primary, #fff)", fontSize: "12.5px" } }, zoomIcon.name + " · 点任意处关闭")))
+        : null
+
+      // 缺失前置依赖详情弹窗：按插件分组；每一行标明「本机未安装」还是「已安装但版本不够高」
+      const depsBox = (depInfo || depError) ? h("div", {
+        style: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.42)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 4200 },
+        onClick: (event) => { if (event && event.target === event.currentTarget) { setDepInfo(null); setDepError(""); setDepMsg("") } },
+      },
+        h("div", {
+          style: {
+            width: "min(600px, 94vw)", maxHeight: "86vh", background: "var(--mp-card, var(--dsw-alias-bg-layer-1, #fff))",
+            color: "var(--mp-text, var(--dsw-alias-label-primary))", border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))",
+            borderRadius: "10px", padding: "16px", display: "flex", flexDirection: "column", gap: "10px", boxShadow: "0 12px 32px rgba(0,0,0,0.26)", minHeight: 0,
+          },
+        },
+          h("div", { style: { ...row, justifyContent: "space-between" } },
+            h("div", { style: strong }, "缺失前置依赖"),
+            h("button", {
+              type: "button",
+              style: { ...chipBtn, padding: "2px 9px" },
+              onClick: () => { setDepInfo(null); setDepError(""); setDepMsg("") },
+            }, "关闭")),
+          depInfo && depInfo.totals
+            ? h("div", { style: hint },
+              "本机未安装 " + (Number(depInfo.totals.missing) || 0) + " 项 · 已安装但版本不够高 " + (Number(depInfo.totals.versionMismatch) || 0) + " 项（按插件列出，共 " + (Number(depInfo.totals.plugins) || 0) + " 个插件受影响）")
+            : null,
+          depError ? h(Notice, { tone: "bad" }, depError) : null,
+          depMsg ? h(Notice, { tone: "ok" }, depMsg) : null,
+          depBusy === "load" && (!depInfo || depInfo.loading)
+            ? h("div", { style: hint }, "正在读取各插件声明的前置依赖…")
+            : depInfo
+              ? h("div", { style: { display: "flex", flexDirection: "column", gap: "8px", overflowY: "auto", minHeight: 0, paddingRight: "2px" } },
+                (depInfo.plugins || []).length === 0
+                  ? h("div", { style: hint }, "本机插件没有缺失或版本不足的前置依赖。")
+                  : (depInfo.plugins || []).map((plugin) => {
+                    const problems = plugin.problems || []
+                    const optionalMissing = plugin.optionalMissing || []
+                    return h("div", {
+                      key: "dep-" + plugin.name,
+                      style: {
+                        border: "1px solid var(--mp-line, var(--dsw-alias-border-l2))", borderRadius: "8px", padding: "9px 10px",
+                        display: "flex", flexDirection: "column", gap: "5px",
+                      },
+                    },
+                      h("div", { style: { display: "flex", gap: "6px", alignItems: "baseline", flexWrap: "wrap" } },
+                        h("span", { style: { ...strong, fontSize: "13px" } }, plugin.title || plugin.name),
+                        plugin.title ? h("span", { style: hint }, "| " + plugin.name) : null,
+                        h("span", { style: mono }, plugin.version || "")),
+                      problems.map((problem) => {
+                        const key = depKey(plugin.name, problem.peer)
+                        const isMismatch = problem.status === "version-mismatch"
+                        const statusText = isMismatch ? "版本不足（已安装）" : "本机未安装"
+                        const statusColor = isMismatch ? "var(--mp-warn, #ff9b52)" : "var(--mp-danger, #e5484d)"
+                        const focused = depFocusPeer && depFocusPeer === problem.peer
+                        return h("label", {
+                          key: key,
+                          style: {
+                            display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap", fontSize: "12px",
+                            padding: "3px 5px", borderRadius: "6px", cursor: depBusy === "fix" ? "default" : "pointer",
+                            border: focused ? "1px solid var(--mp-danger, #e5484d)" : "1px solid transparent",
+                          },
+                        },
+                          h("input", {
+                            type: "checkbox",
+                            checked: Boolean(depPick[key]),
+                            disabled: depBusy === "fix",
+                            onChange: () => toggleDep(plugin.name, problem.peer),
+                          }),
+                          h("span", {
+                            style: {
+                              fontSize: "11px", lineHeight: "18px", padding: "0 7px", borderRadius: "999px",
+                              color: "var(--mp-on-danger, #fff)", background: statusColor, whiteSpace: "nowrap",
+                            },
+                          }, statusText),
+                          h("span", { style: mono }, problem.peer),
+                          h("span", { style: hint }, "需要 " + (problem.range || "任意版本")),
+                          isMismatch
+                            ? h("span", { style: { ...hint, color: "var(--mp-warn, #ff9b52)" } }, "本机已装 " + (problem.installedVersion || "?") + "，只差版本，不是没装")
+                            : null,
+                          problem.optional ? h("span", { style: hint }, "（可选前置）") : null)
+                      }),
+                      (Number(plugin.satisfiedCount) || 0) + (Number(plugin.hostProvidedCount) || 0) > 0
+                        ? h("div", { style: { ...hint, fontSize: "11.5px" } },
+                          "其余前置：" + (Number(plugin.satisfiedCount) || 0) + " 个已满足"
+                          + ((Number(plugin.hostProvidedCount) || 0) > 0 ? "，" + plugin.hostProvidedCount + " 个由宿主自带（不提示、不安装）" : ""))
+                        : null,
+                      optionalMissing.length > 0
+                        ? h("div", { style: { ...hint, fontSize: "11.5px" } },
+                          "可选前置未安装（不影响运行，不列入缺失）：" + optionalMissing.map((row) => row.peer + (row.range ? " " + row.range : "")).join("、"))
+                        : null)
+                  }))
+              : null,
+          depInfo && depInfo.notes
+            ? h("div", { style: { display: "flex", flexDirection: "column", gap: "2px", padding: "7px 9px", borderRadius: "8px", background: "var(--mp-soft, rgba(128,128,128,0.08))" } },
+              depInfo.notes.missing ? h("div", { style: hint }, "· " + depInfo.notes.missing) : null,
+              depInfo.notes.versionMismatch ? h("div", { style: hint }, "· " + depInfo.notes.versionMismatch) : null,
+              depInfo.notes.optional ? h("div", { style: hint }, "· " + depInfo.notes.optional) : null,
+              depInfo.notes.hostProvided ? h("div", { style: hint }, "· " + depInfo.notes.hostProvided) : null)
+            : null,
+          h("div", { style: { ...row, justifyContent: "flex-end", flexWrap: "wrap" } },
+            depInfo && (depInfo.plugins || []).length > 0
+              ? actionBtn("全选", () => setDepPick(defaultDepPicks(depInfo)), { disabled: depBusy === "fix" })
+              : null,
+            actionBtn("关闭", () => { setDepInfo(null); setDepError(""); setDepMsg("") }),
+            depInfo && (depInfo.plugins || []).length > 0
+              ? actionBtn(depBusy === "fix" ? "正在补齐…" : "一键补齐已选 (" + depSelections.length + ")", fixDeps, { primary: true, disabled: depBusy !== "" || depSelections.length === 0 })
+              : null)))
         : null
 
       const askBox = ask ? h("div", {
@@ -4189,6 +4615,40 @@ window.__ModuleLoader__.load({
             : null),
         error ? h(Notice, { tone: "bad" }, error) : null,
         msg ? h(Notice, { tone: "ok", onClose: () => setMsg("") }, msg) : null,
+        // 插件健康与兼容性：同类型问题合并成一条红色建议，列出受影响的插件
+        Array.isArray(data && data.healthGroups) && data.healthGroups.length > 0
+          ? h("div", {
+            style: {
+              display: "flex", flexDirection: "column", gap: "6px", padding: "8px 10px",
+              borderRadius: "8px", border: "1px solid var(--mp-danger, #e5484d)",
+              background: "color-mix(in srgb, var(--mp-danger, #e5484d) 10%, var(--mp-card, transparent))",
+            },
+          },
+            h("div", { style: { fontSize: "12.5px", fontWeight: 600, color: "var(--mp-danger, #e5484d)" } },
+              "发现 " + (Number(counts.problems || 0) || data.healthGroups.reduce((sum, g) => sum + (g.names ? g.names.length : 0), 0)) + " 个插件有兼容/健康问题"),
+            data.healthGroups.map((group) => h("div", { key: "hgroup-" + (group.key || group.code), style: { display: "flex", gap: "6px", alignItems: "baseline", flexWrap: "wrap", fontSize: "12px" } },
+              h("span", {
+                style: {
+                  padding: "0 7px", borderRadius: "999px", color: "var(--mp-on-danger, #fff)",
+                  background: group.severity === "warn" ? "var(--mp-warn-bg, #b45309)" : "var(--mp-danger, #e5484d)",
+                  whiteSpace: "normal",
+                },
+              }, group.label + " × " + (group.names ? group.names.length : 0)),
+              h("span", { style: { ...hint, wordBreak: "break-word" } },
+                (group.names || []).join("、") + (group.suggestion ? " —— 建议：" + group.suggestion : "")),
+              String(group.code || "").startsWith("peer-") || Array.isArray(group.dependencies)
+                ? h("button", {
+                  type: "button",
+                  style: {
+                    fontFamily: "inherit", fontSize: "11.5px", lineHeight: "18px", padding: "0 8px", borderRadius: "999px", cursor: "pointer",
+                    color: "var(--mp-danger, #e5484d)", border: "1px solid var(--mp-danger, #e5484d)", background: "transparent",
+                  },
+                  title: "查看这些插件具体缺哪些前置依赖，以及本机是没装还是版本不够高",
+                  onClick: () => openDeps((group.dependencies && group.dependencies[0] && group.dependencies[0].peer) || (group.dependency && group.dependency.peer) || ""),
+                }, "查看详情")
+                : null)),
+          )
+          : null,
         !data
           ? h("div", { style: hint }, busy === "load" ? "正在读取本机插件…" : "还没读到插件列表。用页签行的「刷新」重来一次。")
           : ordered.length === 0
@@ -4231,6 +4691,7 @@ window.__ModuleLoader__.load({
                 section.label && collapsed[section.key] ? null : section.rows.map(managerBlock)))),
         askBox,
         bulkBox,
+        depsBox,
         zoomBox)
     }
 
@@ -4266,6 +4727,7 @@ window.__ModuleLoader__.load({
         h("span", null, text),
         note ? h("span", { style: { ...hint, fontSize: "11px", lineHeight: "15px" } }, note) : null)
       const rail = h("div", {
+        className: "mp-market-rail",
         style: {
           width: "152px",
           flexShrink: 0,
@@ -4281,9 +4743,9 @@ window.__ModuleLoader__.load({
         h("span", { style: { ...hint, padding: "0 2px 4px" } }, "大类"),
         railBtn("modpack", "整合包", "打包好的插件组合"),
         railBtn("plugin", "插件", installed ? "接入插件市场" : "需要插件市场"))
-      return h("div", { style: { display: "flex", gap: "14px", alignItems: "flex-start" } },
+      return h("div", { className: "mp-market", style: { display: "flex", gap: "14px", alignItems: "flex-start" } },
         rail,
-        h("div", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "10px" } },
+        h("div", { className: "mp-market-main", style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "10px" } },
           kind === "plugin" ? h(PluginBrowser, { status: props.status }) : h(ModpackBrowser, props)))
     }
 
@@ -4437,7 +4899,7 @@ window.__ModuleLoader__.load({
           h("div", { style: { ...row, justifyContent: "space-between" } },
             h("span", { style: { ...strong, fontSize: "13px" } }, "搜索插件"),
             h("span", { style: hint }, "跟打包页同一套：分类、搜索、已装优先；目录与检索都来自插件市场（dsh-plugin-catalog）")),
-          h("div", { style: { display: "grid", gridTemplateColumns: "minmax(160px, 1fr) 160px 120px", gap: "8px", alignItems: "center" } },
+          h("div", { className: "mp-search mp-search-plugin", style: { display: "grid", gridTemplateColumns: "minmax(160px, 1fr) 160px 120px", gap: "8px", alignItems: "center" } },
             h("input", {
               type: "search",
               value: query,
@@ -5311,7 +5773,7 @@ window.__ModuleLoader__.load({
         h("div", { style: { ...row, justifyContent: "space-between" } },
           h("span", { style: { ...strong, fontSize: "13px" } }, "搜索整合包"),
           h("span", { style: hint }, "目录里现在有 " + ((summary && summary.count) || 0) + " 个" + (summary && summary.builtAt ? " · 构建于 " + String(summary.builtAt).slice(0, 10) : ""))),
-        h("div", { style: { display: "grid", gridTemplateColumns: "56px minmax(160px, 1fr) 56px 150px 56px 130px", gap: "8px 10px", alignItems: "center" } },
+        h("div", { className: "mp-search mp-search-modpack", style: { display: "grid", gridTemplateColumns: "56px minmax(160px, 1fr) 56px 150px 56px 130px", gap: "8px 10px", alignItems: "center" } },
           h("span", { style: hint }, "名称"),
           h("input", {
             type: "search",
@@ -5571,28 +6033,28 @@ window.__ModuleLoader__.load({
       const treeNode = treeOpen ? h(PluginTreeOverlay, { key: "tree", status, onClose: () => setTreeOpen(false) }) : null
       // 这段是打包/安装的安全说明，社区资源里不该出现（那里是逛目录，不是打包）
       const footNote = tab === "market" ? null : h("div", { style: hint }, "说明：整合包只打包你选择的插件与必要配置。打包与安装安全检测在内存中进行，命中原文不落盘；请遵守插件作者许可证与你所在地区的法律法规。")
-      const unlagNode = unlag
-        ? h("div", { style: row },
-          h("button", {
-            type: "button",
-            style: chipBtn,
-            title: "来自插件市场的 dsh-unlag@" + (unlag.version || "?") + "（不是本插件的功能：装了才有）",
-            onClick: pressUnlagNow,
-          }, "解除卡顿"),
-          unlagMsg ? h("span", { style: hint }, unlagMsg) : null)
+      const unlagBtn = unlag
+        ? h("button", {
+          type: "button",
+          style: chipBtn,
+          title: "来自插件市场的 dsh-unlag@" + (unlag.version || "?") + "（不是本插件的功能：装了才有）",
+          onClick: pressUnlagNow,
+        }, "解除卡顿")
         : null
+      const unlagMsgNode = unlag && unlagMsg ? h("span", { style: hint }, unlagMsg) : null
       useEffect(() => {
         if (!refreshedAt) return undefined
         const timer = setTimeout(() => { setRefreshedAt(0); setRefreshNote("") }, 2400)
         return () => clearTimeout(timer)
       }, [refreshedAt])
-      const envLine = h("span", { style: { ...hint, marginLeft: "auto" } },
+      const envLine = h("span", { className: "mp-env", style: { ...hint, marginLeft: "auto" } },
         status ? ("DSH " + (status.dshVersion || "?") + " · 已装 " + ((status.installed || []).length) + " 个 · v" + (status.pluginVersion || "?")) : "读取环境…")
 
       // 嵌在插件页标签里：不重复页头，也不自己再造一层滚动区——外层插件页本来就会滚，
       // 里面再套一个固定高度的滚轮，遇到外层高度是 auto 时会被压成一条缝。
       if (embedded) {
         return h("div", {
+          className: "mp-root mp-root-embedded",
           style: {
             display: "flex",
             flexDirection: "column",
@@ -5607,18 +6069,19 @@ window.__ModuleLoader__.load({
           },
         },
           h("div", {
+            className: "mp-col",
             style: {
-              maxWidth: "1020px", margin: "0 auto", width: "100%", display: "flex", flexDirection: "column", gap: "10px",
+              maxWidth: "1020px", margin: "0 auto", width: "100%", minWidth: 0, display: "flex", flexDirection: "column", gap: "10px",
               ...(themed ? { padding: "12px 14px 18px" } : {}),
             },
           },
-            h("div", { style: row },
+            AdaptiveStyle(),
+            h("div", { className: "mp-tabs", style: row },
             status && status.testMode ? h("span", { style: { ...chip, color: "var(--mp-warn, #ff9a3c)", border: "1px solid var(--mp-warn, #ff9a3c)", fontWeight: 600 }, title: "设置里开着「测试模式」：打包/下载/安装/更新/重装/启停都只走流程，不会真的动本机" }, "测试模式") : null,
-            tabs.map(([key, text]) => tabBtn(key, text)), envLine, refreshNote ? h("span", { style: hint }, refreshNote) : null, refreshMsg ? h("span", { style: { ...hint, color: "var(--mp-danger, #ff6b6b)" } }, refreshMsg) : null, treeBtn, recallBtn, refreshBtn),
+            tabs.map(([key, text]) => tabBtn(key, text)), unlagBtn, unlagMsgNode, envLine, refreshNote ? h("span", { style: hint }, refreshNote) : null, refreshMsg ? h("span", { style: { ...hint, color: "var(--mp-danger, #ff6b6b)" } }, refreshMsg) : null, treeBtn, recallBtn, refreshBtn),
           eggNode,
-          unlagNode,
             treeNode,
-            staleNode, h("div", { style: panelSurface }, panels),
+            staleNode, h("div", { className: "mp-panel", style: panelSurface }, panels),
             footNote,
             h(RepoFooter, null)),
           h(JobDock, { jobs, onOpenResult: openResult })
@@ -5626,6 +6089,7 @@ window.__ModuleLoader__.load({
       }
 
       return h("div", {
+        className: "mp-root",
         style: {
           height: "100%", minHeight: "100vh", overflow: "auto", boxSizing: "border-box", padding: "22px 26px 44px",
           color: "var(--mp-text, var(--dsw-alias-label-primary))", position: "relative",
@@ -5633,7 +6097,8 @@ window.__ModuleLoader__.load({
           backgroundAttachment: "local",
         },
       },
-        h("div", { style: { maxWidth: "1020px", margin: "0 auto", display: "flex", flexDirection: "column", gap: "14px" } },
+        h("div", { className: "mp-col", style: { maxWidth: "1020px", margin: "0 auto", width: "100%", minWidth: 0, display: "flex", flexDirection: "column", gap: "14px" } },
+          AdaptiveStyle(),
           themed ? h("div", {
             style: {
               display: "flex", alignItems: "center", gap: "14px", flexWrap: "wrap",
@@ -5652,10 +6117,10 @@ window.__ModuleLoader__.load({
             : h("div", { style: { display: "flex", alignItems: "baseline", gap: "10px", flexWrap: "wrap" } },
               h("h2", { style: { margin: 0, fontSize: "20px", fontWeight: 600 } }, "整合包工坊"),
               h("span", { style: hint }, ((status && status.config && status.config.tagline) || "谁说 dsh 不能整整合包呢？（你说这几个插件整一块不牛逼坏了）"))),
-          h("div", { style: row }, tabs.map(([key, text]) => tabBtn(key, text)), envLine, refreshNote ? h("span", { style: hint }, refreshNote) : null, refreshMsg ? h("span", { style: { ...hint, color: "var(--mp-danger, #ff6b6b)" } }, refreshMsg) : null, treeBtn, recallBtn, refreshBtn),
+          h("div", { className: "mp-tabs", style: row }, tabs.map(([key, text]) => tabBtn(key, text)), unlagBtn, unlagMsgNode, envLine, refreshNote ? h("span", { style: hint }, refreshNote) : null, refreshMsg ? h("span", { style: { ...hint, color: "var(--mp-danger, #ff6b6b)" } }, refreshMsg) : null, treeBtn, recallBtn, refreshBtn),
           eggNode,
           treeNode,
-          staleNode, h("div", { style: panelSurface }, panels),
+          staleNode, h("div", { className: "mp-panel", style: panelSurface }, panels),
           footNote,
           h(RepoFooter, null)),
         h(JobDock, { jobs, onOpenResult: openResult })
@@ -5743,9 +6208,10 @@ window.__ModuleLoader__.load({
       // 手动刷新：先重读 status，再把下面几个面板整体重挂一次（gen+1）。
       // 只重读 status 是不够的：面板里的插件清单、市场信息、目录分页都是挂载时拉一次，
       // 不重挂就不会重新取，看起来就像「按了没反应」。
+      const surface = (props && props.surface) || "sidebar"
       return h(Home, {
         status,
-        surface: (props && props.surface) || "sidebar",
+        surface,
         themeOn,
         plain: classicUi,
         gen,

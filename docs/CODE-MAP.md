@@ -43,6 +43,9 @@ docs/STATUS.md      交接卡：当前在做什么、下一步、卡点（每完
 | 打包策略可用性判定 | `index.js` | `computePlan`、`versionOf` | `grep -n "function computePlan" index.js` |
 | 分组读写 / 重名避让 | `lib/groups.mjs` | `readMarketGroups`、`groupViews`、`applyMarketGroups` | `grep -n "applyMarketGroups" lib/groups.mjs` |
 | 插件管理（列表 / 开关 / 更新 / 重装） | `lib/plugin-manager.mjs` + `client.js` | `listManaged`、`setPluginEnabled`、`reinstallPlugin`；`PluginManagerPanel` | `grep -n "function PluginManagerPanel" client.js` |
+| 插件健康 / 兼容检查（红色词条与同类建议） | `lib/plugin-health.mjs` + `client.js` | `inspectPluginHealth`、`inspectAllPlugins`、`HEALTH_ISSUE_LABELS`；`healthGroups` | `grep -n "function inspectAllPlugins" lib/plugin-health.mjs` |
+| 缺失前置依赖详情与一键补齐 | `lib/plugin-deps.mjs` + `lib/plugin-health.mjs` + `index.js` + `client.js` | `analyzePeerDependencies`、`inspectPeerNeeds`、`choosePeerVersion`、`resolvePeerTargets`、`fixPeerDependencies`；`/plugins/dependencies`、`/plugins/fix-dependencies`；`openDeps`、`fixDeps`、`depsBox` | `grep -n "function inspectPeerNeeds" lib/plugin-deps.mjs` |
+| 更新检测（目录 + npm registry 纠偏） | `lib/update-check.mjs` + `lib/market-catalog.mjs` + `index.js` | `enrichUpdatesFromRegistry`、`syncCatalog`、`normalizeCatalog` | `grep -n "function enrichUpdatesFromRegistry" lib/update-check.mjs` |
 | 一键更新（跳过停用与按路径装） | `lib/plugin-manager.mjs` + `index.js` + `client.js` | `updatableItems`、`updatePlugins`；`/plugins/update-all`；`bulkReady`、`askBulk` | `grep -n "plugins/update-all" index.js` |
 | 插件行首图标 / 放大预览 | `lib/plugin-manager.mjs` + `index.js` + `client.js` | `pluginIcon`、`ICON_FILES`；`/plugins/icon`；`icons`、`setZoomIcon` | `grep -n "function pluginIcon" lib/plugin-manager.mjs` |
 | 附属小插件清单（谁属于谁） | `lib/subplugins.mjs` + `client.js` | `SUBPLUGINS`、`listSubplugins`、`subEnabled`；`SubpluginList`、`SubpluginCard` | `grep -n "SUBPLUGINS" lib/subplugins.mjs` |

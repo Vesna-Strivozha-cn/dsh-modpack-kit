@@ -3853,6 +3853,37 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     results.push(['ok', '来源判定：git / tar / 本地都不按 npm 版本来更', ''])
   }
 
+  // 一键更新：npm registry 纠偏出的更新要能叠加到列表上，且 update-all 与 GET /plugins 共用同一份叠加
+  {
+    const pm = await import(new URL('../lib/plugin-manager.mjs', import.meta.url))
+    const view = {
+      items: [
+        { name: 'dsh-enabled', version: '1.0.0', latestVersion: '', hasUpdate: false, staleVersion: false, enabled: true, isDirect: true, installSpec: '' },
+        { name: 'dsh-disabled', version: '1.0.0', latestVersion: '', hasUpdate: false, staleVersion: false, enabled: false, isDirect: true, installSpec: '' },
+        { name: 'dsh-current', version: '1.0.0', latestVersion: '', hasUpdate: false, staleVersion: false, enabled: true, isDirect: true, installSpec: '' },
+      ],
+      counts: { updatable: 0 },
+    }
+    const state = {
+      checkedAt: '2026-12-15T00:00:00.000Z',
+      updates: [
+        { name: 'dsh-enabled', version: '1.0.0', latestVersion: '1.1.0', enabled: true, source: 'npm' },
+        { name: 'dsh-disabled', version: '1.0.0', latestVersion: '1.1.0', enabled: false, source: 'npm' },
+        { name: 'dsh-current', version: '1.0.0', latestVersion: '1.0.0', enabled: true, source: 'npm' },
+      ],
+    }
+    pm.applyUpdateCheckOverlay(view, state)
+    const by = (name) => view.items.find((item) => item.name === name)
+    assertEqual(by('dsh-enabled').hasUpdate, true, 'npm 纠偏出的启用插件要标可更新')
+    assertEqual(by('dsh-enabled').latestVersion, '1.1.0', '最新版本要取纠偏结果')
+    assertEqual(by('dsh-current').hasUpdate, false, '同版本不算更新')
+    assertEqual(view.lastCheckedAt, state.checkedAt, '要带上检查时间')
+    assertEqual(pm.updatableItems(view.items).map((item) => item.name).join(','), 'dsh-enabled', '停用的不该进一键更新')
+    const srv = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+    assert(srv.includes('applyUpdateCheckOverlay(listManaged(dir, config), lastUpdateCheck).items'), 'update-all 要复用 lastUpdateCheck 叠加，不能只用 fresh listManaged')
+    results.push(['ok', '一键更新选中 npm 纠偏出的更新（update-all 与列表共用叠加）', ''])
+  }
+
   // 一键更新：只要「可更新栏里有能动的行」就必须出现，不能因为字段/缓存不同步而消失
   {
     const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
@@ -3860,6 +3891,83 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     assert(cli.includes('for (const item of ordered.filter(eligible))'), '可见行里合格的也要进一键更新名单')
     assert(cli.includes('const bulkReady = [...byName.values()]'), '名单按名字去重')
     results.push(['ok', '一键更新：名单兜第二遍（按可见行），按钮不会凭空消失', ''])
+  }
+
+  // 前置依赖明细：宿主自带不误报，区分「没装」与「已装但版本不够高」，并按插件返回明细
+  {
+    const os = await import('node:os')
+    const path = await import('node:path')
+    const health = await import('../lib/plugin-health.mjs')
+    const deps = await import('../lib/plugin-deps.mjs')
+    const hostRow = health.analyzePeerDependencies({
+      name: 'dsh-demo', dir: path.join(os.tmpdir(), 'no-such-plugin-dir'), pkg: { peerDependencies: { react: '^18.0.0', 'react-dom': '^18.0.0' } },
+    }, { installed: [] })
+    assertEqual(hostRow[0].status, 'host-provided', '宿主自带的 react 不算缺失')
+    assertEqual(hostRow[1].status, 'host-provided', '宿主自带的 react-dom 不算缺失')
+
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'deps-'))
+    const prof = path.join(home, 'profiles', 'p1')
+    const mods = path.join(prof, 'node_modules')
+    const writePkg = (name, pkg) => {
+      const dir = path.join(mods, name)
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg, null, 2))
+      return dir
+    }
+    writePkg('dsh-demo', {
+      name: 'dsh-demo', version: '1.0.0', title: '演示插件', dsh: { bundle: true },
+      peerDependencies: { 'left-pad': '^1.0.0', 'old-peer': '^2.0.0', react: '^18.0.0', 'opt-peer': '^1.0.0' },
+      peerDependenciesMeta: { 'opt-peer': { optional: true } },
+    })
+    writePkg('old-peer', { name: 'old-peer', version: '1.0.0' })
+    fs.writeFileSync(path.join(prof, 'package.json'), JSON.stringify({
+      name: 'p1',
+      dsh: { profile: { bundles: ['dsh-demo'] } },
+      dependencies: { 'dsh-demo': '^1.0.0' },
+    }, null, 2))
+    const installed = (await import('../lib/profile.mjs')).listInstalled(prof)
+    const plugin = installed.find((item) => item.name === 'dsh-demo')
+    const rows = health.analyzePeerDependencies(plugin, { installed })
+    const byPeer = new Map(rows.map((row) => [row.peer, row]))
+    assertEqual(byPeer.get('left-pad').status, 'missing', '没装的必需前置是 missing')
+    assertEqual(byPeer.get('old-peer').status, 'version-mismatch', '装了但版本低是 version-mismatch，不是 missing')
+    assertEqual(byPeer.get('old-peer').installedVersion, '1.0.0', '要带上本机已装版本')
+    assertEqual(byPeer.get('react').status, 'host-provided', '宿主自带前置不报缺失')
+    assertEqual(byPeer.get('opt-peer').status, 'optional-missing', '可选前置单列，不算缺失')
+
+    const view = health.inspectPluginHealth(plugin, { installed, dshVersion: '0.3.0-rc.2' })
+    assert(view.issues.some((row) => row.code === 'peer-missing' && row.dependency && row.dependency.peer === 'left-pad'), '缺失依赖要带结构化 dependency，供弹窗使用')
+    assert(view.issues.some((row) => row.code === 'peer-conflict' && row.dependency && row.dependency.peer === 'old-peer'), '版本不够高要单独报 peer-conflict')
+    assert(!view.issues.some((row) => row.dependency && row.dependency.peer === 'react'), 'react 由宿主提供，不能再误报')
+
+    const managed = [{ name: 'dsh-demo', title: '演示插件', isDirect: true }]
+    const grouped = health.inspectAllPlugins(installed, managed, { installed, dshVersion: '0.3.0-rc.2' })
+    assertEqual(grouped.healthGroups.length, 2, 'left-pad 和 old-peer 要分成两条同类型词条')
+    assert(grouped.healthGroups.every((group) => Array.isArray(group.dependencies) && group.dependencies.length === 1), '每条词条都要保留对应插件与依赖明细')
+    assert(grouped.healthGroups.some((group) => group.code === 'peer-missing' && group.dependencies[0].peer === 'left-pad'), '缺失词条能定位到具体前置')
+    assert(grouped.healthGroups.some((group) => group.code === 'peer-conflict' && group.dependencies[0].peer === 'old-peer'), '版本冲突词条能定位到具体前置')
+
+    const report = deps.inspectPeerNeeds(prof, { titles: { 'dsh-demo': '演示插件' } })
+    assertEqual(report.plugins.length, 1, '按插件返回缺失明细')
+    assertEqual(report.plugins[0].problems.map((row) => row.peer).sort().join(','), 'left-pad,old-peer', '详情里同时列出未安装与版本不足')
+    assertEqual(report.plugins[0].optionalMissing.map((row) => row.peer).join(','), 'opt-peer', '可选缺失单独标注')
+    assertEqual(report.plugins[0].hostProvidedCount, 1, '宿主自带数量要统计出来')
+    assertEqual(report.totals.missing, 1, '未安装计数')
+    assertEqual(report.totals.versionMismatch, 1, '版本不足计数')
+
+    const meta = { versions: { '1.0.0': {}, '1.2.0': {}, '1.5.0': {}, '2.0.0-beta.1': {} } }
+    assertEqual(deps.choosePeerVersion(meta, ['^1.0.0', '>=1.1.0']), '1.5.0', '多个插件的范围要合并后挑最高稳定版')
+    fs.rmSync(home, { recursive: true, force: true })
+
+    const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    const srv = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+    assert(cli.includes('查看详情'), '健康警告里要有「查看详情」入口')
+    assert(cli.includes('本机未安装') && cli.includes('版本不足（已安装）'), '弹窗要区分没装与版本不够高')
+    assert(cli.includes('一键补齐已选'), '弹窗要有一键补齐按钮')
+    assert(cli.includes('/plugins/dependencies') && cli.includes('/plugins/fix-dependencies'), '界面要接上明细与补齐接口')
+    assert(srv.includes("route('/dsh-modpack-kit/api/plugins/dependencies'"), '服务端要有依赖明细接口')
+    assert(srv.includes("route('/dsh-modpack-kit/api/plugins/fix-dependencies'"), '服务端要有一键补齐接口')
+    results.push(['ok', '缺失前置：详情区分没装/版本不足、宿主自带不误报、一键补齐接口与界面', ''])
   }
 
   // 悬浮窗：完成的不占「进行中」数字、不占顶端进度、跑完自动收成胶囊
@@ -4316,6 +4424,48 @@ test('宿主契约：路由声明 auth:required 并校验 owner，旧 connection
   assert(reErr.length > 0, '安装失败要抛错')
   assertEqual(callsRF, ['remove', 'install:dsh-x@2.0.0', 'install:dsh-x@1.2.0'], '失败后要回滚装回原版本')
   assertEqual(readVer(dirRF), '1.2.0', '回滚后磁盘版本应为 1.2.0')
+}
+
+// —— 进程取消：真正跑一个永不结束的假 CLI，取消要当场杀进程并立刻返回 ——
+{
+  const { runDshPlugin } = await import('../lib/profile.mjs')
+  const tmp = tmpDir('cancel')
+  const sleeper = path.join(tmp, 'sleep-stub.cjs')
+  fs.writeFileSync(sleeper, "setTimeout(() => {}, 60000)\n")
+  const oldStub = process.env.DSH_MODPACK_CLI_STUB
+  process.env.DSH_MODPACK_CLI_STUB = sleeper
+  const started = Date.now()
+  let caught = null
+  try {
+    await runDshPlugin('tmp-cancel', ['add', 'dsh-x@1.0.0'], {
+      timeoutMs: 10000,
+      isCancelled: () => Date.now() - started > 150,
+    })
+  } catch (error) {
+    caught = error
+  } finally {
+    if (oldStub === undefined) delete process.env.DSH_MODPACK_CLI_STUB
+    else process.env.DSH_MODPACK_CLI_STUB = oldStub
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+  assert(caught && caught.name === 'JobCancelled', '取消要抛 JobCancelled，不能等进程自然结束')
+  assert(Date.now() - started < 3000, '取消后要立刻返回（不能卡到 10 秒超时）')
+  results.push(['ok', '进程取消：runDshPlugin 取消当场结束并抛 JobCancelled', ''])
+}
+
+// —— 任务状态机：/jobs/cancel 对 running 立刻标 cancelled；单个更新不卸载、不拦截停用插件 ——
+{
+  const idx = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  assert(idx.includes("if (job.status === 'running') {") && idx.includes("job.status = 'cancelled'"), '/jobs/cancel 对 running 要立刻标 cancelled')
+  assert(!idx.includes("note = '正在停止…'"), '取消后不能一直停在「正在停止…」')
+  assert(idx.includes("if (!item.hasUpdate || item.installSpec || item.isDirect === false) continue"), '显式点名的停用插件也要能更新（选择条件里不拦 enabled）')
+  const mgr = fs.readFileSync(new URL('../lib/plugin-manager.mjs', import.meta.url), 'utf8')
+  assert(mgr.includes('isCancelled') && mgr.includes("error.name === 'JobCancelled'"), '更新/重装循环要响应取消')
+  const client = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  assert(client.includes('const startUpdateOne = async (item) => {'), '行内更新要走单独的更新通道')
+  assert(client.includes('startUpdateOne(item)'), '行内「更新」按钮要调 startUpdateOne，不再弹重装/自定义配置')
+  assert(!client.includes('openAsk(item, "latest")'), '行内更新不能再打开重装/手选版本弹窗')
+  results.push(['ok', '任务状态机：取消立刻生效，行内更新不卸载、停用插件也能单独更新', ''])
 }
 
 for (const [state, name, detail] of results) {

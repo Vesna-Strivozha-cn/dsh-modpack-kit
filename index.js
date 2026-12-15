@@ -28,7 +28,7 @@ import { randomBytes, createHash } from 'node:crypto'
 import { loadConfig, saveConfig, pathsFor, profileName, readHistory, appendHistory, clearHistory, removeHistory, appendLog, ensureDir, slugify, DEFAULT_CONFIG } from './lib/store.mjs'
 import { listInstalled, dshVersion, readProfilePackage, readBundles, runDshPlugin } from './lib/profile.mjs'
 import { startCreep } from './lib/progress.mjs'
-import { downloadPackage, npmMetadata, pickVersion, fetchLimited, relativeTime, probeRegistry } from './lib/registry.mjs'
+import { downloadPackage, npmMetadata, npmLatestVersion, pickVersion, fetchLimited, relativeTime, probeRegistry } from './lib/registry.mjs'
 import { buildPack, PackRefused } from './lib/pack.mjs'
 import { inspectPackBuffer, installPack, readPackFromUrl } from './lib/install.mjs'
 import { checkCompatibility } from './lib/compat.mjs'
@@ -40,7 +40,10 @@ import { CATEGORY_FALLBACK, marketSummary, searchMarket, syncMarket, findMarketP
 import { resolveCommunity } from './lib/community.mjs'
 import { findSubplugin, subEnabled, listSubplugins } from './lib/subplugins.mjs'
 import { guardPayload, runningAgentIds as guardIds } from './lib/agent-guard.mjs'
-import { listManaged, setPluginEnabled, reinstallPlugin, resolveReinstallVersion, revealPluginDir, isValidPluginName, isValidVersion, pluginIcon, updatableItems, updatePlugins } from './lib/plugin-manager.mjs'
+import { listManaged, setPluginEnabled, reinstallPlugin, resolveReinstallVersion, revealPluginDir, isValidPluginName, isValidVersion, pluginIcon, updatableItems, updatePlugins, applyUpdateCheckOverlay } from './lib/plugin-manager.mjs'
+import { enrichUpdatesFromRegistry } from './lib/update-check.mjs'
+import { inspectPeerNeeds, fixPeerDependencies } from './lib/plugin-deps.mjs'
+import { compareVersions } from './lib/semver.mjs'
 import { whoAmI, openPackPullRequest, entryFileName, packFileName, ensureRelease, uploadReleaseAsset } from './lib/github.mjs'
 import { themeActive, themeOf, themeVars, themeOptions } from './lib/theme.mjs'
 import { parseYaml } from './lib/yamlish.mjs'
@@ -81,6 +84,9 @@ export default {
   inject: ['webServer'],
   apply(ctx) {
     let config = loadConfig()
+    // 最近一次「检查更新」的结果（含 npm registry 的较新版本）；插件列表接口会把它叠到目录结果上，
+    // 否则刷新页面后 npm 侧查到的更新又显示不出来了。
+    let lastUpdateCheck = null
     let pending = new Map()
     const disposers = []
     const log = (...args) => { try { console.log('[dsh-modpack-kit]', ...args) } catch {} }
@@ -895,6 +901,11 @@ const COVER_MAX_BYTES = 300 * 1024
           if (host === 'release') push('会放 Release：' + releaseRepo + ' · ' + releaseTag, 65)
           else push('会把包写进 packs/' + file, 65)
           push('会写条目 ' + entryFileName(id) + '（sha256 ' + sha.slice(0, 12) + '…）', 85)
+          if (job.cancelled || job.status === 'cancelled') {
+            const stop = new Error('已取消')
+            stop.name = 'JobCancelled'
+            throw stop
+          }
           job.status = 'done'
           job.pct = 100
           job.note = '演练完成：没有真的上传'
@@ -940,6 +951,11 @@ const COVER_MAX_BYTES = 300 * 1024
           ].join('\n'),
           onStep: (text) => push(text, job.pct < 70 ? 75 : 85),
         })
+        if (job.cancelled || job.status === 'cancelled') {
+          const stop = new Error('已取消')
+          stop.name = 'JobCancelled'
+          throw stop
+        }
         appendLog('upload ' + id + ' -> PR #' + pr.number)
         job.status = 'done'
         job.pct = 100
@@ -959,7 +975,7 @@ const COVER_MAX_BYTES = 300 * 1024
       } finally {
         // 用后即刻清除：不管成没成，内存里的 token 都不留
         clearUploadToken()
-        job.finishedAt = new Date().toISOString()
+        job.finishedAt = job.finishedAt || new Date().toISOString()
         job.updatedAt = job.finishedAt
       }
       })()
@@ -1180,6 +1196,8 @@ const COVER_MAX_BYTES = 300 * 1024
         // 风险停下来的任务：保留原始请求，等你选「立即停止」还是「我知道在干什么」
         risk: null,
         body: null,
+        // 取消时要立刻做的清理（比如掐掉子进程）；路由投递时可选登记
+        onCancel: null,
       }
       // 进度只升不降：任务跑着的时候，后写的低值一律忽略。
       // 以前「检查更新」同步到 88 之后又写 60，看起来像重来了一遍；
@@ -1346,6 +1364,14 @@ const COVER_MAX_BYTES = 300 * 1024
 
     // 任务收尾：只有「能确认继续」的风险才停下等你点一下；其余情况照旧判失败
     const finishPackJob = (job, payload) => {
+      if (job.status === 'cancelled' || job.cancelled) {
+        job.status = 'cancelled'
+        job.note = job.note && job.note !== '正在停止…' ? job.note : '已终止'
+        job.error = job.error || '已终止'
+        job.finishedAt = job.finishedAt || new Date().toISOString()
+        job.updatedAt = job.finishedAt
+        return
+      }
       if (payload && payload.ok !== true && payload.refused === true) {
         const counts = (payload.scan && payload.scan.counts) || {}
         job.risk = {
@@ -1420,9 +1446,10 @@ const COVER_MAX_BYTES = 300 * 1024
       run
         .then((payload) => finishPackJob(job, payload))
         .catch((error) => {
-          job.status = 'failed'
-          job.error = String((error && error.message) || error)
-          job.note = '失败'
+          const stopped = Boolean(job.cancelled) || (error && error.name === 'JobCancelled')
+          job.status = stopped ? 'cancelled' : 'failed'
+          job.error = stopped ? '已终止' : String((error && error.message) || error)
+          job.note = stopped ? '已终止' : '失败'
           job.finishedAt = new Date().toISOString()
           job.updatedAt = job.finishedAt
         })
@@ -1493,7 +1520,62 @@ const COVER_MAX_BYTES = 300 * 1024
     route('/dsh-modpack-kit/api/plugins', (req, res) => {
       if (req.method !== 'GET') { json(res, 405, { ok: false, error: '只支持 GET' }); return }
       try {
-        json(res, 200, { ok: true, ...listManaged(profileDir(), config), profile: profileName(config) })
+        const view = listManaged(profileDir(), config)
+        applyUpdateCheckOverlay(view, lastUpdateCheck)
+        json(res, 200, { ok: true, ...view, profile: profileName(config) })
+      } catch (error) {
+        json(res, 500, { ok: false, error: String((error && error.message) || error) })
+      }
+    })
+
+    // 缺失/版本不满足的前置依赖明细：按插件分组，区分「本机没装」与「装了但版本不够高」
+    route('/dsh-modpack-kit/api/plugins/dependencies', async (req, res) => {
+      if (!needPost(req, res)) return
+      const body = await readJsonBody(req).catch(() => ({}))
+      const names = Array.isArray(body && body.plugins) ? body.plugins.map((name) => String(name || '').trim()).filter(Boolean) : []
+      try {
+        const dir = profileDir()
+        const view = listManaged(dir, config)
+        const titles = new Map((view.items || []).map((item) => [item.name, item.title || item.name]))
+        const report = inspectPeerNeeds(dir, { plugins: names, titles })
+        json(res, 200, { ok: true, ...(testModeOn(config) ? { test: true, note: testNote('查看缺失前置') } : {}), ...report })
+      } catch (error) {
+        json(res, 500, { ok: false, error: String((error && error.message) || error) })
+      }
+    })
+
+    // 一键补齐前置：按勾选的 {plugin, peer} 解析版本（同一 peer 合并范围）后调官方 CLI 安装
+    route('/dsh-modpack-kit/api/plugins/fix-dependencies', async (req, res) => {
+      if (!needPost(req, res)) return
+      const body = await readJsonBody(req)
+      if (blockedByAgents(res, body, '补齐依赖')) return
+      const selections = (Array.isArray(body.selections) ? body.selections : [])
+        .map((row) => ({ plugin: String((row && row.plugin) || '').trim(), peer: String((row && row.peer) || '').trim() }))
+        .filter((row) => row.plugin && row.peer)
+      if (selections.length === 0) {
+        json(res, 400, { ok: false, error: '没有选择要补齐的前置依赖' })
+        return
+      }
+      if (testModeOn(config)) {
+        json(res, 200, {
+          ok: true, test: true, note: testNote('补齐前置依赖'),
+          selections, targets: selections.map((row) => ({ ...row, version: 'test' })),
+          results: selections.map((row) => ({ ...row, ok: true, test: true, version: 'test' })),
+          errors: [], restartRequired: true, summary: '测试模式：未真的安装前置依赖',
+        })
+        return
+      }
+      try {
+        const dir = profileDir()
+        const result = await fixPeerDependencies({
+          profileDir: dir,
+          profile: profileName(config),
+          config,
+          selections,
+          onProgress: (line) => { try { appendLog('peer fix ' + line) } catch {} },
+        })
+        appendLog('peers fix ' + result.summary + ' :: ' + (result.results || []).map((row) => row.spec + '=' + (row.ok ? 'ok' : 'fail')).join(','))
+        json(res, 200, result)
       } catch (error) {
         json(res, 500, { ok: false, error: String((error && error.message) || error) })
       }
@@ -1554,18 +1636,32 @@ const COVER_MAX_BYTES = 300 * 1024
             note: (seconds) => compareNote + '（已等 ' + seconds + ' 秒）',
           })
           let view = null
+          let registryStats = null
           try {
             view = listManaged(profileDir(), config)
+            // 目录里可能还没跟上新发布的版本（CDN 缓存 / 目录缺字段），再直接问一次 npm registry：
+            // 短超时、限并发，失败就只用目录结果，不让检查更新整个失败。
+            if (!job.cancelled) {
+              try {
+                const enriched = await enrichUpdatesFromRegistry(view, config, {})
+                registryStats = enriched.stats
+              } catch (error) {
+                registryStats = { ok: false, checked: 0, updated: 0, failed: 0, timedOut: false, ms: 0, errors: [String((error && error.message) || error)] }
+              }
+            }
           } finally {
             stopCompare()
           }
+          if (job.cancelled) throw new JobCancelled('已取消')
           const updates = view.items
             .filter((item) => item.isDirect !== false && item.hasUpdate)
-            .map((item) => ({ name: item.name, version: item.version, latestVersion: item.latestVersion, enabled: item.enabled !== false, source: item.source }))
+            .map((item) => ({ name: item.name, version: item.version, latestVersion: item.latestVersion, enabled: item.enabled !== false, source: item.source, updateSource: item.updateSource || 'market' }))
+          if (job.cancelled || job.status === 'cancelled') throw new JobCancelled('已取消')
           job.pct = 100
           job.status = 'done'
           job.note = updates.length ? '有 ' + updates.length + ' 个插件可以更新' : '都是最新版'
-          job.data = { updates, auto, checkedAt: new Date().toISOString(), catalog: { ok: !(synced && synced.ok === false), timedOut: syncTimedOut, skipped: Boolean(synced && synced.skipped), count: (synced && synced.count) || 0, source: (synced && synced.source) || '', ms: (synced && synced.ms) || 0, error: (synced && synced.error) || '' } }
+          job.data = { updates, auto, checkedAt: new Date().toISOString(), sources: ['market', 'npm'], registry: registryStats, catalog: { ok: !(synced && synced.ok === false), timedOut: syncTimedOut, skipped: Boolean(synced && synced.skipped), count: (synced && synced.count) || 0, source: (synced && synced.source) || '', ms: (synced && synced.ms) || 0, error: (synced && synced.error) || '' } }
+          lastUpdateCheck = { checkedAt: job.data.checkedAt, updates }
         } catch (error) {
           job.pct = 100
           if (error && error.name === 'JobCancelled') {
@@ -1659,14 +1755,23 @@ const COVER_MAX_BYTES = 300 * 1024
       if (blockedByAgents(res, body, '批量更新')) return
       const dir = profileDir()
       let items = []
-      try { items = listManaged(dir, config).items } catch (error) {
+      try {
+        // 与 GET /plugins 同一份叠加：npm registry 纠偏出的更新也必须能被一键更新选中。
+        items = applyUpdateCheckOverlay(listManaged(dir, config), lastUpdateCheck).items
+      } catch (error) {
         json(res, 500, { ok: false, error: String((error && error.message) || error) })
         return
       }
       const wanted = Array.isArray(body.names) ? body.names.map((name) => String(name || '').trim()).filter(Boolean) : []
-      let targets = updatableItems(items)
+      let targets = wanted.length ? [] : updatableItems(items)
       if (wanted.length) {
-        targets = targets.filter((item) => wanted.includes(item.name))
+        // 点名更新：启用、停用都算，只要它是市场/registry 来源且有更新
+        // （停用的插件更新完仍保持停用，不会顺手给人启用）
+        for (const item of items) {
+          if (!wanted.includes(item.name)) continue
+          if (!item.hasUpdate || item.installSpec || item.isDirect === false) continue
+          targets.push(item)
+        }
         // 点名更新时允许 git / 直链 tar 来源：更新方式是按原 spec 重新拉一次
         // （注册表来源的插件不在 wanted 里时不会被动到）
         for (const item of items) {
@@ -1674,7 +1779,7 @@ const COVER_MAX_BYTES = 300 * 1024
           if (targets.some((row) => row.name === item.name)) continue
           const kind = String(item.installKind || '')
           if (kind !== 'git' && kind !== 'archive' && kind !== 'url') continue
-          if (item.enabled === false || item.isDirect === false) continue
+          if (item.isDirect === false) continue
           targets.push({ ...item, latest: '', spec: item.installSpec })
         }
       }
@@ -1682,13 +1787,14 @@ const COVER_MAX_BYTES = 300 * 1024
         json(res, 400, {
           ok: false,
           error: '没有可更新的插件',
-          hint: '停用的插件、按路径装的插件不在一键更新里；要单独更新请用行尾的「更新」。',
+          hint: wanted.length ? '选中的插件没有可更新的版本，或按路径装的不走市场更新。' : '停用的插件、按路径装的插件默认不参与批量更新；可在行尾单独点「更新」。',
         })
         return
       }
       const job = createJob('update', '一键更新 ' + targets.length + ' 个插件')
       if (testModeOn(config)) {
-        const skipped = items.filter((item) => item.hasUpdate && updatableItems([item]).length === 0).map((item) => item.name)
+        const picked = new Set(targets.map((item) => item.name))
+        const skipped = items.filter((item) => item.hasUpdate && !picked.has(item.name)).map((item) => item.name)
         playTestJob(job, testStepsFor('update'), {
           action: '更新',
           cancelled: () => Boolean(job.cancelled),
@@ -1699,7 +1805,8 @@ const COVER_MAX_BYTES = 300 * 1024
       }
       job.steps = targets.map((item) => ({ key: item.name, label: item.name + (item.latest ? ' → ' + item.latest : ''), state: 'pending', note: '' }))
       job.note = '准备更新 ' + targets.length + ' 个插件'
-      job.data = { names: targets.map((item) => item.name), skipped: items.filter((item) => item.hasUpdate && !updatableItems([item]).length).map((item) => item.name) }
+      const targetNames = new Set(targets.map((item) => item.name))
+      job.data = { names: targets.map((item) => item.name), skipped: items.filter((item) => item.hasUpdate && !targetNames.has(item.name)).map((item) => item.name) }
       json(res, 200, { ok: true, job: publicJob(job), names: targets.map((item) => item.name) })
       ;(async () => {
         let current = ''
@@ -1735,7 +1842,15 @@ const COVER_MAX_BYTES = 300 * 1024
               ? { ...step, state: 'failed', note: ((result.results || []).find((row) => row.name === step.key) || {}).error || '' }
               : { ...step, state: 'done' }
           ))
-          job.cancelled = false
+          if (job.cancelled || job.status === 'cancelled') {
+            const running = job.steps.find((step) => step.state === 'running')
+            if (running) { running.state = 'cancelled'; running.note = '已终止' }
+            job.status = 'cancelled'
+            job.note = '已终止（后面的插件没再更新）'
+            job.error = job.error || '已终止'
+            job.data = { ...result, cancelled: true }
+            return
+          }
           job.status = 'done'
           job.pct = 100
           job.note = result.failed
@@ -1753,10 +1868,11 @@ const COVER_MAX_BYTES = 300 * 1024
         } catch (error) {
           const message = String((error && error.message) || error)
           const running = job.steps.find((step) => step.state === 'running')
-          if (running) { running.state = 'failed'; running.note = message.slice(0, 200) }
-          job.status = job.cancelled ? 'cancelled' : 'failed'
+          const cancelled = Boolean(job.cancelled) || (error && error.name === 'JobCancelled')
+          if (running) { running.state = cancelled ? 'cancelled' : 'failed'; running.note = cancelled ? '已终止' : message.slice(0, 200) }
+          job.status = cancelled ? 'cancelled' : 'failed'
           job.error = message
-          job.note = job.cancelled ? '已取消' : message.slice(0, 160)
+          job.note = cancelled ? '已终止' : message.slice(0, 160)
         } finally {
           job.finishedAt = new Date().toISOString()
           job.updatedAt = job.finishedAt
@@ -1825,16 +1941,23 @@ const COVER_MAX_BYTES = 300 * 1024
               if (info.step) markStep(info.step)
             },
           })
-          // 插件已经装回来了：这时候即便点过取消也不能报取消，不然人会以为没装
-          const wasCancelled = Boolean(job.cancelled)
-          job.cancelled = false
+          if (job.cancelled || job.status === 'cancelled') {
+            const running = job.steps.find((step) => step.state === 'running')
+            if (running) { running.state = 'cancelled'; running.note = '已终止' }
+            job.status = 'cancelled'
+            job.note = result && result.toVersion
+              ? '已终止；插件已装回 ' + name + ' → ' + result.toVersion
+              : '已终止'
+            job.data = result
+            return
+          }
           job.steps = job.steps.map((step) => ({ ...step, state: step.state === 'pending' || step.state === 'running' ? 'done' : step.state }))
           job.status = 'done'
           job.pct = 100
           // 重装同理：以磁盘版本为准，命令行说成功不算
           job.note = result.verified === false
             ? '装回来了，但版本没变：' + name + ' 仍是 ' + (result.toVersion || '未知') + '（可能被 lockfile 或缓存挡住）'
-            : '已重装 ' + name + (result.toVersion ? ' → ' + result.toVersion : '') + (wasCancelled ? '（中途点了取消，但已经装回来了）' : '')
+            : '已重装 ' + name + (result.toVersion ? ' → ' + result.toVersion : '')
           job.data = result
         } catch (error) {
           const message = String((error && error.message) || error)
@@ -1968,6 +2091,9 @@ const COVER_MAX_BYTES = 300 * 1024
         return
       }
       job.cancelled = true
+      if (typeof job.onCancel === 'function') {
+        try { job.onCancel() } catch {}
+      }
       // 只读任务（检查更新）随时可以立刻停：它不写盘、不改插件，没必要等网络回来
       if (job.kind === 'update' && job.data === null) {
         job.status = 'cancelled'
@@ -1977,7 +2103,13 @@ const COVER_MAX_BYTES = 300 * 1024
         json(res, 200, { ok: true, job: publicJob(job), stopped: true })
         return
       }
-      job.note = '正在停止…'
+      // 其它任务也立刻收尾：界面不用再干等「正在停止…」，后台进程由 onCancel / isCancelled 掐掉
+      job.status = 'cancelled'
+      job.pct = 100
+      job.note = '已终止'
+      job.error = job.error || '已终止'
+      job.finishedAt = new Date().toISOString()
+      job.updatedAt = job.finishedAt
       json(res, 200, { ok: true, job: publicJob(job) })
     })
 
@@ -2375,6 +2507,14 @@ const COVER_MAX_BYTES = 300 * 1024
     }
 
     const finishInstallJob = (job, payload) => {
+      if (job.status === 'cancelled' || job.cancelled) {
+        job.status = 'cancelled'
+        job.note = job.note && job.note !== '正在停止…' ? job.note : '已终止'
+        job.error = job.error || '已终止'
+        job.finishedAt = job.finishedAt || new Date().toISOString()
+        job.updatedAt = job.finishedAt
+        return
+      }
       job.status = payload && payload.ok ? 'done' : payload && payload.cancelled === true ? 'cancelled' : 'failed'
       job.data = payload
       job.pct = payload && payload.ok ? 100 : job.pct
@@ -2389,9 +2529,10 @@ const COVER_MAX_BYTES = 300 * 1024
       performInstall(body, job)
         .then((payload) => finishInstallJob(job, payload))
         .catch((error) => {
-          job.status = 'failed'
+          const stopped = Boolean(job.cancelled) || (error && error.name === 'JobCancelled')
+          job.status = stopped ? 'cancelled' : 'failed'
           job.error = String((error && error.message) || error)
-          job.note = '失败'
+          job.note = stopped ? '已终止' : '失败'
           job.finishedAt = new Date().toISOString()
           job.updatedAt = job.finishedAt
         })
@@ -2423,9 +2564,10 @@ const COVER_MAX_BYTES = 300 * 1024
         runInstall(item.inspected, { ...body, replaceExisting: true, keepLocal: false, only: names }, job)
           .then((payload) => finishInstallJob(job, payload))
           .catch((error) => {
-            job.status = 'failed'
+            const stopped = Boolean(job.cancelled) || (error && error.name === 'JobCancelled')
+            job.status = stopped ? 'cancelled' : 'failed'
             job.error = String((error && error.message) || error)
-            job.note = '失败'
+            job.note = stopped ? '已终止' : '失败'
             job.finishedAt = new Date().toISOString()
             job.updatedAt = job.finishedAt
           })

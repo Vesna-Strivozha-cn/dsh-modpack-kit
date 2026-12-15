@@ -78,6 +78,10 @@ function toHtml(node) {
   for (const [key, value] of Object.entries(props)) {
     if (key === 'children' || key === 'key' || key === 'style' || value === null || value === undefined || value === false) continue
     if (key === 'onClick' || key.startsWith('on')) continue
+    if (key === 'className') {
+      if (value) attrs.push('class="' + escapeAttr(String(value)) + '"')
+      continue
+    }
     if (!ATTRS.has(key) && !key.startsWith('data-')) continue
     const name = key === 'strokeWidth' ? 'stroke-width' : key === 'strokeLinecap' ? 'stroke-linecap' : key === 'strokeLinejoin' ? 'stroke-linejoin' : key
     attrs.push(name + '="' + escapeAttr(value === true ? 'true' : String(value)) + '"')
