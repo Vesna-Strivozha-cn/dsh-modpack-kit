@@ -198,31 +198,27 @@ export default {
       }
     }
 
-    function trusted(req) {
-      const host = String(req.headers?.host ?? '').toLowerCase()
-      const h = host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0]
-      if (h === '127.0.0.1' || h === 'localhost' || h === '[::1]' || h === '::1') return true
-      try {
-        const conn = ctx.get('connection')
-        if (conn && typeof conn.isTrusted === 'function') return conn.isTrusted(req) === true
-      } catch {}
-      return false
-    }
-
-    function fenced(req, res) {
-      if (!trusted(req)) { json(res, 403, { ok: false, error: '不受信任的访问来源' }); return true }
-      try {
-        const conn = ctx.get('connection')
-        if (conn && typeof conn.requestRejection === 'function') {
-          const code = conn.requestRejection(req)
-          if (code !== undefined && code !== null && code !== false) {
-            res.statusCode = typeof code === 'number' ? code : 403
-            res.end()
-            return true
+    // DSH 路由的鉴权由宿主 webServer 负责（auth 默认 required，通过后把 peer 作为第三个参数传入）。
+    // 本插件的接口全部是会改本机/联网的动作，只允许本机主人使用：带分享身份的访问一律拒绝。
+    function route(pathname, handler) {
+      disposers.push(ctx.webServer.register({
+        kind: 'exact',
+        path: pathname,
+        auth: 'required',
+        handler: async (req, res, peer) => {
+          const principal = peer && peer.principal ? peer.principal : null
+          if (!principal || principal.kind !== 'owner') {
+            json(res, 403, { ok: false, code: 'forbidden', error: '只允许本机主人访问' })
+            return
           }
-        }
-      } catch {}
-      return false
+          try {
+            await handler(req, res)
+          } catch (error) {
+            const code = error && error.statusCode ? error.statusCode : 500
+            try { json(res, code, { ok: false, error: String((error && error.message) || error) }) } catch {}
+          }
+        },
+      }))
     }
 
     // —— 有 agent 在跑时先问一句（与插件市场 agents.js 同语义：只认 status === 'running'，
@@ -233,22 +229,6 @@ export default {
       if (!payload) return false
       json(res, 409, payload)
       return true
-    }
-
-    function route(pathname, handler) {
-      disposers.push(ctx.webServer.register({
-        kind: 'exact',
-        path: pathname,
-        handler: async (req, res) => {
-          if (fenced(req, res)) return
-          try {
-            await handler(req, res)
-          } catch (error) {
-            const code = error && error.statusCode ? error.statusCode : 500
-            try { json(res, code, { ok: false, error: String((error && error.message) || error) }) } catch {}
-          }
-        },
-      }))
     }
 
     const needPost = (req, res) => {
@@ -1728,6 +1708,7 @@ const COVER_MAX_BYTES = 300 * 1024
             profileDir: dir,
             profile: profileName(config),
             config,
+            manager: (() => { try { return ctx.get('pluginManager') } catch { return undefined } })(),
             targets: targets.map((item) => ({ name: item.name, latest: item.latest, latestVersion: item.latestVersion, spec: item.spec || (item.installSpec && item.installSpec) || '' })),
             isCancelled: () => Boolean(job.cancelled),
             onProgress: (info) => {
@@ -1834,6 +1815,7 @@ const COVER_MAX_BYTES = 300 * 1024
             version: target || undefined,
             keepConfig,
             config,
+            manager: (() => { try { return ctx.get('pluginManager') } catch { return undefined } })(),
             isCancelled: () => Boolean(job.cancelled),
             onProgress: (info) => {
               if (job.cancelled) return
@@ -2588,4 +2570,3 @@ const COVER_MAX_BYTES = 300 * 1024
     }, 'dsh-modpack-kit:routes')
   },
 }
-

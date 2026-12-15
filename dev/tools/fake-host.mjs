@@ -33,7 +33,7 @@ export function mountFakeHost(plugin, options = {}) {
     effect(fn) { const dispose = fn(); return () => { try { dispose && dispose() } catch {} } },
   })
 
-  async function invoke(pathname, buffer, { method = 'GET', contentType = null, headers = {} } = {}) {
+  async function invoke(pathname, buffer, { method = 'GET', contentType = null, headers = {}, peer } = {}) {
     // 路由是按 path 注册的，查询串（?names=a,b）只给 req.url，不参与匹配
     const [routePath, query] = String(pathname).split('?')
     const handler = routes.get(routePath)
@@ -43,15 +43,16 @@ export function mountFakeHost(plugin, options = {}) {
     req.url = routePath + (query ? '?' + query : '')
     req.headers = { host, ...(contentType ? { 'content-type': contentType } : {}), ...headers }
     const res = fakeRes()
-    await handler(req, res)
+    // 真实宿主在鉴权通过后会把第三个参数 peer 传给路由；这里默认模拟本机主人。
+    await handler(req, res, peer || options.peer || { principal: { kind: 'owner' } })
     const raw = Buffer.concat(res.state.chunks)
     let data = null
     try { data = JSON.parse(raw.toString('utf8')) } catch {}
     return { code: res.state.code, headers: res.state.headers, data, raw }
   }
 
-  const call = (pathname, { method = 'GET', body = null, headers = {} } = {}) =>
-    invoke(pathname, body === null ? null : Buffer.from(JSON.stringify(body)), { method, contentType: 'application/json', headers })
+  const call = (pathname, { method = 'GET', body = null, headers = {}, peer } = {}) =>
+    invoke(pathname, body === null ? null : Buffer.from(JSON.stringify(body)), { method, contentType: 'application/json', headers, peer })
 
   const callRaw = (pathname, buffer, { method = 'POST', contentType = 'application/octet-stream', headers = {} } = {}) =>
     invoke(pathname, buffer, { method, contentType, headers })

@@ -1809,7 +1809,8 @@ test('显示名：侧栏、设置、插件页与页面标题都叫「整合包�
   const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   const labels = source.match(/label: \(\) => "[^"]+"/g) || []
   const pluginLabels = labels.filter((line) => line.includes('整合包'))
-  assertEqual(pluginLabels.length, 4)
+  // 设置页、侧栏、插件页三个挂载位；settings.plugins.tab 在新宿主已移除，不再注册
+  assertEqual(pluginLabels.length, 3)
   for (const line of pluginLabels) assertEqual(line, 'label: () => "整合包工坊"')
   assert(!source.includes('整合包modpack-kit'), '不该再留着「整合包modpack-kit」')
   assert(source.includes('fontWeight: 600 } }, "整合包工坊")'), '页面标题也应是「整合包工坊」')
@@ -4217,6 +4218,104 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
   assertEqual(src.includes('&label='), true, '资产要带 label')
   const worker = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
   assertEqual(worker.includes('user.writable === false'), true, '上传前要检查 token 写权限')
+}
+
+test('宿主契约：路由声明 auth:required 并校验 owner，旧 connection 接口不再出现', () => {
+  const src = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  assert(src.includes("auth: 'required'"), '路由要显式声明 auth: required')
+  assert(src.includes("principal.kind !== 'owner'"), '要校验 peer.principal.kind === owner')
+  assert(!src.includes('isTrusted'), '依赖 connection.isTrusted 的旧接口已移除')
+  assert(!src.includes('requestRejection'), '依赖 connection.requestRejection 的旧接口已移除')
+  const client = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  assert(!client.includes('settings.plugins.tab'), '被宿主移除的 settings.plugins.tab 不应再注册')
+  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assertEqual(pkg.engines.dsh, '^0.3.0-rc.2', 'engines.dsh 要声明支持范围')
+})
+
+{
+  // 宿主 pluginManager 路径：更新走 updateBundle；重装走 removeBundle + installBundle，失败回滚
+  const { updatePlugins, reinstallPlugin } = await import('../lib/plugin-manager.mjs')
+  const mk = (tag, version) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dshmp-manager-' + tag + '-'))
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
+      name: 'tmp-profile',
+      dependencies: { 'dsh-x': '^' + version },
+      dsh: { profile: { bundles: ['dsh-x'] } },
+    }, null, 2))
+    fs.mkdirSync(path.join(dir, 'node_modules', 'dsh-x'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'node_modules', 'dsh-x', 'package.json'), JSON.stringify({ name: 'dsh-x', version }, null, 2))
+    return dir
+  }
+  const setVer = (dir, version) => {
+    fs.writeFileSync(path.join(dir, 'node_modules', 'dsh-x', 'package.json'), JSON.stringify({ name: 'dsh-x', version }, null, 2))
+  }
+  const readVer = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'node_modules', 'dsh-x', 'package.json'), 'utf8')).version
+
+  // 更新成功：走宿主 updateBundle，不再走 CLI
+  const dirU = mk('update', '1.0.0')
+  const callsU = []
+  const managerOk = {
+    async updateBundle(name, version) {
+      callsU.push(name + '@' + version)
+      setVer(dirU, version)
+      return { from: '1.0.0', to: version, step: 'install', result: { application: 'applied' } }
+    },
+    async removeBundle() { return { application: 'applied' } },
+    async installBundle() { return { application: 'applied' } },
+  }
+  const upM = await updatePlugins({ profileDir: dirU, profile: 'tmp-m', config: {}, manager: managerOk, targets: [{ name: 'dsh-x', latestVersion: '2.0.0' }] })
+  assert(upM.ok === true, '宿主更新要成功')
+  assertEqual(callsU, ['dsh-x@2.0.0'], '应该调用宿主 updateBundle')
+  assertEqual(upM.results[0].via, 'manager', '结果里要标出 via: manager')
+  assertEqual(readVer(dirU), '2.0.0', '磁盘版本要更新到 2.0.0')
+
+  // 更新失败：报告宿主错误，不擅自动磁盘
+  const dirUF = mk('update-fail', '1.0.0')
+  const managerFail = {
+    async updateBundle() { return { from: '1.0.0', to: '2.0.0', step: 'check', result: { application: 'failed', error: { code: 'incompatible-version', diagnostic: '与运行中的 DSH 不兼容' } } } },
+    async removeBundle() { return { application: 'applied' } },
+    async installBundle() { return { application: 'applied' } },
+  }
+  const upMF = await updatePlugins({ profileDir: dirUF, profile: 'tmp-mf', config: {}, manager: managerFail, targets: [{ name: 'dsh-x', latestVersion: '2.0.0' }] })
+  assert(upMF.ok === false, '宿主拒绝更新时 ok 要为 false')
+  assert(String(upMF.results[0].error).includes('不兼容'), '要把宿主的 diagnostic 带出来')
+  assertEqual(readVer(dirUF), '1.0.0', '失败时原版本不动')
+
+  // 重装成功：必须先 remove 再 install（HMR 下 install 已装包会失败）
+  const dirR = mk('reinstall', '1.0.0')
+  const callsR = []
+  const managerR = {
+    async updateBundle() { return { result: { application: 'applied' } } },
+    async removeBundle() { callsR.push('remove'); return { application: 'applied' } },
+    async installBundle(spec) { callsR.push('install:' + spec); setVer(dirR, '2.0.0'); return { application: 'applied' } },
+  }
+  const reM = await reinstallPlugin({ profileDir: dirR, profile: 'tmp-r', name: 'dsh-x', version: '2.0.0', config: {}, manager: managerR })
+  assertEqual(callsR, ['remove', 'install:dsh-x@2.0.0'], '重装应先 removeBundle 再 installBundle')
+  assertEqual(reM.verified, true, '重装后要核对磁盘版本')
+  assertEqual(readVer(dirR), '2.0.0', '磁盘版本要是 2.0.0')
+
+  // 重装失败：要把原版本装回去
+  const dirRF = mk('reinstall-fail', '1.2.0')
+  const callsRF = []
+  const managerRF = {
+    async updateBundle() { return { result: { application: 'applied' } } },
+    async removeBundle() { callsRF.push('remove'); return { application: 'applied' } },
+    async installBundle(spec) {
+      callsRF.push('install:' + spec)
+      if (spec.endsWith('@2.0.0')) return { application: 'failed', error: { code: 'install-failed', diagnostic: 'boom' } }
+      setVer(dirRF, '1.2.0')
+      return { application: 'applied' }
+    },
+  }
+  let reErr = ''
+  try {
+    await reinstallPlugin({ profileDir: dirRF, profile: 'tmp-rf', name: 'dsh-x', version: '2.0.0', config: {}, manager: managerRF })
+  } catch (error) {
+    reErr = String((error && error.message) || error)
+  }
+  assert(reErr.length > 0, '安装失败要抛错')
+  assertEqual(callsRF, ['remove', 'install:dsh-x@2.0.0', 'install:dsh-x@1.2.0'], '失败后要回滚装回原版本')
+  assertEqual(readVer(dirRF), '1.2.0', '回滚后磁盘版本应为 1.2.0')
 }
 
 for (const [state, name, detail] of results) {

@@ -51,7 +51,7 @@ async function test() {
   if (statusRoute) {
     const out = await new Promise((resolve) => {
       const res = { headers: {}, writeHead(c, h) { this.code = c; Object.assign(this.headers, h) }, end(body) { resolve({ code: this.code, data: JSON.parse(body) }) } }
-      statusRoute.handler({ method: 'GET', headers: { host: '127.0.0.1:' + 51882 } }, res)
+      statusRoute.handler({ method: 'GET', headers: { host: '127.0.0.1:' + 51882 } }, res, { principal: { kind: 'owner' } })
     })
     console.log(`status: 已装插件 ${out.data.installed.length}/${out.data.installedTotal} | 市场 ${JSON.stringify(out.data.market)} | profile ${out.data.profile}`)
   }

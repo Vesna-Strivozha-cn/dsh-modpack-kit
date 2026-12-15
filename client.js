@@ -5762,7 +5762,6 @@ window.__ModuleLoader__.load({
     const PLACEMENT_MOUNTS = {
       settings: () => [
         { slot: "settings.section", spec: { name: "settings.section", id: "dsh-modpack-kit", order: 45, label: () => "整合包工坊" }, Comp: () => h(Page, { surface: "settings" }) },
-        { slot: "settings.plugins.tab", spec: { name: "settings.plugins.tab", id: "dsh-modpack-kit", order: 70, label: () => "整合包工坊" }, Comp: () => h(Page, { surface: "plugins" }) },
       ],
       pluginsTab: () => [
         { slot: "plugins.tab", spec: { name: "plugins.tab", id: "dsh-modpack-kit", order: 1, label: () => "整合包工坊" }, Comp: () => h(Page, { surface: "plugins" }) },

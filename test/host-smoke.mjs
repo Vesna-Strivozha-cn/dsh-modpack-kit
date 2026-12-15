@@ -356,8 +356,8 @@ await step('不接受非 POST', async () => {
   assert.equal(r.code, 405)
 })
 
-await step('非回环来源被拒', async () => {
-  const r = await call('/dsh-modpack-kit/api/status', { headers: { host: 'evil.example.com' } })
+await step('非主人身份被拒', async () => {
+  const r = await call('/dsh-modpack-kit/api/status', { peer: { principal: { kind: 'viewer' } } })
   assert.equal(r.code, 403)
 })
 
