@@ -887,7 +887,15 @@ await testAsync('客户端组件在假 React 下能渲染（抓未定义变量�
   }
   const markBeforeSubs = seen.length
   render(mod.SubpluginList({ status: subStatus, onToggle: () => {}, onOpenTree: () => {} }))
-  const subNodes = seen.slice(markBeforeSubs)
+  const foldedSubText = seen.slice(markBeforeSubs).map((n) => (Array.isArray(n.children) ? n.children.join(' ') : '')).join(' ')
+  assert(foldedSubText.includes('附属小插件清单') && foldedSubText.includes('展开（3 个）'), '附属小插件清单默认折叠，标题行显示总数与展开入口')
+  override.value = true
+  override.used = false
+  const markExpandedSubs = seen.length
+  render(mod.SubpluginList({ status: subStatus, onToggle: () => {}, onOpenTree: () => {} }))
+  override.value = undefined
+  override.used = false
+  const subNodes = seen.slice(markExpandedSubs)
   const subText = subNodes.map((n) => (Array.isArray(n.children) ? n.children.join(' ') : '')).join(' ')
   assert(subText.includes('代码标注') && subText.includes('插件树') && subText.includes('社区资源'), '三个附属小插件都要列出来')
   assert(subText.includes('属于 dsh-modpack-kit › 插件树'), '每张卡要写清它属于谁')
@@ -1906,6 +1914,44 @@ test('离线安装：探不到 registry 就用包里自带的那份', () => {
   assert(reg.includes("'/-/ping'"), '探测应打 /-/ping')
 })
 
+test('版本来源：按整合包实际带没带本体禁用不可用选项并灰显', () => {
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  for (const mark of [
+    'const packEmbedded = packPlugins.filter((p) => p.embedded === true',
+    'pack: packEmbedded > 0',
+    'offline: packEmbedded === packTotal',
+    '轻量包只记版本、不带插件本体，没有包内版本可用',
+    '轻量包只记版本、不带插件本体，必须联网安装',
+    '个插件不带本体，离线装不全；要完全离线请用完整包',
+    'opacity: 0.45',
+    'filter: "grayscale(1)"',
+    'cursor: "not-allowed"',
+    'disabled,',
+    '灰色选项不可用：',
+  ]) {
+    assert(source.includes(mark), 'client.js 应包含 ' + mark)
+  }
+  assert(/const disabled = !sourceAvailable\[opt\.value\]/u.test(source), '不可用的来源选项要禁用')
+  assert(/if \(!disabled\) setSourceMode\(opt\.value\)/u.test(source), '禁用项点击不应改选项')
+  assert(/sourceMode === "offline" && !sourceAvailable\.offline/u.test(source), '换了包类型后要收回不可用的离线来源')
+})
+
+test('附属小插件清单：设置页里默认折叠，可展开与收起', () => {
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  for (const mark of [
+    'function SubpluginList(props)',
+    'title: "附属小插件清单"',
+    'defaultOpen: false',
+    'hint: "展开（" + subs.length + " 个）"',
+    'collapsedNote: "有 " + subs.length + " 个附属小插件',
+  ]) {
+    assert(source.includes(mark), 'client.js 应包含 ' + mark)
+  }
+  assert(/function SubpluginList[\s\S]*?return h\(FoldBox, \{/u.test(source), 'SubpluginList 应走 FoldBox 折叠容器')
+  assert(!source.includes('在这里显示附属小插件清单'), '设置页不再提供「在这里显示附属小插件清单」开关')
+  assert(!source.includes('cfg.showSubplugins'), '附属小插件清单不再受 showSubplugins 开关控制')
+})
+
 test('请求体解析只有一处：路由统一用 readJsonBody，别再手写 asJson(await readBody(req))', () => {
   const text = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
   assert(text.includes('readJsonBody'), 'index.js 要引入统一助手')
@@ -2895,6 +2941,34 @@ test('以后新加界面也得吃主题：lint 会拦住写死的色号', () => 
   assert(!/background: "#fff"/u.test(cli), '界面里不该再有写死的白底')
 })
 
+test('安装/导入：从本机文件读取只切换来源，不主动弹出选择器', () => {
+  const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  assert(cli.includes('onClick: () => setSource({ ...source, kind: "file" })'), '点「从本机文件读取」只切到文件来源')
+  assert(!/setSource\(\{ \.\.\.source, kind: "file" \}\)\s+if \(fileRef\.current\) fileRef\.current\.click\(\)/u.test(cli), '点本机文件不主动打开文件选择器')
+  assert(cli.includes('busy === "upload" ? "读取中…" : "选择文件…"'), '本地文件区保留显式「选择文件…」按钮')
+  assert(cli.includes('onClick: () => { if (fileRef.current) fileRef.current.click() }'), '显式按钮才触发文件选择器')
+})
+test('安装/导入：拖入 .dshpack 自动识别，拖动时显示青绿色虚线识别区', () => {
+  const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  assert(cli.includes('function isDesktopClient()') && cli.includes('/Electron\\//i.test(navigator.userAgent') && cli.includes('window.process.versions.electron'), '用 Electron 环境特征区分本地客户端与网页端')
+  assert(cli.includes('if (typeof window === "undefined" || isDesktopClient()) return undefined'), '本地客户端不注册拖放监听、不显示识别区')
+  assert(cli.includes('isDesktopClient() ? "" : "或者把文件拖到界面上。"'), '本地客户端不显示拖入提示')
+  assert(cli.includes('"dragenter"') && cli.includes('"dragover"') && cli.includes('"dragleave"') && cli.includes('"drop"'), '整页要接住整组拖放事件')
+  assert(cli.includes('window.addEventListener("dragover", onOver, true)') && cli.includes('e.preventDefault()'), '整页 dragover 要 preventDefault，不能显示禁止光标')
+  assert(cli.includes('e.dataTransfer.dropEffect = "copy"'), '拖动时显示可放置光标')
+  assert(cli.includes('offerDroppedPack(file)') && cli.includes('pickFile(file)'), '拖放落下的文件切到安装页后走同一条 pickFile 识别流程')
+  assert(cli.includes('setTab("install")'), '在任意页签松手后自动切到安装页')
+  assert(cli.includes('整合包拖到这里'), '拖动时提示「整合包拖到这里」')
+  assert(cli.includes('2px dashed rgba(22, 194, 200') && cli.includes('rgba(22, 194, 200, 0.16)'), '识别区是青绿色透明底 + 虚线边框')
+  assert(cli.includes('if (!/\\.dshpack$/i.test(file.name || ""))') || cli.includes('只认 .dshpack 整合包'), '仍由 pickFile 限制只认 .dshpack')
+})
+test('安装/导入：不再提供「只演练不落地」选项，旧草稿和请求里也不带 dryRun', () => {
+  const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  assert(!cli.includes('只演练不落地'), '安装页不再显示只演练不落地开关')
+  assert(!cli.includes('options.dryRun'), '安装页按钮和状态不再依赖 dryRun')
+  assert(cli.includes('delete saved.dryRun'), '旧安装草稿里残留的 dryRun 要清掉')
+  assert(cli.includes('delete installOptions.dryRun'), '安装请求不携带 dryRun')
+})
 test('社区资源是附属小插件：有自己一层代码与接口，关掉就整层下线', () => {
   const manifestPath = new URL('../community/manifest.json', import.meta.url)
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
@@ -2922,6 +2996,20 @@ test('社区资源是附属小插件：有自己一层代码与接口，关掉�
   const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   assert(cli.includes('这是「整合包」的附属小插件'), '设置里要说明它是附属件')
   assert(cli.includes('社区资源小插件：MarketPanel'), '代码里要标出小插件区块')
+})
+test('社区资源设置并入附属小插件卡：设置页不再单开社区分支，功能页保留', () => {
+  const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  assert(!cli.includes('id: "mp-set-market"'), '设置页不该再单独的社区资源卡片')
+  assert(!cli.includes('"社区资源（附属功能）"'), '设置页不该再出现社区资源（附属功能）标题')
+  const settingsNav = (cli.split('\n').find((line) => line.includes('const SETTINGS_NAV =')) || '')
+  assert(settingsNav && !settingsNav.includes('"market"'), '设置页章节跳转不该再指向已移除的社区分支')
+  assert(!settingsNav.includes('"paths"'), '设置页章节跳转不该再指向已移除的位置区')
+  assert(!cli.includes('id: "mp-set-paths"'), '设置页不该再显示位置卡片')
+  assert(!cli.includes('卸载临时文件：删掉 vendor 目录即可'), '位置卡片里的提示也要一并移除')
+  assert(cli.includes('isCommunity && props.cfg'), '社区资源的设置项要收进附属小插件卡')
+  assert(cli.includes('打开整合包下载文件夹') && cli.includes('装完自动清除安装包'), '原有社区设置项要在附属小插件卡里保留')
+  assert(cli.includes('modpackRefreshHours') && cli.includes('setField("modpackRefreshHours"'), '自动更新小时要能继续保存')
+  assert(cli.includes('MarketPanel') && cli.includes('h(MarketPanel'), '社区资源功能页本身必须保留')
 })
 testAsync("附属小插件：manifest 里登记的接口和模块实际挂的接口必须一致", async () => {
   // 懒加载是拿 manifest 的 routes 去注册路由的，两边一旦漂移，接口就会静默 404。
@@ -3676,6 +3764,10 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     assert(cli.includes('const badge = running.length'), '胶囊数字只统计进行中的任务')
     assert(!cli.includes('doneCount'), '不要累计已完成的任务数')
     assert(!cli.includes('Math.max(jobs.length'), '完成的任务不能借 jobs.length 混进数字')
+    assert(cli.includes('return total + "s"'), '悬浮窗计时只显示秒数，如 220s')
+    assert(cli.includes('marginLeft: "2ch"'), '悬浮窗计时放在左边简述后隔两格')
+    assert(cli.includes('current ? h("span", { style: { fontSize: "12px", fontVariantNumeric: "tabular-nums", color: dockInk, fontWeight: 400 } }, headPct + "%") : null'), '没有进行中任务时不显示 0%，且可见计数不加粗')
+    assert(cli.includes('fontVariantNumeric: "tabular-nums", fontWeight: 400 } }, String(badge))'), '胶囊上的计数也不加粗')
     results.push(['ok', '悬浮窗：最小化后的数字只表示还在跑的任务', ''])
   }
 

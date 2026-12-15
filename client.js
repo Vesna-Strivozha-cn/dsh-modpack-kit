@@ -427,6 +427,35 @@ window.__ModuleLoader__.load({
     }
     const PAGE_TABS = ["pack", "install", "settings", "market", "manager"]
 
+    // 拖文件导入只在网页端开放：DSH 本地桌面端是 Electron，渲染层 UA / process 都带 Electron 标识。
+    // 客户端不注册拖放监听，也不显示任何拖入提示与识别区。
+    function isDesktopClient() {
+      try {
+        if (typeof navigator !== "undefined" && /Electron\//i.test(navigator.userAgent || "")) return true
+        if (typeof window !== "undefined" && window.process && window.process.versions && window.process.versions.electron) return true
+      } catch (e) { /* 拿不到环境信息就按网页端处理 */ }
+      return false
+    }
+
+    // 页外拖进来的 .dshpack：先记在这儿，等「安装 / 导入」面板挂上后取走识别
+    const droppedPack = { value: null, subs: new Set() }
+    function offerDroppedPack(file) {
+      if (!file) return
+      droppedPack.value = file
+      for (const fn of [...droppedPack.subs]) {
+        try { fn(file) } catch (e) { /* 一个订阅出错不影响别的 */ }
+      }
+    }
+    function subscribeDroppedPack(fn) {
+      droppedPack.subs.add(fn)
+      if (droppedPack.value) {
+        const file = droppedPack.value
+        droppedPack.value = null
+        try { fn(file) } catch (e) { /* 同上 */ }
+      }
+      return () => droppedPack.subs.delete(fn)
+    }
+
     // 插件市场的 AI 搜索：市场新版本用 POST /dsh-market/ai-search，让「你在 DSH 里配的模型」从目录里挑插件。
     // 我们不重复实现模型调用：旧版市场（或没装）没有这条路由，界面自动退回纯关键词搜索。
     const AI_SEARCH_KEY = "dsh-modpack-kit:ai-search"
@@ -948,15 +977,11 @@ window.__ModuleLoader__.load({
       const height = typeof window !== "undefined" && Number(window.innerHeight) ? Number(window.innerHeight) : 800
       return { width, height }
     }
-    // 悬浮窗里的等待计时：只显示纯数字 mm:ss（超过一小时才带小时），
+    // 悬浮窗里的等待计时：只显示秒数（如 220s），
     // 说明文字里服务端写的「（已等 N 秒）」剥掉，避免 300px 窄窗里被省略号裁掉看不全。
     function formatDockTime(totalSeconds) {
       const total = Math.max(0, Math.floor(Number(totalSeconds) || 0))
-      const hours = Math.floor(total / 3600)
-      const minutes = Math.floor((total % 3600) / 60)
-      const seconds = total % 60
-      const pad = (n) => String(n).padStart(2, "0")
-      return hours > 0 ? hours + ":" + pad(minutes) + ":" + pad(seconds) : pad(minutes) + ":" + pad(seconds)
+      return total + "s"
     }
     function stripDockWait(text) {
       return String(text || "")
@@ -1153,7 +1178,7 @@ window.__ModuleLoader__.load({
         },
           h("span", { style: { width: "7px", height: "7px", borderRadius: "99px", background: dockInk, opacity: running.length ? 1 : 0.45 } }),
           "进度",
-          badge ? h("span", { style: { ...dockSoft, marginLeft: "0", fontVariantNumeric: "tabular-nums" } }, String(badge)) : null,
+          badge ? h("span", { style: { ...dockSoft, marginLeft: "0", fontVariantNumeric: "tabular-nums", fontWeight: 400 } }, String(badge)) : null,
           pausedJobs.length
             ? h("span", { style: { ...dockSoft, marginLeft: "0", fontVariantNumeric: "tabular-nums" }, title: "有任务停在风险确认点" }, "!" + pausedJobs.length)
             : null)
@@ -1256,9 +1281,9 @@ window.__ModuleLoader__.load({
           onPointerCancel: endDrag,
         },
           h("span", { style: { fontSize: "12px", color: dockInk, opacity: 0.9, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, headText),
+          headTimer ? h("span", { style: { fontSize: "12px", fontVariantNumeric: "tabular-nums", color: dockInk, fontWeight: 500, marginLeft: "2ch", flexShrink: 0 }, title: "已经过时间（秒）" }, headTimer) : null,
           h("span", { style: { marginLeft: "auto", display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 } },
-            headTimer ? h("span", { style: { fontSize: "12px", fontVariantNumeric: "tabular-nums", color: dockInk, fontWeight: 500 }, title: "已经过时间（分:秒）" }, headTimer) : null,
-            h("span", { style: { fontSize: "12px", fontVariantNumeric: "tabular-nums", color: dockInk, fontWeight: 600 } }, headPct + "%"),
+            current ? h("span", { style: { fontSize: "12px", fontVariantNumeric: "tabular-nums", color: dockInk, fontWeight: 400 } }, headPct + "%") : null,
             running.length > 1 ? h("span", { style: { ...dockSoft, marginLeft: "0" } }, "+" + (running.length - 1)) : null,
             pausedJobs.length > 1 && running.length === 0 ? h("span", { style: { ...dockSoft, marginLeft: "0" } }, "+" + (pausedJobs.length - 1)) : null),
           finished.length > 0
@@ -1295,7 +1320,8 @@ window.__ModuleLoader__.load({
               orderedJobs.map((job) => h("div", { key: job.id, style: { display: "flex", flexDirection: "column", gap: "4px", paddingTop: "7px", borderTop: "0.5px solid rgba(255,255,255,.32)" } },
                 h("div", { style: row },
                   h("span", { style: { ...label, fontSize: "12.5px", color: dockInk } }, job.label || JOB_KIND_LABEL[job.kind] || "任务"),
-                  h("span", { style: { ...dockSoft, marginLeft: "auto", fontVariantNumeric: "tabular-nums" } }, (JOB_STATUS_TEXT[job.status] || job.status) + " · " + Math.round(job.pct || 0) + "%" + (job.status === "running" ? " · " + formatDockTime(dockJobSeconds(job, dockNow)) : ""))),
+                  job.status === "running" ? h("span", { style: { ...dockSoft, marginLeft: "2ch", fontVariantNumeric: "tabular-nums", flexShrink: 0 } }, formatDockTime(dockJobSeconds(job, dockNow))) : null,
+                  h("span", { style: { ...dockSoft, marginLeft: "auto", fontVariantNumeric: "tabular-nums" } }, (JOB_STATUS_TEXT[job.status] || job.status) + " · " + Math.round(job.pct || 0) + "%")),
                 stripDockWait(job.note) ? h("div", { style: dockSoft }, stripDockWait(job.note)) : null,
                 // 分步骤的任务（重装插件）把每一步摊开：只加显示，判定与清空逻辑不动
                 job.steps && job.steps.length
@@ -2038,7 +2064,12 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState("")
       const [error, setError] = useState("")
       const [done, setDone] = useState(null)
-      const [options, setOptions] = useState(() => (installSaved.options ? { ...installSaved.options } : { keepLocal: true, applyConfig: true, force: false, dryRun: false, preferMarket: !!((props.status && props.status.config && props.status.config.preferMarketOnInstall !== false)), enableBundles: !!((props.status && props.status.config && props.status.config.enableOnInstall) === true) }))
+      const [options, setOptions] = useState(() => {
+        const saved = installSaved.options ? { ...installSaved.options } : { keepLocal: true, applyConfig: true, force: false, preferMarket: !!((props.status && props.status.config && props.status.config.preferMarketOnInstall !== false)), enableBundles: !!((props.status && props.status.config && props.status.config.enableOnInstall) === true) }
+        // 演练选项已移除：旧草稿里残留的 dryRun 不能继续带进安装请求
+        delete saved.dryRun
+        return saved
+      })
       useEffect(() => { installDraft.options = options }, [options])
       useEffect(() => { installDraft.source = source }, [source])
       // 安装也走任务队列：进度直接显示在左下角那个窗里，这里留一份给页面内看
@@ -2084,11 +2115,15 @@ window.__ModuleLoader__.load({
           .finally(() => setBusy(""))
       }), [])
 
+      // 页面拖入的整合包：无论拖在哪一页，切到安装页后交给同一条 pickFile 识别
+      useEffect(() => subscribeDroppedPack((file) => { pickFile(file) }), [busy])
+
       const fileRef = useRef(null)
 
       // 用「打开文件」的方式挑一个 .dshpack：字节直接读，不要求你写路径
       const pickFile = async (file) => {
         if (!file) return
+        if (busy !== "") { setError("先等当前操作结束，再把整合包拖进来"); return }
         if (!/\.dshpack$/i.test(file.name || "")) { setError("只认 .dshpack 整合包"); return }
         setBusy("upload"); setError(""); setDone(null); setDeferred([]); setAskReplace(false)
         try {
@@ -2214,6 +2249,7 @@ window.__ModuleLoader__.load({
           const keepNames = allNames.filter((name) => pickedNames[name] !== false)
           const only = keepNames.length === allNames.length || keepNames.length === 0 ? undefined : keepNames
           const installOptions = { ...options, ...(only ? { only } : {}), configChoice, syncGroups: options.syncGroups !== false, ...(typeof options.offline === "boolean" ? { offline: options.offline } : {}) }
+          delete installOptions.dryRun
           const data = await api("/install", { ...bodyFor(), ...installOptions, async: true })
           if (!data || data.ok !== true || !data.job) {
             // 老宿主不认 async：退回同步调用
@@ -2272,6 +2308,36 @@ window.__ModuleLoader__.load({
         ? preview.manifest.plugins.map((plugin) => ({ plugin, problems: previewProblems.filter((f) => f.plugin === plugin.name) }))
           .sort((a, b) => (b.problems.length > 0 ? 1 : 0) - (a.problems.length > 0 ? 1 : 0))
         : []
+      // 版本来源按整合包实际带没带插件本体来判定：没读包前不知道类型，先全放开；
+      // 读完后按 manifest 的 format / 每个插件的 embedded 标记决定哪些模式真的可用。
+      // 完整包三种都可用；混合包可用「联网优先 / 只用包内」，但不能整包离线；
+      // 轻量包只带版本号，只能联网安装。不可用的选项保留显示，做成灰色半透明且不可点击。
+      const previewManifest = preview && preview.manifest ? preview.manifest : null
+      const packFormat = previewManifest && previewManifest.format ? previewManifest.format : ""
+      const packPlugins = previewManifest && Array.isArray(previewManifest.plugins) ? previewManifest.plugins : []
+      const packTotal = packPlugins.length
+      const packEmbedded = packPlugins.filter((p) => p.embedded === true || (p.embedded === undefined && packFormat === "full")).length
+      const sourceAvailable = !previewManifest || packTotal === 0
+        ? { auto: true, pack: true, offline: true }
+        : { auto: true, pack: packEmbedded > 0, offline: packEmbedded === packTotal }
+      const sourceUnavailableReason = (mode) => {
+        if (mode === "pack" && !sourceAvailable.pack) {
+          return packFormat === "lite"
+            ? "轻量包只记版本、不带插件本体，没有包内版本可用"
+            : "这个包里没有自带插件本体，不能只用包内版本"
+        }
+        if (mode === "offline" && !sourceAvailable.offline) {
+          return packFormat === "lite"
+            ? "轻量包只记版本、不带插件本体，必须联网安装"
+            : "包里有 " + Math.max(1, packTotal - packEmbedded) + " 个插件不带本体，离线装不全；要完全离线请用完整包"
+        }
+        return ""
+      }
+      const SOURCE_OPTIONS = [
+        { value: "auto", label: "联网优先市场版（查不到用包内）", title: "装整合包时优先用哪份插件代码：联网优先市场版（查不到用包内）" },
+        { value: "pack", label: "只用包内版本（缺本体才联网）", title: "只用包里带的本体；混合包缺本体的那几个才联网取" },
+        { value: "offline", label: "离线安装（不联网，直接用包里自带的）", title: "完全不联网，只用包里自带的插件本体" },
+      ]
       // 选项收拢成三组，避免一排开关里重复表达同一件事：
       // 版本来源 = 原来「优先市场版」「离线安装」两个开关；配置回填 = 原来「保留本地」「回填配置」两个开关。
       const sourceMode = options.offline === true ? "offline" : (options.preferMarket === false ? "pack" : "auto")
@@ -2280,6 +2346,11 @@ window.__ModuleLoader__.load({
         else if (mode === "pack") setOptions((prev) => ({ ...prev, offline: undefined, preferMarket: false }))
         else setOptions((prev) => ({ ...prev, offline: undefined, preferMarket: true }))
       }
+      // 换了包类型后，把之前选中但当前不可用的来源收回到联网优先，避免提交一个不可用的选项。
+      useEffect(() => {
+        if (sourceMode === "offline" && !sourceAvailable.offline) setSourceMode("auto")
+        else if (sourceMode === "pack" && !sourceAvailable.pack) setSourceMode("auto")
+      }, [sourceMode, sourceAvailable.pack, sourceAvailable.offline])
       const configMode = options.applyConfig === false ? "none" : (options.keepLocal === false ? "overwrite" : "merge")
       const setConfigMode = (mode) => {
         if (mode === "none") setOptions((prev) => ({ ...prev, applyConfig: false }))
@@ -2349,7 +2420,10 @@ window.__ModuleLoader__.load({
                   h("button", { style: { ...btn, color: "var(--mp-danger, #ff6b6b)" }, disabled: busy !== "", onClick: () => removeDownloaded(p) }, "删除"))))),
           h("div", { style: row },
             h("button", { style: source.kind === "url" ? btnPrimary : btn, onClick: () => setSource({ ...source, kind: "url" }) }, "从链接读取"),
-            h("button", { style: source.kind === "file" ? btnPrimary : btn, onClick: () => setSource({ ...source, kind: "file" }) }, "从本机文件读取"),
+            h("button", {
+              style: source.kind === "file" ? btnPrimary : btn,
+              onClick: () => setSource({ ...source, kind: "file" }),
+            }, "从本机文件读取"),
             h("input", {
               type: "file",
               accept: ".dshpack",
@@ -2361,7 +2435,6 @@ window.__ModuleLoader__.load({
                 if (e && e.target) e.target.value = ""
               },
             }),
-            h("button", { style: btn, disabled: busy !== "", onClick: () => { if (fileRef.current) fileRef.current.click() } }, busy === "upload" ? "读取中…" : "选择文件…"),
             source.kind === "token"
               ? h("button", { style: btnPrimary, onClick: () => { if (imports.length === 0) setSource({ ...source, kind: "url" }) } }, "已导入的整合包")
               : null),
@@ -2377,28 +2450,43 @@ window.__ModuleLoader__.load({
                   onKeyDown: (e) => { if (e.key === "Enter") reloadPacks(dirInput) },
                 }),
                 h("button", { style: btn, disabled: busy !== "", onClick: browseFolder }, busy === "dir" ? "选择中…" : "浏览文件夹…"),
+                h("button", { style: btn, disabled: busy !== "", onClick: () => { if (fileRef.current) fileRef.current.click() } }, busy === "upload" ? "读取中…" : "选择文件…"),
                 h("button", { style: btn, onClick: () => reloadPacks(dirInput) }, "读这个目录"),
                 h("button", { style: btn, onClick: () => reloadPacks() }, "回到默认")),
               dirInfo.error ? h("div", { style: { ...hint, color: "var(--mp-danger, #ff6b6b)" } }, dirInfo.error) : null,
               h("div", { style: { display: "flex", flexDirection: "column", gap: "3px", maxHeight: "170px", overflow: "auto" } },
-                packs.length === 0 ? h("div", { style: hint }, "这个目录里没有 .dshpack。先去打包页生成一个，或者把文件拖到界面上。") : null,
+                packs.length === 0 ? h("div", { style: hint }, "这个目录里没有 .dshpack。先去打包页生成一个。" + (isDesktopClient() ? "" : "或者把文件拖到界面上。")) : null,
                 packs.map((p) => h("label", { key: p.path || p.name, style: { ...row, gap: "6px", cursor: "pointer" } },
                   h("input", { type: "radio", name: "packfile", checked: source.file === (p.path || p.name), onChange: () => setSource({ ...source, file: p.path || p.name }) }),
                   h("span", { style: label }, p.name),
                   h("span", { style: hint }, bytes(p.size) + " · " + when(p.mtime))))),
               dirInfo.dir ? h("div", { style: { ...hint, fontSize: "10.5px" } }, "当前目录：" + dirInfo.dir) : null),
           h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
-            h("div", { style: row },
+            h("div", { style: { ...row, flexWrap: "wrap", gap: "6px 8px" } },
               h("span", { style: hint }, "版本来源"),
-              h("select", {
-                style: { ...input, flex: "1 1 260px", maxWidth: "380px" },
-                value: sourceMode,
-                onChange: (e) => setSourceMode(e.target.value),
-                title: "装整合包时优先用哪份插件代码",
-              },
-                h("option", { value: "auto" }, "联网优先市场版（查不到用包内）"),
-                h("option", { value: "pack" }, "只用包内版本（缺本体才联网）"),
-                h("option", { value: "offline" }, "离线安装（不联网，直接用包里自带的）"))),
+              SOURCE_OPTIONS.map((opt) => {
+                const disabled = !sourceAvailable[opt.value]
+                const active = sourceMode === opt.value && !disabled
+                const reason = disabled ? sourceUnavailableReason(opt.value) : opt.title
+                return h("button", {
+                  key: opt.value,
+                  type: "button",
+                  style: disabled
+                    ? { ...chipBtn, opacity: 0.45, filter: "grayscale(1)", cursor: "not-allowed", color: "var(--mp-muted, var(--dsw-alias-label-tertiary))", background: "var(--mp-card-soft, transparent)" }
+                    : (active ? chipOn : chipBtn),
+                  disabled,
+                  "aria-disabled": disabled ? "true" : undefined,
+                  title: reason,
+                  onClick: () => { if (!disabled) setSourceMode(opt.value) },
+                }, opt.label)
+              })),
+            previewManifest
+              ? h("div", { style: { ...hint, fontSize: "10.5px" } },
+                "当前包类型：" + (FORMAT_TEXT[packFormat] || packFormat || "未知") +
+                (Object.keys(sourceAvailable).filter((key) => !sourceAvailable[key]).length
+                  ? "　·　灰色选项不可用：" + Object.keys(sourceAvailable).filter((key) => !sourceAvailable[key]).map((key) => sourceUnavailableReason(key)).join("；")
+                  : "　·　三种版本来源都可用"))
+              : null,
             h("div", { style: row },
               h("span", { style: hint }, "配置回填"),
               h("select", {
@@ -2473,8 +2561,7 @@ window.__ModuleLoader__.load({
           h(CompatList, { compat: preview.compat }),
           preview.notes && preview.notes.length ? h("div", { style: hint }, preview.notes.map((n, i) => h("div", { key: i }, "· " + n))) : null,
           h("div", { style: row },
-            h(Switch, { checked: options.dryRun, label: "只演练不落地", onChange: (v) => setOptions({ ...options, dryRun: v }) }),
-            h("button", { style: btnPrimary, disabled: busy !== "", onClick: install }, busy === "install" ? "安装中…" : (options.dryRun ? "演练一次" : "安装这个整合包"))))
+            h("button", { style: btnPrimary, disabled: busy !== "", onClick: install }, busy === "install" ? "安装中…" : "安装这个整合包")))
           : null,
         askReplace && deferred.length > 0
           ? h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "8px" } },
@@ -2496,13 +2583,7 @@ window.__ModuleLoader__.load({
           (done.lines || []).length ? h("details", null, h("summary", { style: hint }, "命令输出（" + done.lines.length + " 行）"),
             h("pre", { style: { ...mono, maxHeight: "200px", overflow: "auto", whiteSpace: "pre-wrap" } }, done.lines.join("\n"))) : null,
           done.scan ? h(ScanReport, { scan: done.scan, groups: done.scanGroups }) : null)
-          : null,
-        // 装完之后顺手能管：开关、更新、重装都在这一块（和「社区资源 → 插件管理」是同一个组件）
-        h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "8px" } },
-          h("div", { style: row },
-            h("div", { style: strong }, "插件管理"),
-            h("span", { style: hint }, "装好的插件在这里开关、更新、重装")),
-          h(PluginManagerPanel, { compact: true })))
+          : null)
     }
 
     // —— 设置与记录 ——
@@ -2658,13 +2739,13 @@ window.__ModuleLoader__.load({
         cfg.testMode === true ? h("div", { style: { ...hint, color: "var(--mp-warn, #ff9a3c)" } }, "注意：现在整台机器看到的都是流程，做完测试记得关掉。") : null)
       
       // 设置页的排布：顶部一句说明 + 一排能跳的章节，下面每块都是同一张卡片（左侧一条附属色）。
-      // 卡片顺序按「常改的在上」：配色 → 测试模式 → 附属小插件 → 显示位置 → 扫描 → 网络 → 信任 → 目录 → 社区 → 记录 → 位置。
+      // 卡片顺序按「常改的在上」：配色 → 测试模式 → 附属小插件（含社区资源设置） → 显示位置 → 扫描 → 网络 → 信任 → 目录 → 记录。
       const classicUiNow = (((liveTheme.value && liveTheme.value.uiStyle) || (props.status && props.status.uiStyle)) === "classic")
       // classic：卡片回到改版前的朴素样式（没有左侧色条、间距更松），也不显示配色块与章节跳转
       const settingsCard = classicUiNow
         ? { ...box, display: "flex", flexDirection: "column", gap: "8px" }
         : { ...box, display: "flex", flexDirection: "column", gap: "10px" }
-      const SETTINGS_NAV = [["theme", "配色"], ["test", "测试模式"], ["sub", "附属小插件"], ["place", "显示位置"], ["scan", "扫描与安装"], ["net", "网络"], ["trust", "信任清单"], ["catalog", "插件目录"], ["market", "社区资源"], ["history", "记录"], ["paths", "位置"]]
+      const SETTINGS_NAV = [["theme", "配色"], ["test", "测试模式"], ["sub", "附属小插件"], ["place", "显示位置"], ["scan", "扫描与安装"], ["net", "网络"], ["trust", "信任清单"], ["catalog", "插件目录"], ["history", "记录"]]
       const jumpTo = (id) => {
         try {
           const doc = typeof document === "undefined" ? null : document
@@ -2904,12 +2985,6 @@ window.__ModuleLoader__.load({
           h("textarea", { style: { ...input, height: "62px", padding: "6px 8px", width: "100%", resize: "vertical" }, value: textList("registries"), onChange: (e) => setField("registries", e.target.value.split("\n")) }),
           h("div", { style: row },
             h("button", { style: btn, disabled: busy, onClick: () => patch({ licenseAllow: cfg.licenseAllow.filter(Boolean), allowHosts: cfg.allowHosts.filter(Boolean), registries: cfg.registries.filter(Boolean) }) }, "保存清单"))),
-        h("div", { id: "mp-set-paths", style: settingsCard },
-          h("div", { style: strong }, "位置"),
-          h("div", { style: mono }, "profile：" + ((props.status && props.status.paths && props.status.paths.profile) || "?")),
-          h("div", { style: mono }, "整合包：" + ((props.status && props.status.paths && props.status.paths.packs) || "?")),
-          h("div", { style: mono }, "缓存与暂存：" + ((props.status && props.status.paths && props.status.paths.vendor) || "?")),
-          h("div", { style: mono }, "卸载临时文件：删掉 vendor 目录即可，装好的插件不受影响。")),
         h(FoldBox, {
           title: "最近记录",
           defaultOpen: false,
@@ -2957,51 +3032,25 @@ window.__ModuleLoader__.load({
           h("div", { style: hint }, "只关市场自己的，不动整合包：改的是它存在 .dsh-market/state.json 里的 sidebarEntry，不动它的安装，也不动整合包的入口。"),
           marketSidebarMsg ? h("div", { style: hint }, marketSidebarMsg) : null,
           saved ? h("span", { style: hint }, saved) : null),
-        h("div", { id: "mp-set-market", style: settingsCard },
-          h("div", { style: strong }, "社区资源（附属功能）"),
-          h("div", { style: hint }, "这是「整合包」的附属小插件：自己一层代码（community/）、自己一套接口；关掉只是把它的接口和这一栏一起下线，打包/安装/进度窗都不受影响。"),
-          h(Switch, {
-            checked: cfg.showModpackMarket !== false,
-            label: "显示「社区资源」这一栏",
-            title: "插件自带、默认开启；关掉只是不显示这一栏",
-            onChange: (v) => patch({ showModpackMarket: v }),
-          }),
-          h("div", { style: hint }, "关掉只是不显示这一栏，已经下载与安装的整合包不受影响。目录来自自建仓库 " + (((props.status || {}).modpackMarket || {}).repo || "Vesna-Strivozha-cn/dsh-modpack-catalog") + "，CI 每天重建一次。"),
-          h("div", { style: row },
-            h("span", { style: label }, "自动更新（小时）"),
-            h("input", { style: { ...input, width: "78px" }, type: "number", min: "1", max: "168", value: cfg.modpackRefreshHours || 24, onChange: (e) => setField("modpackRefreshHours", Number(e.target.value)) }),
-            h("button", { style: btn, disabled: busy, onClick: () => patch({ modpackRefreshHours: cfg.modpackRefreshHours }) }, "保存")),
-          h("div", { style: { ...hint, borderTop: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", paddingTop: "8px", marginTop: "2px" } }, "下载与安装包："),
-          h(Switch, {
-            checked: cfg.autoClearPack === true,
-            label: "装完自动清除安装包（默认关闭）",
-            title: "只删插件自己 packs 目录里、由社区下载留下的那份 .dshpack；别处的文件不碰",
-            onChange: (v) => patch({ autoClearPack: v }),
-          }),
-          h("div", { style: row },
-            h("button", { type: "button", style: btn, disabled: busy, onClick: openPackFolder }, "打开整合包下载文件夹"),
-            h("span", { style: hint }, packsDirLine || "")),
-          h("div", { style: hint }, "搜索、分类、详情与下载码都在「社区资源」那一栏里；上传方式与规则点那一栏右上角。")),
         h("div", { id: "mp-set-sub", style: settingsCard },
           h("div", { style: strong }, "附属小插件"),
           h("div", { style: hint }, "「整合包」下面挂着几个能单独关掉的小插件。每个都有自己一层代码和自己的接口清单：关掉只下线它，打包、安装、进度窗都不受影响。下面按「属于 dsh-modpack-kit › 名字」标清谁是谁。"),
-          h(Switch, {
-            checked: cfg.showSubplugins !== false,
-            label: "在这里显示附属小插件清单",
-            title: "关掉只是不列出来，不改变任何一个小插件的实际开关",
-            onChange: (v) => patch({ showSubplugins: v }),
-          }),
-          cfg.showSubplugins === false
-            ? h("div", { style: hint }, "已隐藏。打开上面这个开关，才会列出本插件下面有哪些附属小插件。")
-            : h(SubpluginList, {
-              status: props.status,
-              native: theme.id === "native",
-              onToggle: (sub, value) => {
-                if (!sub || !sub.configKey) return
-                patch({ [sub.configKey]: value })
-              },
-              onOpenTree: props.onOpenTree,
-            })),
+          h(SubpluginList, {
+            status: props.status,
+            native: theme.id === "native",
+            cfg,
+            patch,
+            setField,
+            busy,
+            openPackFolder,
+            packsDirLine,
+            marketRepo: ((props.status || {}).modpackMarket || {}).repo || "Vesna-Strivozha-cn/dsh-modpack-catalog",
+            onToggle: (sub, value) => {
+              if (!sub || !sub.configKey) return
+              patch({ [sub.configKey]: value })
+            },
+            onOpenTree: props.onOpenTree,
+          })),
         h("div", { id: "mp-set-catalog", style: settingsCard },
           h("div", { style: strong }, "插件目录（分类 · 搜索 · 分页）"),
           h("div", { style: hint }, (() => {
@@ -3040,6 +3089,8 @@ window.__ModuleLoader__.load({
       const [bad, setBad] = useState("")
       const routes = Array.isArray(sub.routes) ? sub.routes : []
       const enabled = sub.enabled !== false
+      const isCommunity = String(sub.id || "").indexOf("community") >= 0 || sub.configKey === "showModpackMarket"
+      const subCfg = props.cfg || {}
       const check = async () => {
         setBusy(true); setBad(""); setNote("")
         try {
@@ -3079,6 +3130,29 @@ window.__ModuleLoader__.load({
           ? h("div", { style: { display: "flex", flexDirection: "column", gap: "2px" } },
             routes.map((r) => h("div", { key: r, style: { ...mono, color: "var(--mp-muted, var(--dsw-alias-label-secondary))" } }, String(r))))
           : null,
+        isCommunity && props.cfg
+          ? h("div", { style: { display: "flex", flexDirection: "column", gap: "8px", borderTop: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", paddingTop: "8px", marginTop: "2px" } },
+            h("div", { style: hint }, "这是「整合包」的附属小插件，显示、目录刷新与下载包设置都收在这张卡里；搜索、分类、详情与下载码仍在「社区资源」那一栏里，已经下载与安装的整合包不受开关影响。目录来自自建仓库 " + (props.marketRepo || "Vesna-Strivozha-cn/dsh-modpack-catalog") + "，CI 每天重建一次。"),
+            h("div", { style: row },
+              h("span", { style: label }, "自动更新（小时）"),
+              h("input", {
+                style: { ...input, width: "78px" },
+                type: "number", min: "1", max: "168",
+                value: subCfg.modpackRefreshHours || 24,
+                onChange: (e) => props.setField("modpackRefreshHours", Number(e.target.value)),
+              }),
+              h("button", { style: btn, disabled: props.busy, onClick: () => props.patch({ modpackRefreshHours: subCfg.modpackRefreshHours }) }, "保存")),
+            h("div", { style: { ...hint, borderTop: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", paddingTop: "8px", marginTop: "2px" } }, "下载与安装包："),
+            h(Switch, {
+              checked: subCfg.autoClearPack === true,
+              label: "装完自动清除安装包（默认关闭）",
+              title: "只删插件自己 packs 目录里、由社区下载留下的那份 .dshpack；别处的文件不碰",
+              onChange: (v) => props.patch({ autoClearPack: v }),
+            }),
+            h("div", { style: row },
+              h("button", { type: "button", style: btn, disabled: props.busy, onClick: props.openPackFolder }, "打开整合包下载文件夹"),
+              h("span", { style: hint }, props.packsDirLine || "")))
+          : null,
         note ? h("div", { style: hint }, note) : null,
         bad ? h("div", { style: { ...mono, whiteSpace: "pre-wrap", color: "var(--mp-danger, #ff6b6b)" } }, bad) : null)
     }
@@ -3086,8 +3160,25 @@ window.__ModuleLoader__.load({
     function SubpluginList(props) {
       const subs = (props.status && Array.isArray(props.status.subplugins)) ? props.status.subplugins : []
       if (!subs.length) return h("div", { style: hint }, "当前运行的 DSH 还没加载附属小插件清单（重启一次 DSH 后再看）。")
-      return h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
-        subs.map((sub) => h(SubpluginCard, { key: sub.id, sub, native: props.native === true, onToggle: (v) => props.onToggle(sub, v), onOpenTree: props.onOpenTree })))
+      const enabled = subs.filter((sub) => sub.enabled !== false).length
+      // 清单默认折叠：设置页不用一进来就被几张卡片撑长；点标题或「展开」再看每个附属件的归属、接口和开关。
+      return h(FoldBox, {
+        title: "附属小插件清单",
+        defaultOpen: false,
+        summary: [
+          h(Tag, null, subs.length + " 个 · 启用 " + enabled),
+          h("span", { style: hint }, "属于 dsh-modpack-kit"),
+        ],
+        hint: "展开（" + subs.length + " 个）",
+        collapsedNote: "有 " + subs.length + " 个附属小插件（启用 " + enabled + " 个）。点标题或「展开」查看每个的归属、接口与开关。",
+      },
+      h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
+        subs.map((sub) => h(SubpluginCard, {
+          key: sub.id, sub, native: props.native === true,
+          cfg: props.cfg, patch: props.patch, setField: props.setField, busy: props.busy,
+          openPackFolder: props.openPackFolder, packsDirLine: props.packsDirLine, marketRepo: props.marketRepo,
+          onToggle: (v) => props.onToggle(sub, v), onOpenTree: props.onOpenTree,
+        }))))
     }
 
     // 插件树：根不是「整合包」，而是你自己勾的那些插件——看它们的依赖、被依赖、peers 与兼容判定。
@@ -5857,6 +5948,72 @@ window.__ModuleLoader__.load({
       const [focus, setFocus] = useState(0)
       // 插件树是全屏浮层：开着的时候页签照旧停在那儿，关掉回到原来那一屏
       const [treeOpen, setTreeOpen] = useState(false)
+      const [dragOver, setDragOver] = useState(false)
+      // 文件拖到整个工坊界面任意位置都能识别：window 层接住 dragover 并 preventDefault，
+      // 否则浏览器/Electron 会显示「禁止」光标且根本不触发 drop；松手后切到安装页识别。
+      useEffect(() => {
+        if (typeof window === "undefined" || isDesktopClient()) return undefined
+        let depth = 0
+        const hasFiles = (e) => {
+          const dt = e && e.dataTransfer
+          if (!dt) return false
+          const types = dt.types ? Array.from(dt.types) : []
+          return types.indexOf("Files") >= 0 || !!(dt.files && dt.files.length > 0)
+        }
+        const onEnter = (e) => {
+          if (!hasFiles(e)) return
+          e.preventDefault()
+          depth += 1
+          setDragOver(true)
+        }
+        const onOver = (e) => {
+          if (!hasFiles(e)) return
+          e.preventDefault()
+          try { if (e.dataTransfer) e.dataTransfer.dropEffect = "copy" } catch (err) {}
+          if (depth === 0) depth = 1
+          setDragOver(true)
+        }
+        // 本地桌面端（Electron）外层壳可能有自己的 dragover 处理；冒泡阶段再兜一次，
+        // 把 dropEffect 拉回 copy 并保持 defaultPrevented，避免光标仍显示「禁止」。
+        const onOverBubble = (e) => {
+          if (!hasFiles(e)) return
+          if (!e.defaultPrevented) e.preventDefault()
+          try { if (e.dataTransfer) e.dataTransfer.dropEffect = "copy" } catch (err) {}
+          if (depth === 0) depth = 1
+          setDragOver(true)
+        }
+        const onLeave = () => {
+          depth = Math.max(0, depth - 1)
+          if (depth === 0) setDragOver(false)
+        }
+        const onDrop = (e) => {
+          if (!hasFiles(e)) return
+          e.preventDefault()
+          depth = 0
+          setDragOver(false)
+          const dt = e.dataTransfer
+          const files = dt && dt.files
+          const file = (files && files[0]) || (dt && dt.items && dt.items[0] && dt.items[0].getAsFile && dt.items[0].getAsFile())
+          if (!file) return
+          setTab("install")
+          offerDroppedPack(file)
+        }
+        const onEnd = () => { depth = 0; setDragOver(false) }
+        window.addEventListener("dragenter", onEnter, true)
+        window.addEventListener("dragover", onOver, true)
+        window.addEventListener("dragover", onOverBubble)
+        window.addEventListener("dragleave", onLeave, true)
+        window.addEventListener("drop", onDrop, true)
+        window.addEventListener("dragend", onEnd, true)
+        return () => {
+          window.removeEventListener("dragenter", onEnter, true)
+          window.removeEventListener("dragover", onOver, true)
+          window.removeEventListener("dragover", onOverBubble)
+          window.removeEventListener("dragleave", onLeave, true)
+          window.removeEventListener("drop", onDrop, true)
+          window.removeEventListener("dragend", onEnd, true)
+        }
+      }, [])
       const [unlag, setUnlag] = useState(null)
       const [unlagMsg, setUnlagMsg] = useState("")
       // 解除卡顿是别人家的插件：有就出按钮，没有就什么都不显示。
@@ -6049,6 +6206,29 @@ window.__ModuleLoader__.load({
       }, [refreshedAt])
       const envLine = h("span", { className: "mp-env", style: { ...hint, marginLeft: "auto" } },
         status ? ("DSH " + (status.dshVersion || "?") + " · 已装 " + ((status.installed || []).length) + " 个 · v" + (status.pluginVersion || "?")) : "读取环境…")
+      const dropNode = dragOver
+        ? h("div", {
+          style: {
+            position: "fixed",
+            top: "12px",
+            right: "12px",
+            bottom: "12px",
+            left: "12px",
+            zIndex: 200,
+            pointerEvents: "none",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            borderRadius: "14px",
+            border: "2px dashed rgba(22, 194, 200, 0.95)",
+            background: "rgba(22, 194, 200, 0.16)",
+            color: "var(--mp-text, #1b1d21)",
+            fontSize: "18px",
+            fontWeight: 600,
+            letterSpacing: "1px",
+          },
+        }, "整合包拖到这里")
+        : null
 
       // 嵌在插件页标签里：不重复页头，也不自己再造一层滚动区——外层插件页本来就会滚，
       // 里面再套一个固定高度的滚轮，遇到外层高度是 auto 时会被压成一条缝。
@@ -6084,7 +6264,8 @@ window.__ModuleLoader__.load({
             staleNode, h("div", { className: "mp-panel", style: panelSurface }, panels),
             footNote,
             h(RepoFooter, null)),
-          h(JobDock, { jobs, onOpenResult: openResult })
+          h(JobDock, { jobs, onOpenResult: openResult }),
+          dropNode
         )
       }
 
@@ -6123,7 +6304,8 @@ window.__ModuleLoader__.load({
           staleNode, h("div", { className: "mp-panel", style: panelSurface }, panels),
           footNote,
           h(RepoFooter, null)),
-        h(JobDock, { jobs, onOpenResult: openResult })
+        h(JobDock, { jobs, onOpenResult: openResult }),
+        dropNode
       )
     }
 
