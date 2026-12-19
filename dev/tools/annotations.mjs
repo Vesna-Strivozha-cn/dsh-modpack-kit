@@ -21,7 +21,7 @@ const GROUP_LABEL = {
   '': '入口（客户端与宿主）',
   lib: 'lib（服务端能力）',
   community: '附属小插件 · 社区资源',
-  annotate: '附属小插件 · 代码标注',
+  annotate: '内部工具 · 代码标注',
   'plugin-tree': '附属小插件 · 插件树',
 }
 

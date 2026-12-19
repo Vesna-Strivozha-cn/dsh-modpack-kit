@@ -931,11 +931,11 @@ await step('插件管理：只读列表可用，危险输入一律拦掉', async
   assert.notEqual(badReinstall.code, 200, '没装的插件不能重装')
 })
 
-await step('附属小插件：清单、标注自检、两棵树都能读，关掉就整层 404', async () => {
+await step('附属小插件：清单、内部标注自检、两棵树都能读，关掉就整层 404', async () => {
   const st = await call('/dsh-modpack-kit/api/status')
   const subs = st.data.subplugins
-  assert.ok(Array.isArray(subs) && subs.length === 3, 'status 要报三个附属小插件')
-  assert.deepEqual(subs.map((s) => s.id).sort(), ['dsh-modpack-annotate', 'dsh-modpack-community', 'dsh-modpack-plugin-tree'])
+  assert.ok(Array.isArray(subs) && subs.length === 2, 'status 只报两个面向用户的附属小插件')
+  assert.deepEqual(subs.map((s) => s.id).sort(), ['dsh-modpack-community', 'dsh-modpack-plugin-tree'])
   assert.ok(subs.every((s) => typeof s.enabled === 'boolean' && s.apiVersion === 1), '每个都要报启用态与契约版本')
   assert.ok(subs.every((s) => Array.isArray(s.routes) && s.routes.length >= 2), '每个都要报自己的接口清单')
 
@@ -963,13 +963,13 @@ await step('附属小插件：清单、标注自检、两棵树都能读，关�
   const pluginTree = await call('/dsh-modpack-kit/api/tree/plugin?names=' + encodeURIComponent('dsh-modpack-kit'))
   assert.equal(pluginTree.code, 200, '插件树 200')
   assert.ok(pluginTree.data.roots.includes('plugin:dsh-modpack-kit'), '勾了谁，根就该是谁')
-  assert.ok(pluginTree.data.nodes.length >= 4, '插件树节点太少了')
-  assert.ok(pluginTree.data.edges.length >= 3, '插件树连边太少了')
+  assert.ok(pluginTree.data.nodes.length >= 3, '插件树节点太少了（根 + 两个附属小插件）')
+  assert.ok(pluginTree.data.edges.length >= 2, '插件树连边太少了')
   // 接口列已经整体删掉（主人判定纯噪音）：服务端不该再产出 route 节点
   const hasRoute = pluginTree.data.nodes.some((n) => n.kind === 'route')
   assert.equal(hasRoute, false, '接口节点应该已经删干净')
   const hasSub = pluginTree.data.nodes.filter((n) => n.kind === 'subplugin').length
-  assert.equal(hasSub, 3, '三个附属小插件都要出现在树里')
+  assert.equal(hasSub, 2, '两个附属小插件都要出现在树里，内部代码标注不算')
   // 勾一个本机没装的：只有声明可看，要如实标「看不出来」，不能假装兼容
   const ghost = await call('/dsh-modpack-kit/api/tree/plugin?names=' + encodeURIComponent('dsh-not-installed-xyz'))
   assert.equal(ghost.code, 200, '没装的插件也要能画出来')

@@ -17,7 +17,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { loadConfig, pathsFor, profileDir, dshHome } from '../../lib/store.mjs'
-import { listInstalled, readJson, readBundles } from '../../lib/profile.mjs'
+import { listInstalled, readJson, readBundles, dshVersion } from '../../lib/profile.mjs'
+import { satisfies } from '../../lib/semver.mjs'
 import { buildPack } from '../../lib/pack.mjs'
 import { inspectPackBuffer, installPack } from '../../lib/install.mjs'
 import { writeZip, readZip } from '../../lib/zip.mjs'
@@ -95,7 +96,7 @@ function writeEntriesTo(entries, root) {
 
 function makeProfile(name) {
   const dir = path.join(dshHome(), 'profiles', name)
-  fs.rmSync(dir, { recursive: true, force: true })
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'dsh-profile-' + name, private: true, dependencies: {}, dsh: { profile: { bundles: [] } } }, null, 2) + '\n')
   fs.writeFileSync(path.join(dir, 'pnpm-workspace.yaml'), 'packages:\n  - .\n\nnodeLinker: hoisted\nautoInstallPeers: false\n')
@@ -127,8 +128,21 @@ const desktopBefore = {
   patch: hashFile(path.join(realProfilePath, 'cordis.patch.yml')),
 }
 
-const pool = listInstalled(realProfile).filter((p) => p.isPlugin && p.isDirect && p.name !== 'dsh-modpack-kit')
-assert.ok(pool.length >= 3, '本机插件太少，至少要 3 个才能随机挑')
+const installedPool = listInstalled(realProfile).filter((p) => p.isPlugin && p.isDirect && p.name !== 'dsh-modpack-kit')
+const currentDsh = dshVersion(realProfile)
+// DSH 0.3.0-rc.4 起官方 CLI 会预检插件声明的 engines.dsh；不兼容的插件会被拒装，
+// 必须显式 allow-version --accept-risk。随机自测只从与当前 DSH 兼容的插件里挑，避免抽到旧引擎范围的包。
+const engineCompatible = (p) => {
+  const range = p.pkg && p.pkg.engines && p.pkg.engines.dsh
+  if (!range || !currentDsh) return true
+  try { return satisfies(currentDsh, String(range)) } catch { return true }
+}
+const pool = installedPool.filter(engineCompatible)
+const skippedIncompatible = installedPool.filter((p) => !engineCompatible(p))
+if (skippedIncompatible.length > 0) {
+  log('跳过与当前 DSH ' + currentDsh + ' 版本不兼容的插件：' + skippedIncompatible.map((p) => p.name + '@' + p.version).join('、'))
+}
+assert.ok(pool.length >= 3, '本机与当前 DSH ' + currentDsh + ' 兼容的插件太少，至少要 3 个才能随机挑')
 const withSizes = pool.map((p) => ({ ...p, bytes: dirSize(p.realDir || p.dir) })).sort((a, b) => a.bytes - b.bytes)
 const chosen = pickRandom(withSizes, 3)
 log('随机种子：' + seed)

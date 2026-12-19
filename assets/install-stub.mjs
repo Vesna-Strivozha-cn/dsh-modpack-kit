@@ -240,9 +240,11 @@ for (const plugin of manifest.plugins || []) {
     if (attempts.length > 1 && attempt.from === 'market') say('  市场版本没装上，改用包内自带的那份再试一次')
   }
   const ok = Boolean(last && last.ok)
+  const riskHint = ok ? '' : (String(last && last.output || '').match(/to accept the risk, run:\s*(.+)/iu) || [])[1]
   const message = ok
     ? '已安装（' + Math.round((Date.now() - started) / 100) / 10 + ' 秒' + (usedFrom === 'market' ? '，市场版本' : usedFrom === 'pack' ? '，包内自带' : '') + '）'
     : '失败：' + String(last && last.output || '').trim().split(/\r?\n/u).slice(-3).join(' | ')
+      + (riskHint ? '（与当前 DSH 版本不兼容，确需安装请先运行：' + riskHint.trim() + '）' : '')
   results.push({ plugin, ok, message })
   say('  ' + (ok ? '完成' : '失败'))
   }

@@ -99,6 +99,11 @@ test('semver 范围', () => {
   assertEqual(satisfies('4.0.0', '>=2 <4'), false)
   assertEqual(satisfies('1.0.0', '*'), true)
   assertEqual(satisfies('1.0.0', 'nonsense'), null)
+  // DSH 0.3.0-rc.4 兼容判定：^0.2.x 的上界是 <0.3.0-0，不能把 0.3.0 系列的 rc 算进去
+  assertEqual(satisfies('0.3.0-rc.4', '^0.2.1-rc.5 || ^0.2.2-rc.2 || ^0.2.2-rc.5'), false)
+  assertEqual(satisfies('0.3.0-rc.4', '>=0.2.2-0 <0.3.0 || >=0.2.3-0 <0.3.0-0'), true)
+  assertEqual(satisfies('0.3.0-rc.4', '>=0.2.0-rc.2 || >=0.3.0-rc.2'), true)
+  assertEqual(compareVersions('0.3.0-rc.10', '0.3.0-rc.2'), 1)
   assertEqual(compareVersions('1.10.0', '1.9.9'), 1)
 })
 
@@ -842,7 +847,8 @@ await testAsync('客户端组件在假 React 下能渲染（抓未定义变量�
   assert(managerText.includes('全部 (4)') && managerText.includes('启用 (3)') && managerText.includes('禁用 (1)') && managerText.includes('可更新 (1)'), '页签要带数量：全部 / 启用 / 禁用 / 可更新')
   assert(managerText.includes('↑ 2.0.0'), '有新版要在版本号后面标出来')
   assert((managerText.match(/↑ /gu) || []).length === 1, '按路径装的插件不标「可更新」，否则重装会把本地版换成市场版')
-  assert(managerText.includes('重装') && managerText.includes('目录'), '每一行要有重装与打开目录')
+  assert(managerText.includes('重装') && managerText.includes('删除'), '每一行要有重装与删除')
+  assert(!managerText.includes('目录'), '行内不再有单独打开目录按钮，统一用页面右上角的「查看插件目录」')
   // 子包不再当独立条目挂在分组里：默认收起，只在父项下面那层可折叠区里出现
   assert(!managerText.includes('子包 · 跟随 dsh-alpha'), '子包默认收起，不该混在分组列表里')
   assert(managerText.includes('▸ 子包 1'), '父项要报「▸ 子包 1」，点开才展开')
@@ -878,17 +884,16 @@ await testAsync('客户端组件在假 React 下能渲染（抓未定义变量�
   // 附属小插件：卡片要一眼看清「谁属于谁、几条接口、能不能单独跑、怎么关」
   const subStatus = {
     ...status,
-    config: { ...status.config, showSubplugins: true, showModpackMarket: true, showAnnotate: true, showPluginTree: true },
+    config: { ...status.config, showSubplugins: true, showModpackMarket: true, showPluginTree: true },
     subplugins: [
       { id: 'dsh-modpack-community', name: '社区资源（整合包的附属小插件）', label: '社区资源', note: '浏览、下载、上传整合包', dir: 'community', apiVersion: 1, enabled: true, standalone: false, mode: 'builtin', version: '0.3.0', routes: ['/market', '/market/search', '/upload/status'], routeCount: 3, configKey: 'showModpackMarket', since: '0.2.3', ui: {} },
-      { id: 'dsh-modpack-annotate', label: '代码标注', dir: 'annotate', apiVersion: 1, enabled: false, standalone: true, mode: 'builtin', routes: ['/annotate/tree', '/annotate/check'], routeCount: 2, configKey: 'showAnnotate', since: '0.3.0', ui: {} },
-      { id: 'dsh-modpack-plugin-tree', label: '插件树', dir: 'plugin-tree', apiVersion: 1, enabled: true, standalone: false, mode: 'builtin', routes: ['/tree/plugin'], routeCount: 1, configKey: 'showPluginTree', since: '0.3.0', ui: {} },
+      { id: 'dsh-modpack-plugin-tree', label: '插件树', dir: 'plugin-tree', apiVersion: 1, enabled: false, standalone: true, mode: 'builtin', routes: ['/tree/plugins', '/tree/plugin'], routeCount: 2, configKey: 'showPluginTree', since: '0.3.0', ui: {} },
     ],
   }
   const markBeforeSubs = seen.length
   render(mod.SubpluginList({ status: subStatus, onToggle: () => {}, onOpenTree: () => {} }))
   const foldedSubText = seen.slice(markBeforeSubs).map((n) => (Array.isArray(n.children) ? n.children.join(' ') : '')).join(' ')
-  assert(foldedSubText.includes('附属小插件清单') && foldedSubText.includes('展开（3 个）'), '附属小插件清单默认折叠，标题行显示总数与展开入口')
+  assert(foldedSubText.includes('附属小插件清单') && foldedSubText.includes('展开（2 个）'), '附属小插件清单默认折叠，标题行显示总数与展开入口')
   override.value = true
   override.used = false
   const markExpandedSubs = seen.length
@@ -897,14 +902,14 @@ await testAsync('客户端组件在假 React 下能渲染（抓未定义变量�
   override.used = false
   const subNodes = seen.slice(markExpandedSubs)
   const subText = subNodes.map((n) => (Array.isArray(n.children) ? n.children.join(' ') : '')).join(' ')
-  assert(subText.includes('代码标注') && subText.includes('插件树') && subText.includes('社区资源'), '三个附属小插件都要列出来')
+  assert(subText.includes('插件树') && subText.includes('社区资源'), '两个附属小插件都要列出来')
+  assert(!subText.includes('代码标注') && !subText.includes('自检标注'), '代码标注是内部工具，不从附属小插件清单和卡片里露出')
   assert(subText.includes('属于 dsh-modpack-kit › 插件树'), '每张卡要写清它属于谁')
   assert(subText.includes('apiVersion 1'), '要报接口契约版本')
   assert(subText.includes('3 条接口') && subText.includes('2 条接口'), '要报每个小插件有几条接口')
   assert(subText.includes('可独立运行') && subText.includes('随主体运行'), '要区分能不能单独跑')
   assert(subText.includes('已关闭'), '关掉的要显示已关闭，而不是当它不存在')
   const btnText = (n) => (Array.isArray(n.children) ? n.children.map((c) => (typeof c === 'string' ? c : '')).join('') : String(n.children || ''))
-  assert(subNodes.some((n) => n.type === 'button' && btnText(n) === '自检标注'), '代码标注那张卡要有自检按钮')
   assert(subNodes.some((n) => n.type === 'button' && btnText(n) === '打开插件树'), '插件树那张卡要有打开入口')
   render(mod.SubpluginList({ status }))
   const emptyText = seen.map((n) => (Array.isArray(n.children) ? n.children.join(' ') : '')).join(' ')
@@ -2001,10 +2006,13 @@ test('插件市场：设置里能强制关掉它在侧栏里的那一行，悬�
 test('标签行：刷新按钮和「设置与记录」同一行、排在最右边', () => {
   const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   assert(cli.includes('await load(3)'), 'Page 要把重新读状态的能力传下去')
-  assert(cli.includes('envLine, refreshNote ? h("span"'), '刷新的结果说明要显示在标签行里')
-  assert(cli.includes('refreshMsg ? h("span"'), '刷新失败原因要显示在标签行里')
+  assert(!cli.includes('envLine, refreshNote ? h("span"'), '刷新的结果说明不许插进标签行，避免把刷新按钮挤到下一行')
+  assert(!cli.includes('refreshMsg ? h("span"'), '刷新失败原因不许插进标签行，避免把刷新按钮挤到下一行')
+  assert(cli.includes('whiteSpace: "nowrap", flexShrink: 0, minWidth: "54px"'), '刷新按钮要固定宽度且不换行')
+  assert(cli.includes('}, "刷新")'), '刷新按钮文案保持固定，不因刷新中/成功而改变宽度')
+  assert(cli.includes('const refreshToast = (refreshNote || refreshMsg)') && cli.includes('transform: "translateX(-50%)"'), '刷新结果要改用固定定位浮层提示')
   assert(cli.includes('refreshBtn)'), '刷新按钮要排在标签行末尾')
-  assert(cli.includes('refreshing ? "刷新中…"'), '刷新中要有反馈')
+  assert(cli.includes('· 正在刷新…'), '刷新中要有反馈（写在按钮标题提示里）')
   assert(cli.includes('重新读一遍插件列表、市场目录与进度窗'), '悬浮要说明刷新做了什么')
   assert(cli.includes('setGen((n) => n + 1)'), '刷新后要让面板重挂，否则看起来像没反应')
   assert(cli.includes('key: "pack-" + gen'), '面板要用 gen 当 key')
@@ -2199,7 +2207,14 @@ test('整合包市场：页面入口、下载交接、附属开关与规则页�
   assert(index.includes('ensureMarket(false)'), '进插件时补一次目录（一次启动只补一次）')
   const store = fs.readFileSync(new URL('../lib/store.mjs', import.meta.url), 'utf8')
   assert(/showModpackMarket: true/u.test(store), '默认开启')
-  assert(/modpackRefreshHours: 24/u.test(store), '默认一天一轮询')
+  assert(/catalogRefreshHours: 24/u.test(store), '默认一天一轮询')
+  assert(!/modpackRefreshHours/u.test(store), '旧的整合包刷新小时已并入 catalogRefreshHours')
+  assert(!/showSubplugins/u.test(store), '附属小插件不再留无用的总开关配置')
+  assert(!/showAnnotate/u.test(store), '代码标注已移出附属小插件，不再留 showAnnotate 配置')
+  const modpackCatalog = fs.readFileSync(new URL('../lib/modpack-catalog.mjs', import.meta.url), 'utf8')
+  assert(modpackCatalog.includes('config.catalogRefreshHours'), '整合包目录摘要的刷新周期要跟 catalogRefreshHours 走')
+  assert(index.includes('config.catalogRefreshHours') && index.includes('body.force === true'), '整合包目录自动同步与强制同步要统一读 catalogRefreshHours')
+  assert(!index.includes('config.modpackRefreshHours'), '后端不应再读已移除的 modpackRefreshHours')
 })
 
 test('curl 兜底要保留原始字节（中文 JSON 不能被重新编码）', () => {
@@ -2343,7 +2358,7 @@ test('设置页真的能渲染出「界面风格」与「配色与外观」两�
   }
   const root = mod.SettingsPanel({ status, onOpenTree: () => {} })
   assert(root && Array.isArray(root.children), '设置页要返回一个容器')
-  assert(root.children.filter(Boolean).length >= 12, '设置页的区块不能少（现在只有 ' + root.children.length + ' 个，说明 return 的括号又早闭合了）')
+  assert(root.children.filter(Boolean).length >= 11, '设置页的区块不能少（现在只有 ' + root.children.length + ' 个，说明 return 的括号又早闭合了）')
   const seen = []
   const walk = (node, depth = 0) => {
     if (depth > 200 || node === null || node === undefined || typeof node === 'boolean') return
@@ -2505,7 +2520,7 @@ test('社区资源的「插件」这一层能直接装：同一来源 name@versi
   assert(server.includes("runDshPlugin(profile, ['add', wanted]"), '管理器不在时退回官方命令行')
   assert(server.includes("json(res, 400, { ok: false, error: '插件名不合法' })"), '插件名要校验')
   assert(cli.includes('const installOne = async (item) =>'), '列表每行要能装')
-  assert(cli.includes('api("/plugin/install", { name: item.name, version: item.version || "" })'), '走新路由')
+  assert(cli.includes('withAgentConfirm((extra) => api("/plugin/install", { name: item.name, version: item.version || "", ...extra }), "安装这个插件")'), '走新路由并带 agent 确认')
   assert(cli.includes('if (!item.installed) return "下载并安装"'), '没装时按钮叫「下载并安装」，比「安装」更明确')
   assert(cli.includes('if (item.updateAvailable) return "更新到 " + item.version'), '有新版就叫更新')
   assert(cli.includes('（重启 DSH 后生效）'), '重启提示')
@@ -2795,7 +2810,7 @@ test('装完 / 更新完不用手点刷新，列表自己重读（点完按钮�
   const source = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
   assert(source.includes('const [watching, setWatching] = useState(false)'), '要有一个「盯着后台任务」的开关')
   assert(source.includes('fetch(API + "/jobs")'), '要轮询任务队列，别靠人点刷新')
-  assert(/\["install", "update", "reinstall", "backup"\]/.test(source), '装 / 更新 / 重装 / 备份跑完都算')
+  assert(/\["install", "update", "reinstall", "remove", "backup"\]/.test(source), '装 / 更新 / 重装 / 删除 / 备份跑完都算')
   assert(source.includes('setWatching(false)') && source.includes('await load(true)'), '跑完要自己重读列表')
   assert(source.includes('done.data.verifiedNames'), '跑完还要按真实版本核对一遍')
   assert((source.match(/if \(res\.job\) setWatching\(true\)/g) || []).length >= 2, '一键更新与重装都要开始盯')
@@ -2897,9 +2912,11 @@ test('换主题不等渲染、不等刷新：直接把变量写到样式表与 h
   }
   // 原生模式的面板卡：社区 / 插件管理两页也要有外壳，只有经典才真的不套
   assert(cli.includes('const panelSurface = props.plain === true'), '原生模式也要套面板卡，别只判主题是否上色')
-  // 启停：优先交给插件市场热切换，当场生效；测试模式不许真点
-  assert(cli.includes('fetch("/dsh-market/toggle"'), '启停要优先走插件市场的热切换接口')
-  assert(cli.includes('测试模式：只走流程'), '测试模式不许真的去点市场')
+  // 启停：统一走本插件后端（先同步宿主插件管理，再写配置层与停用名单），不再直接先调市场热切换
+  assert(cli.includes('api("/plugins/toggle", { name: item.name, enabled: want })'), '启停要走本插件统一接口，避免市场与后端状态不一致')
+  assert(!cli.includes('fetch("/dsh-market/toggle"'), '不再先调插件市场热切换接口，避免两处状态对不上')
+  const srvToggleTest = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  assert(srvToggleTest.includes('testModeOn(config)'), '测试模式由后端统一拦截，不真改插件状态')
   assert(cli.includes('}, 8000)'), '插件管理页要静默跟一次市场那边的启停变化')
   // 悬浮窗整块用附属色打底：底色、字色、进度条、按钮都要跟着换，不能只换一层皮
   assert(cli.includes('const dockBg = "var(--mp-accent'), '悬浮窗要用附属色打底')
@@ -2986,15 +3003,17 @@ test('社区资源是附属小插件：有自己一层代码与接口，关掉�
   assert(server.includes('const communityRoute ='), '要有统一的社区路由包装')
   assert(server.includes('已关闭（附属小插件没启用）'), '关掉时回 404 并说明')
   assert(server.includes('const mountLazySub = (id) =>'), '自带接口表的附属小插件要能整表挂上（按需加载）')
-  assert(server.includes("mountLazySub('dsh-modpack-annotate')") && server.includes("mountLazySub('dsh-modpack-plugin-tree')"), '代码标注与插件树都要挂上')
-  assert(server.includes("import('./annotate/index.mjs')") && server.includes("import('./plugin-tree/index.mjs')"), '两棵树的实现要等第一次调接口才加载')
+  assert(server.includes("mountLazySub('dsh-modpack-plugin-tree')") && !server.includes("mountLazySub('dsh-modpack-annotate')"), '只有插件树作为附属小插件走 mountLazySub')
+  assert(server.includes("'/dsh-modpack-kit/api/annotate/tree'") && server.includes("'/dsh-modpack-kit/api/annotate/check'"), '代码标注保留为内部工具接口')
+  assert(server.includes("import('./annotate/index.mjs')") && server.includes("import('./plugin-tree/index.mjs')"), '内部标注与插件树的实现仍按需加载')
   assert(!server.includes("from './plugin-tree/index.mjs'"), '插件树不该在启动时静态 import')
   assert(server.includes('community: (() => {'), 'status 要公开 community')
   const wrapped = (server.match(/communityRoute\('/gu) || []).length
   assertEqual(wrapped, 9, '九条社区接口都要走包装')
 
   const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-  assert(cli.includes('这是「整合包」的附属小插件'), '设置里要说明它是附属件')
+  assert(cli.includes('const toggleSub = async'), '附属小插件开关要有设置页本地乐观更新入口')
+  assert(cli.includes('hasCfgKey ? props.cfg[key] !== false : sub.enabled !== false'), '开关显示要跟着设置页 cfg 走')
   assert(cli.includes('社区资源小插件：MarketPanel'), '代码里要标出小插件区块')
 })
 test('社区资源设置并入附属小插件卡：设置页不再单开社区分支，功能页保留', () => {
@@ -3006,16 +3025,19 @@ test('社区资源设置并入附属小插件卡：设置页不再单开社区�
   assert(!settingsNav.includes('"paths"'), '设置页章节跳转不该再指向已移除的位置区')
   assert(!cli.includes('id: "mp-set-paths"'), '设置页不该再显示位置卡片')
   assert(!cli.includes('卸载临时文件：删掉 vendor 目录即可'), '位置卡片里的提示也要一并移除')
-  assert(cli.includes('isCommunity && props.cfg'), '社区资源的设置项要收进附属小插件卡')
-  assert(cli.includes('打开整合包下载文件夹') && cli.includes('装完自动清除安装包'), '原有社区设置项要在附属小插件卡里保留')
-  assert(cli.includes('modpackRefreshHours') && cli.includes('setField("modpackRefreshHours"'), '自动更新小时要能继续保存')
+  assert(!cli.includes('isCommunity && props.cfg'), '附属小插件卡里不再塞社区专属设置块')
+  assert(cli.includes('打开整合包下载文件夹') && cli.includes('装完自动清除安装包'), '社区下载与安装设置要在对应位置保留')
+  assert(cli.includes('自动更新（小时）同时管插件目录和整合包目录'), '自动更新小时要统一到插件目录设置')
+  assert(cli.includes('setField("catalogRefreshHours"') && !cli.includes('modpackRefreshHours'), '自动更新小时统一走 catalogRefreshHours')
+  assert(cli.includes('const ok = await patch({ [key]: value })'), '附属开关失败时要能回滚')
+  assert(cli.includes('if (!ok) {') && cli.includes('setCfg(prevCfg)'), '附属开关失败要恢复旧 cfg')
   assert(cli.includes('MarketPanel') && cli.includes('h(MarketPanel'), '社区资源功能页本身必须保留')
 })
 testAsync("附属小插件：manifest 里登记的接口和模块实际挂的接口必须一致", async () => {
-  // 懒加载是拿 manifest 的 routes 去注册路由的，两边一旦漂移，接口就会静默 404。
+  // 插件树懒加载是拿 manifest 的 routes 去注册路由的，两边一旦漂移，接口就会静默 404。
+  // 代码标注已移出附属小插件，不再有 manifest；它的内部路由由 index.js 直接登记。
   const root = new URL('..', import.meta.url)
   const cases = [
-    ['annotate', './annotate/index.mjs', 'annotateRoutes', (mod) => mod.annotateRoutes({ root: fileURLToPath(root) })],
     ['plugin-tree', './plugin-tree/index.mjs', 'treeRoutes', (mod) => mod.treeRoutes({ root: fileURLToPath(root), context: () => ({ profileDir: '/nonexistent', config: {} }) })],
   ]
   for (const [dir, spec, fn, build] of cases) {
@@ -3027,6 +3049,8 @@ testAsync("附属小插件：manifest 里登记的接口和模块实际挂的接
     const listed = [...manifest.routes].sort()
     assertEqual(live.join(','), listed.join(','), dir + ' 的 manifest.routes 要与模块接口表一致')
   }
+  const subsSource = fs.readFileSync(new URL('../lib/subplugins.mjs', import.meta.url), 'utf8')
+  assert(!subsSource.includes('dsh-modpack-annotate') && !subsSource.includes("dir: 'annotate'"), '代码标注不在附属小插件登记表里')
 })
 test("页面状态：离开再回来保留原样，只有上传凭据不保留", () => {
   const src = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
@@ -3758,6 +3782,32 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     results.push(['ok', '插件管理：打开即查更新，可更新栏可手动刷新', ''])
   }
 
+  // 检查更新完成：不自动跳「可更新」；已禁用/按路径装的插件不弹提醒
+  {
+    const idx = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+    const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    assert(!cli.includes('setTab("update")'), '检测完不能自动切到「可更新」栏')
+    assert(cli.includes('function updateReminderTargets(found, items)'), '要有统一的更新提醒筛选')
+    assert(cli.includes('if (enabled && !pathInstalled) remind.push(it)'), '已禁用或按路径装的更新不进入提醒')
+    assert(idx.includes('const reminded = updates.filter((item) => item.enabled !== false)'), '后台任务说明也按启用插件计数提醒')
+    assert(idx.includes('个启用'), '后台任务说明要标出只提醒启用的插件')
+    const m = cli.match(/function updateReminderTargets\(found, items\) \{[\s\S]*?\n    \}/)
+    assert(m, '要能在源码里找到 updateReminderTargets')
+    const filter = new Function(m[0] + '; return updateReminderTargets')()
+    const t = filter(
+      [{ name: 'on', latestVersion: '2' }, { name: 'off', enabled: false }, { name: 'path' }, { name: 'gone' }],
+      [
+        { name: 'on', enabled: true },
+        { name: 'off', enabled: false },
+        { name: 'path', enabled: true, installSpec: 'file:../path' },
+        { name: 'gone', enabled: false },
+      ],
+    )
+    assert(t.remind.length === 1 && t.remind[0].name === 'on', '只提醒启用且非按路径装的更新')
+    assert(t.silent === 3 && t.total === 4, '已禁用、按路径装、快照里已禁用都算静默项')
+    results.push(['ok', '检查更新：不自动跳栏，已禁用插件默认不弹更新提醒', ''])
+  }
+
   // 悬浮窗最小化后的数字：只表示还有几个在跑，完成的不累计（不干扰判断）
   {
     const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
@@ -3768,6 +3818,10 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     assert(cli.includes('marginLeft: "2ch"'), '悬浮窗计时放在左边简述后隔两格')
     assert(cli.includes('current ? h("span", { style: { fontSize: "12px", fontVariantNumeric: "tabular-nums", color: dockInk, fontWeight: 400 } }, headPct + "%") : null'), '没有进行中任务时不显示 0%，且可见计数不加粗')
     assert(cli.includes('fontVariantNumeric: "tabular-nums", fontWeight: 400 } }, String(badge))'), '胶囊上的计数也不加粗')
+    const timerFn = cli.slice(cli.indexOf('function dockJobSeconds'), cli.indexOf('// ===== [区块] 悬浮进度窗'))
+    assert(!timerFn.includes('job.note'), '悬浮窗计时不能读服务端 note 的「已等 N 秒」，否则会跟着进度节点跳秒')
+    assert(timerFn.includes('Date.parse(startRaw)') && timerFn.includes('Date.parse(endRaw)'), '计时按开始/结束时间戳本地计算')
+    assert(cli.includes('setInterval(() => setDockClockTick((n) => n + 1), 1000)'), '悬浮窗计时每秒独立同步一次')
     results.push(['ok', '悬浮窗：最小化后的数字只表示还在跑的任务', ''])
   }
 
@@ -3855,6 +3909,12 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     assert(guardSrc.includes('agentsBusy: true'), '409 要带 agentsBusy 给界面识别')
     assert(cli.includes('const withAgentConfirm'), '界面要弹一句确认再重试')
     assert(cli.includes('confirmAgentsRunning: true'), '确认后重试要带这个字段')
+    assert(idx.includes("blockedByAgents(res, body, '安装这个插件')"), '社区资源装插件也要先看有没有 agent 在跑')
+    assert(idx.includes("blockedByAgents(res, body, '安装整合包')"), '安装整合包也要先看有没有 agent 在跑')
+    assert(idx.includes("blockedByAgents(res, body, '替换为包内版本')"), '替换为包内版本也要先看有没有 agent 在跑')
+    assert(cli.includes('withAgentConfirm((extra) => api("/plugin/install"'), '社区资源装插件确认后要带标记重发')
+    assert(cli.includes('withAgentConfirm((extra) => api("/install"'), '安装整合包确认后要带标记重发')
+    assert(cli.includes('withAgentConfirm((extra) => api("/install/replace"'), '替换为包内版本确认后要带标记重发')
     assert(idx.includes("kind !== 'git' && kind !== 'archive' && kind !== 'url'"), '点名更新要允许 git/tar 来源')
     assert(pm.includes('const spec = sourceSpec || (to ? name +'),
       '来源更新按原 spec 重拉'.replace('按原 spec 重拉', '重拉一次'))
@@ -3972,7 +4032,7 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     assertEqual(view.lastCheckedAt, state.checkedAt, '要带上检查时间')
     assertEqual(pm.updatableItems(view.items).map((item) => item.name).join(','), 'dsh-enabled', '停用的不该进一键更新')
     const srv = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
-    assert(srv.includes('applyUpdateCheckOverlay(listManaged(dir, config), lastUpdateCheck).items'), 'update-all 要复用 lastUpdateCheck 叠加，不能只用 fresh listManaged')
+    assert(/applyUpdateCheckOverlay\(listManaged\(dir, config(?:, \{[^}]*\})?\), lastUpdateCheck\)\.items/.test(srv), 'update-all 要复用 lastUpdateCheck 叠加，不能只用 fresh listManaged')
     results.push(['ok', '一键更新选中 npm 纠偏出的更新（update-all 与列表共用叠加）', ''])
   }
 
@@ -4039,6 +4099,16 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     assert(grouped.healthGroups.some((group) => group.code === 'peer-missing' && group.dependencies[0].peer === 'left-pad'), '缺失词条能定位到具体前置')
     assert(grouped.healthGroups.some((group) => group.code === 'peer-conflict' && group.dependencies[0].peer === 'old-peer'), '版本冲突词条能定位到具体前置')
 
+    const disabledRow = { name: 'dsh-demo', title: '演示插件', isDirect: true, enabled: false }
+    const hidden = health.inspectAllPlugins(installed, [disabledRow], { installed, dshVersion: '0.3.0-rc.2' })
+    assertEqual(hidden.healthGroups.length, 0, '已禁用插件不显示兼容/健康问题')
+    assertEqual(disabledRow.issues.length, 0, '已禁用插件的 issues 要清空')
+    assertEqual(disabledRow.health, 'ok', '已禁用插件健康状态不算异常')
+    const serverSource = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+    assert(serverSource.includes('if (body.enabled)') && serverSource.includes('health = { health: row.health'), '启用插件时要立刻重新检测健康问题')
+    const cliSource = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    assert(cliSource.includes('检测到兼容问题：'), '启用后若检测到问题要在提示里说明')
+
     const report = deps.inspectPeerNeeds(prof, { titles: { 'dsh-demo': '演示插件' } })
     assertEqual(report.plugins.length, 1, '按插件返回缺失明细')
     assertEqual(report.plugins[0].problems.map((row) => row.peer).sort().join(','), 'left-pad,old-peer', '详情里同时列出未安装与版本不足')
@@ -4054,12 +4124,17 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
     const srv = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
     assert(cli.includes('查看详情'), '健康警告里要有「查看详情」入口')
-    assert(cli.includes('本机未安装') && cli.includes('版本不足（已安装）'), '弹窗要区分没装与版本不够高')
-    assert(cli.includes('一键补齐已选'), '弹窗要有一键补齐按钮')
-    assert(cli.includes('/plugins/dependencies') && cli.includes('/plugins/fix-dependencies'), '界面要接上明细与补齐接口')
+    assert(cli.includes('插件问题详情'), '弹窗标题要改成「插件问题详情」')
+    assert(cli.includes('立即禁用'), '每个问题插件右侧要有「立即禁用」按钮')
+    assert(cli.includes('const depDisableLabel = depAllNames.length > 1 ? "全部禁用" : "禁用"'), '底部按钮要有「禁用 / 全部禁用」两种文案')
+    assert(cli.includes('actionBtn(depBusy === "disable" ? "正在禁用…" : depDisableLabel'), '底部按钮要按问题插件数量切换文案并执行禁用')
+    assert(!cli.includes('缺失前置依赖'), '弹窗里不应再有旧的「缺失前置依赖」说明文本')
+    assert(!cli.includes('本机插件没有缺失或版本不足的前置依赖'), '弹窗里不应再显示旧的空状态说明')
+    assert(!cli.includes('一键补齐已选'), '弹窗里不应再保留旧的勾选补齐界面')
+    assert(cli.includes('/plugins/dependencies') && cli.includes('/plugins/toggle'), '界面要接上依赖明细与禁用接口')
     assert(srv.includes("route('/dsh-modpack-kit/api/plugins/dependencies'"), '服务端要有依赖明细接口')
     assert(srv.includes("route('/dsh-modpack-kit/api/plugins/fix-dependencies'"), '服务端要有一键补齐接口')
-    results.push(['ok', '缺失前置：详情区分没装/版本不足、宿主自带不误报、一键补齐接口与界面', ''])
+    results.push(['ok', '插件问题详情：按插件展示问题、立即禁用与底部禁用/全部禁用', ''])
   }
 
   // 悬浮窗：完成的不占「进行中」数字、不占顶端进度、跑完自动收成胶囊
@@ -4434,7 +4509,7 @@ test('宿主契约：路由声明 auth:required 并校验 owner，旧 connection
 
 {
   // 宿主 pluginManager 路径：更新走 updateBundle；重装走 removeBundle + installBundle，失败回滚
-  const { updatePlugins, reinstallPlugin } = await import('../lib/plugin-manager.mjs')
+  const { updatePlugins, reinstallPlugin, removePlugin } = await import('../lib/plugin-manager.mjs')
   const mk = (tag, version) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dshmp-manager-' + tag + '-'))
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
@@ -4516,6 +4591,58 @@ test('宿主契约：路由声明 auth:required 并校验 owner，旧 connection
   assert(reErr.length > 0, '安装失败要抛错')
   assertEqual(callsRF, ['remove', 'install:dsh-x@2.0.0', 'install:dsh-x@1.2.0'], '失败后要回滚装回原版本')
   assertEqual(readVer(dirRF), '1.2.0', '回滚后磁盘版本应为 1.2.0')
+
+  // 删除插件：卸载本体 + 清理依赖/包列表/配置补丁/市场状态；保护自己和子包
+  const dirD = mk('remove', '1.0.0')
+  fs.writeFileSync(path.join(dirD, 'package.json'), JSON.stringify({
+    name: 'tmp-profile',
+    dependencies: { 'dsh-x': '^1.0.0', 'dsh-keep': '^1.0.0' },
+    dsh: { profile: { bundles: ['dsh-x', 'dsh-keep'] } },
+  }, null, 2))
+  fs.writeFileSync(path.join(dirD, 'cordis.patch.yml'), [
+    '- id: dsh-x',
+    "  name: '@deepseek-ai/dsh-x'",
+    '  disabled: true',
+    '- id: dsh-keep',
+    "  name: '@deepseek-ai/dsh-keep'",
+    '  disabled: true',
+    '',
+  ].join('\n'))
+  fs.mkdirSync(path.join(dirD, '.dsh-market'), { recursive: true })
+  fs.writeFileSync(path.join(dirD, '.dsh-market', 'state.json'), JSON.stringify({
+    disabled: ['dsh-x', 'dsh-keep'],
+    groups: { g1: ['dsh-x', 'dsh-keep'] },
+    installTimes: { 'dsh-x': 1, 'dsh-keep': 2 },
+  }, null, 2))
+  const callsD = []
+  const managerD = {
+    async removeBundle(name) {
+      callsD.push(name)
+      fs.rmSync(path.join(dirD, 'node_modules', 'dsh-x'), { recursive: true, force: true })
+      return { application: 'applied' }
+    },
+  }
+  const rmD = await removePlugin({ profileDir: dirD, profile: 'tmp-d', name: 'dsh-x', config: {}, manager: managerD })
+  assert(rmD.ok === true && rmD.deleted === true, '删除插件要成功并标记已删')
+  assertEqual(callsD, ['dsh-x'], '优先走宿主 removeBundle 卸载')
+  assert(!fs.existsSync(path.join(dirD, 'node_modules', 'dsh-x')), '插件目录要被删掉')
+  const pkgD = JSON.parse(fs.readFileSync(path.join(dirD, 'package.json'), 'utf8'))
+  assert(!pkgD.dependencies['dsh-x'] && pkgD.dependencies['dsh-keep'], '只清掉被删插件的依赖登记')
+  assert(!pkgD.dsh.profile.bundles.includes('dsh-x') && pkgD.dsh.profile.bundles.includes('dsh-keep'), '只清掉被删插件的包列表')
+  const patchD = fs.readFileSync(path.join(dirD, 'cordis.patch.yml'), 'utf8')
+  assert(!patchD.includes('dsh-x') && patchD.includes('dsh-keep'), '只清掉被删插件的配置补丁条目')
+  const stD = JSON.parse(fs.readFileSync(path.join(dirD, '.dsh-market', 'state.json'), 'utf8'))
+  assert(!stD.disabled.includes('dsh-x') && stD.disabled.includes('dsh-keep'), '市场停用名清单只移除被删插件')
+  assert(!stD.installTimes['dsh-x'] && stD.installTimes['dsh-keep'] === 2, '安装时间只移除被删插件')
+  let rmSelf = ''
+  try {
+    await removePlugin({ profileDir: dirD, profile: 'tmp-d', name: 'dsh-modpack-kit', config: {}, manager: managerD })
+  } catch (error) {
+    rmSelf = String((error && error.message) || error)
+  }
+  assert(rmSelf.includes('整合包工坊'), '不允许删除整合包工坊自身')
+  const pmSrc = fs.readFileSync(new URL('../lib/plugin-manager.mjs', import.meta.url), 'utf8')
+  assert(pmSrc.includes('item.isDirect === false'), '子包不能单独删除，要先删父插件')
 }
 
 // —— 进程取消：真正跑一个永不结束的假 CLI，取消要当场杀进程并立刻返回 ——
@@ -4559,6 +4686,58 @@ test('宿主契约：路由声明 auth:required 并校验 owner，旧 connection
   assert(!client.includes('openAsk(item, "latest")'), '行内更新不能再打开重装/手选版本弹窗')
   results.push(['ok', '任务状态机：取消立刻生效，行内更新不卸载、停用插件也能单独更新', ''])
 }
+
+// —— 并发任务：下载/安装走单独单通道，其它任务和启停等立即操作不排队 ——
+{
+  const idx = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  assert(idx.includes("const lane = options && options.lane"), '任务要带并行/安装通道标记')
+  assert(idx.includes("kind === 'install' || kind === 'reinstall' ? 'install' : 'parallel'"), '安装与重装默认进安装通道，其它任务默认并行')
+  assert(idx.includes("createJob('update', '一键更新 ' + targets.length + ' 个插件', { lane: 'install' })"), '一键更新属于下载安装通道，要排队')
+  assert(idx.includes('const installLane = { active: null, queue: [] }'), '要有安装通道的单并发队列')
+  assert(idx.includes('const runInInstallLane = async (job, action) => {'), '要有统一的安装通道封装')
+  assert(idx.includes('if (job.queued) return'), '排队中的任务不能被误判为卡住')
+  assert(idx.includes('queued: Boolean(job.queued)'), '前端要能看到任务排队状态')
+  assert(idx.includes('cancelQueuedInstall(job)'), '取消排队中的安装任务要立刻摘除')
+  assert(idx.includes('await runInInstallLane(null, () => performInstall(body, null))'), '同步安装也要受安装通道限制')
+  assert(idx.includes('runInInstallLane(null, () => fixPeerDependencies'), '补齐前置依赖也要受安装通道限制')
+  assert(idx.includes('await runInInstallLane(null, () => manager.installBundle(wanted'), '社区插件安装要受安装通道限制')
+  assert(idx.includes("await runInInstallLane(null, () => runDshPlugin(profile, ['add', wanted]"), '插件命令行安装要受安装通道限制')
+  const toggleStart = idx.indexOf("route('/dsh-modpack-kit/api/plugins/toggle'")
+  const toggleEnd = idx.indexOf("route('/dsh-modpack-kit/api/plugins/reveal'", toggleStart)
+  assert(toggleStart > 0 && toggleEnd > toggleStart, '要能定位启停路由')
+  assert(!idx.slice(toggleStart, toggleEnd).includes('runInInstallLane'), '启停路由不能进安装队列，要立刻执行')
+  assert(cli.includes('const [pending, setPending] = useState(() => ({}))'), '行内动作要按插件分别记进行中')
+  assert(cli.includes('const markPending = (key, on) =>'), '要有按 key 维护的 pending 状态')
+  assert(cli.includes('disabled: Boolean(pending["update:" + item.name])'), '行内更新只锁自己这张卡')
+  assert(cli.includes('disabled: Boolean(pending["reinstall:" + item.name])'), '行内重装只锁自己这张卡')
+  assert(cli.includes('disabled: Boolean(pending["toggle:" + item.name])'), '行内启用/禁用只锁自己这张卡')
+  assert(cli.includes('const [bulk, setBulk] = useState({})'), '分组开关进度要按组分别维护')
+  assert(cli.includes('disabled: Boolean(pending["group:" + key])'), '分组开关只锁自己这一组')
+  assert(!cli.includes('disabled: busy !== "", title: "更新到插件市场最新版本'), '行内按钮不能再被全局 busy 堵住')
+  assert(cli.includes('job.queued ? "排队中"'), '悬浮窗要显示排队中')
+  results.push(['ok', '并发任务：只有下载/安装单通道排队，启停/更新等立即操作不互相阻塞', ''])
+}
+
+test('插件管理：每行可删除插件，页面右上可统一查看插件目录', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const cli = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
+  const server = fs.readFileSync(path.join(root, 'index.js'), 'utf8')
+  const manager = fs.readFileSync(path.join(root, 'lib', 'plugin-manager.mjs'), 'utf8')
+  assert(cli.includes('actionBtn("删除"'), '每行操作要有删除按钮')
+  assert(!cli.includes('actionBtn("目录"'), '每行不再保留单独的打开目录按钮')
+  assert(cli.includes('"查看插件目录"'), '页面右上要有统一的查看插件目录入口')
+  assert(cli.includes('h(PluginManagerPanel, { key: "manager-" + gen, status, dirBtn })'), '查看插件目录入口要交给插件管理面板')
+  assert(cli.includes('props.dirBtn') && cli.includes('marginLeft: "auto", display: "flex"'), '查看插件目录要放在插件管理页签行最右边')
+  assert(!cli.includes('treeBtn, dirBtn, recallBtn'), '工具栏里不再保留查看插件目录按钮')
+  assert(cli.includes('api("/plugins/reveal-root"'), '统一目录入口要调后端接口')
+  assert(cli.includes('withAgentConfirm((extra) => api("/plugins/remove"'), '删除有 agent 在跑时要先确认')
+  assert(server.includes("route('/dsh-modpack-kit/api/plugins/reveal-root'"), '要有统一查看插件目录路由')
+  assert(server.includes("route('/dsh-modpack-kit/api/plugins/remove'"), '要有删除插件路由')
+  assert(server.includes("blockedByAgents(res, body, '删除插件')"), '删除路由要拦正在运行的 agent')
+  assert(server.includes("createJob('remove'") && server.includes("{ lane: 'install' }"), '删除任务要单独记 kind 并走安装通道')
+  assert(manager.includes('export function revealPluginsRoot') && manager.includes('export async function removePlugin'), '插件管理库要导出统一目录与删除实现')
+})
 
 for (const [state, name, detail] of results) {
   if (state === 'ok') console.log('ok   ' + name)

@@ -38,7 +38,6 @@ function cacheKey(root, profileDir, config, kind, names) {
     kind,
     names.join(','),
     config.showModpackMarket === false ? 0 : 1,
-    config.showAnnotate === false ? 0 : 1,
     config.showPluginTree === false ? 0 : 1,
   ].join('|')
 }

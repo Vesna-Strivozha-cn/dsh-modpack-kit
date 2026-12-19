@@ -5,7 +5,7 @@ const libFiles = fs.readdirSync(root + '/lib').filter((f) => f.endsWith('.mjs'))
 const files = ['index.js', 'client.js', 'assets/install-stub.mjs', ...libFiles.map((f) => 'lib/' + f), 'community/index.mjs', 'annotate/index.mjs', 'plugin-tree/index.mjs']
 
 const PURPOSE = {
-  'index.js': 'Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务队列与进度',
+  'index.js': 'Host 侧：所有 HTTP 路由、打包/安装/市场编排、任务并发与进度（下载/安装单通道串行，其余并行）',
   'client.js': '客户端：打包 / 安装·导入 / 社区资源 / 设置与记录 四块界面 + 悬浮进度窗',
   'assets/install-stub.mjs': '打进包里 install/install.mjs 的独立安装器（裸 DSH 也能装）',
   'lib/classify.mjs': '把插件名/描述映射到插件市场的 23 个分类（纯字符串匹配）',
@@ -19,6 +19,9 @@ const PURPOSE = {
   'lib/net.mjs': '网络层：https 白名单、逐跳校验、体积上限、重试、curl 兜底',
   'lib/pack.mjs': '打包：收集插件 → 抓配置/数据 → 扫描 → 写清单与安装器 → 压 zip',
   'lib/plugin-manager.mjs': '插件管理：已装列表（含分组/新版）、启用停用、重装（可保留配置）',
+  'lib/plugin-deps.mjs': '缺失前置依赖：检查缺失/版本不足，合并多插件版本范围并通过官方 CLI 补齐',
+  'lib/plugin-health.mjs': '插件健康体检：引擎/宿主 peer/缺失依赖/子包残留/宿主加载错误，聚合同类建议',
+  'lib/update-check.mjs': '更新检测：市场目录 + npm registry 双源纠偏，按 semver 取较高版本',
   'lib/progress.mjs': '长任务进度：渐近爬升（永不停死）+ 整体截止时间（永不无限等）',
   'lib/profile.mjs': '读写 profile：已装列表、bundles、cordis.patch.yml、调官方 CLI',
   'lib/registry.mjs': '从 npm 取版本清单与 tarball（三层退让 + curl 兜底）',
@@ -31,14 +34,14 @@ const PURPOSE = {
   'lib/yamlish.mjs': 'YAML 子集：只服务 cordis.patch.yml 的读写',
   'lib/zip.mjs': '最小 ZIP 读写（node:zlib，无依赖）',
   'lib/annotate.mjs': '代码标注协议：解析每个源文件头部的 @file/@role/… 块，跑全仓自检',
-  'lib/subplugins.mjs': '附属小插件登记表（社区资源 / 代码标注 / 插件树）：id、目录、开关键、清单与启用判定',
+  'lib/subplugins.mjs': '附属小插件登记表（社区资源 / 插件树）：id、目录、开关键、清单与启用判定（代码标注是内部工具，不在表里）',
   'lib/agent-guard.mjs': '更新/重装/启停前的 agent 守卫：只认 status === "running"，读不到 agents 服务就放行',
   'lib/plugin-graph.mjs': '插件树与兼容树：按勾选的插件，从 package.json 声明、manifest、路由表构筑相关性节点与边，并给出版本兼容判定',
   'lib/community.mjs': '附属小插件「社区资源」的登记与开关解析（内置清单 / 外部实现 / 是否启用）',
   'lib/github.mjs': 'GitHub 写接口：fork、Release 资产、改词条、开 PR（一键上传）',
   'lib/repack.mjs': '轻量重打包：只改清单里几个字段，其余字节原样保留',
   'community/index.mjs': '附属小插件「社区资源」的路由表（浏览 / 详情 / 下载 / 上传 / 封面）',
-  'annotate/index.mjs': '附属小插件「代码标注」的路由表（读全仓标注 / 跑自检）',
+  'annotate/index.mjs': '内部代码标注工具的路由表（读全仓标注 / 跑自检，由 index.js 直接挂载）',
   'plugin-tree/index.mjs': '附属小插件「插件树」的路由表（插件树 / 兼容树，带 3 秒缓存）',
 }
 
@@ -71,11 +74,11 @@ md.push('')
 md.push('## 0. 结构一句话')
 md.push('')
 md.push('```')
-md.push('index.js            Host 侧：' + routes.length + ' 条路由 + 打包/安装/社区资源/插件管理编排 + 任务队列')
+md.push('index.js            Host 侧：' + routes.length + ' 条路由 + 打包/安装/社区资源/插件管理编排 + 任务并发（下载安装单通道）')
 md.push('client.js           客户端：打包 / 安装·导入 / 社区资源 / 插件管理 / 设置与记录 + 插件树浮层 + 悬浮进度窗')
 md.push('lib/*.mjs           纯逻辑（无 Cordis 依赖，可单独 node 跑）')
 md.push('community/          附属小插件「社区资源」：自己的 manifest.json + index.mjs（9 条接口）')
-md.push('annotate/           附属小插件「代码标注」：读全仓 @file 标注、跑自检（2 条接口）')
+  md.push('annotate/           内部工具「代码标注」：读全仓 @file 标注、跑自检（2 条接口，不在附属小插件清单）')
 md.push('plugin-tree/        附属小插件「插件树」：插件树与兼容树（2 条接口）')
 md.push('assets/install-stub.mjs  打进包里的独立安装器（裸 DSH 用）')
 md.push('test/*.mjs          单元 / 宿主集成 / 联网 / 假 React 渲染')
@@ -102,16 +105,18 @@ md.push('| 社区资源界面 | `client.js` | `MarketPanel`、`renderRow`、`req
 md.push('| 打包界面 / 策略卡片 | `client.js` | `PackPanel`、`computePlan` 的前端消费、`STRATEGY_INFO` | `grep -n "function PackPanel" client.js` |')
 md.push('| 安装界面 / 预览 | `client.js` | `InstallPanel`、`subscribeInstallRequest` | `grep -n "function InstallPanel" client.js` |')
 md.push('| 设置与记录 | `client.js` + `lib/store.mjs` | `SettingsPanel`、`DEFAULT_CONFIG`、`clampConfig`、`clearHistory` | `grep -n "function SettingsPanel" client.js` |')
-md.push('| 进度窗 / 任务队列 | `client.js` + `index.js` | `JobDock`、`clampDockPos`、`useJobs`；`createJob`、`pruneJobs`、`performPack` | `grep -n "function JobDock" client.js` |')
+md.push('| 进度窗 / 任务并发 | `client.js` + `index.js` | `JobDock`、`clampDockPos`、`useJobs`；`createJob`、`installLane`、`runInInstallLane`、`cancelQueuedInstall`、`pruneJobs` | `grep -n "function JobDock" client.js` |')
 md.push('| 进度曲线 / 截止时间 | `lib/progress.mjs` | `creepFraction`、`startCreep`、`withDeadline` | `grep -n "function creepFraction" lib/progress.mjs` |')
 md.push('| 打包策略可用性判定 | `index.js` | `computePlan`、`versionOf` | `grep -n "function computePlan" index.js` |')
 md.push('| 分组读写 / 重名避让 | `lib/groups.mjs` | `readMarketGroups`、`groupViews`、`applyMarketGroups` | `grep -n "applyMarketGroups" lib/groups.mjs` |')
 md.push('| 插件管理（列表 / 开关 / 更新 / 重装） | `lib/plugin-manager.mjs` + `client.js` | `listManaged`、`setPluginEnabled`、`reinstallPlugin`；`PluginManagerPanel` | `grep -n "function PluginManagerPanel" client.js` |')
+md.push('| 插件健康体检 / 缺失前置依赖 | `lib/plugin-health.mjs` + `lib/plugin-deps.mjs` + `index.js` + `client.js` | `inspectPluginHealth`、`analyzePeerDependencies`、`inspectPeerNeeds`、`fixPeerDependencies`；`/plugins/dependencies`、`/plugins/fix-dependencies` | `grep -n "function inspectPluginHealth" lib/plugin-health.mjs` |')
+md.push('| 更新检测（双源纠偏 / 提醒范围） | `lib/update-check.mjs` + `lib/market-catalog.mjs` + `index.js` | `enrichUpdatesFromRegistry`、`applyUpdateCheckOverlay`、`updateReminderTargets` | `grep -n "function enrichUpdatesFromRegistry" lib/update-check.mjs` |')
 md.push('| 一键更新（跳过停用与按路径装） | `lib/plugin-manager.mjs` + `index.js` + `client.js` | `updatableItems`、`updatePlugins`；`/plugins/update-all`；`bulkReady`、`askBulk` | `grep -n "plugins/update-all" index.js` |')
 md.push('| 插件行首图标 / 放大预览 | `lib/plugin-manager.mjs` + `index.js` + `client.js` | `pluginIcon`、`ICON_FILES`；`/plugins/icon`；`icons`、`setZoomIcon` | `grep -n "function pluginIcon" lib/plugin-manager.mjs` |')
 md.push('| 附属小插件清单（谁属于谁） | `lib/subplugins.mjs` + `client.js` | `SUBPLUGINS`、`listSubplugins`、`subEnabled`；`SubpluginList`、`SubpluginCard` | `grep -n "SUBPLUGINS" lib/subplugins.mjs` |')
-md.push('| 附属小插件的接口表 | `community/`、`annotate/`、`plugin-tree/` | 各自的 `manifest.json` 与 `index.mjs`（导出 `*Routes()`） | `grep -n "routes" annotate/index.mjs` |')
-md.push('| 代码标注 / 自检 | `lib/annotate.mjs` | `parseAnnotation`、`collectAnnotations`、`checkAnnotations` | `grep -n "function checkAnnotations" lib/annotate.mjs` |')
+  md.push('| 附属小插件的接口表 | `community/`、`plugin-tree/` | 各自的 `manifest.json` 与 `index.mjs`（导出 `*Routes()`） | `grep -n "routes" plugin-tree/index.mjs` |')
+  md.push('| 代码标注 / 自检（内部工具） | `lib/annotate.mjs` + `annotate/index.mjs` | `parseAnnotation`、`collectAnnotations`、`checkAnnotations`、`annotateRoutes` | `grep -n "function checkAnnotations" lib/annotate.mjs` |')
 md.push('| 插件树 / 兼容树（勾哪个看哪个） | `lib/plugin-graph.mjs` + `plugin-tree/` + `client.js` | `listTreeCandidates`、`buildRelations`、`compatOf`、`versionVerdict`；`PluginTreeOverlay` | `grep -n "function buildRelations" lib/plugin-graph.mjs` |')
 md.push('| 一键上传（GitHub） | `lib/github.mjs` | `whoAmI`、`ensureRelease`、`uploadReleaseAsset`、`openPackPullRequest` | `grep -n "function openPackPullRequest" lib/github.mjs` |')
 md.push('| 网络与主机白名单 | `lib/net.mjs` | `requestJson`、`requestBuffer`、`curlOnce` | `grep -n "function requestJson" lib/net.mjs` |')
@@ -127,7 +132,7 @@ md.push('> 全部挂在 `/dsh-modpack-kit/api/` 下；路由体统一 `if (!need
 md.push('')
 // 附属小插件的接口不在 index.js 里逐条写 route()，而是各自目录的 manifest.json 声明、由 mountSubRoutes 挂上
 const subRoutes = []
-for (const rel of ['community/manifest.json', 'annotate/manifest.json', 'plugin-tree/manifest.json']) {
+for (const rel of ['community/manifest.json', 'plugin-tree/manifest.json']) {
   try {
     const manifest = JSON.parse(fs.readFileSync(root + '/' + rel, 'utf8'))
     for (const item of manifest.routes || []) subRoutes.push({ id: manifest.id, path: item, configKey: manifest.configKey })

@@ -569,6 +569,21 @@ window.__ModuleLoader__.load({
       return data
     }
 
+    // 服务端在「有 agent 正在运行」时会回 409；这里问一句，确认后带上标记重发。
+    // 跟插件市场同一个规矩：不强行打断，先让人知道。所有会替换插件文件的操作共用这一份。
+    const withAgentConfirm = async (run, what) => {
+      try {
+        return await run({})
+      } catch (e) {
+        const payload = (e && e.data) || null
+        if (!e || e.status !== 409 || !payload || payload.agentsBusy !== true) throw e
+        const list = (payload.runningAgents || []).join("、") || "有 agent"
+        const yes = window.confirm("有 agent 正在运行（" + list + "）。\n" + what + "会替换插件文件，可能打断它。\n\n仍然继续？")
+        if (!yes) throw new Error("已取消：等你确认了再" + what)
+        return await run({ confirmAgentsRunning: true })
+      }
+    }
+
     // 插件市场的侧栏入口（/dsh-market/sidebar-entry）：本条开关就是替市场把 enabled 关掉。
     // 市场那一行是它自己的偏好，存在 profile 的 .dsh-market/state.json 里；我们只写这一个键。
     const MARKET_SIDEBAR_ROUTE = "/dsh-market/sidebar-entry"
@@ -853,7 +868,7 @@ window.__ModuleLoader__.load({
             f.suggestion ? h("div", { style: hint }, "建议：" + f.suggestion) : null)))
     }
 
-    const JOB_KIND_LABEL = { pack: "打包", install: "安装", upload: "上传", reinstall: "重装", update: "更新" }
+    const JOB_KIND_LABEL = { pack: "打包", install: "安装", upload: "上传", reinstall: "重装", remove: "删除插件", update: "更新" }
     const JOB_STATUS_TEXT = { running: "进行中", paused: "等决定", acked: "已确认", done: "完成", failed: "失败", cancelled: "已取消" }
 
     function useJobs(intervalMs) {
@@ -992,10 +1007,8 @@ window.__ModuleLoader__.load({
     }
     function dockJobSeconds(job, now) {
       if (!job) return 0
-      // 服务端 notes 里的「已等 N 秒」是分阶段计的（同步、比对、pnpm 写入各从 0 开始），
-      // 有它就以它为准，保证换成纯数字后语义和原来一样；没有才用任务开始时间兜底。
-      const match = String(job.note || "").match(/已等\s*(\d+)\s*秒/u)
-      if (match) return Number(match[1])
+      // 计时独立于进度刷新：始终按任务开始时间与本地时钟每秒重算，
+      // 不再优先读服务端 notes 里的「已等 N 秒」（那条只在进度/阶段变更时才更新，会跳秒、卡住）。
       const startRaw = job.startedAt || job.createdAt || ""
       const start = startRaw ? Date.parse(startRaw) : NaN
       const endRaw = job.finishedAt || ""
@@ -1321,7 +1334,7 @@ window.__ModuleLoader__.load({
                 h("div", { style: row },
                   h("span", { style: { ...label, fontSize: "12.5px", color: dockInk } }, job.label || JOB_KIND_LABEL[job.kind] || "任务"),
                   job.status === "running" ? h("span", { style: { ...dockSoft, marginLeft: "2ch", fontVariantNumeric: "tabular-nums", flexShrink: 0 } }, formatDockTime(dockJobSeconds(job, dockNow))) : null,
-                  h("span", { style: { ...dockSoft, marginLeft: "auto", fontVariantNumeric: "tabular-nums" } }, (JOB_STATUS_TEXT[job.status] || job.status) + " · " + Math.round(job.pct || 0) + "%")),
+                  h("span", { style: { ...dockSoft, marginLeft: "auto", fontVariantNumeric: "tabular-nums" } }, (job.queued ? "排队中" : (JOB_STATUS_TEXT[job.status] || job.status)) + " · " + Math.round(job.pct || 0) + "%")),
                 stripDockWait(job.note) ? h("div", { style: dockSoft }, stripDockWait(job.note)) : null,
                 // 分步骤的任务（重装插件）把每一步摊开：只加显示，判定与清空逻辑不动
                 job.steps && job.steps.length
@@ -2063,6 +2076,7 @@ window.__ModuleLoader__.load({
       const [preview, setPreview] = useState(null)
       const [busy, setBusy] = useState("")
       const [error, setError] = useState("")
+      const [packDirMsg, setPackDirMsg] = useState("")
       const [done, setDone] = useState(null)
       const [options, setOptions] = useState(() => {
         const saved = installSaved.options ? { ...installSaved.options } : { keepLocal: true, applyConfig: true, force: false, preferMarket: !!((props.status && props.status.config && props.status.config.preferMarketOnInstall !== false)), enableBundles: !!((props.status && props.status.config && props.status.config.enableOnInstall) === true) }
@@ -2178,6 +2192,17 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const openPackFolder = async () => {
+        setPackDirMsg("")
+        try {
+          const data = await api("/packs/open", {})
+          if (data && data.ok) setPackDirMsg("已打开：" + (data.dir || dirInfo.dir || ""))
+          else setPackDirMsg((data && data.error) || "打不开下载文件夹")
+        } catch (e) {
+          setPackDirMsg("打不开下载文件夹：" + ((e && e.message) || e))
+        }
+      }
+
       // 原生目录选择器：拿到绝对路径就填进去并列出该目录的 .dshpack
       const browseFolder = async () => {
         if (typeof pickDirectoryHost !== "function") {
@@ -2250,10 +2275,10 @@ window.__ModuleLoader__.load({
           const only = keepNames.length === allNames.length || keepNames.length === 0 ? undefined : keepNames
           const installOptions = { ...options, ...(only ? { only } : {}), configChoice, syncGroups: options.syncGroups !== false, ...(typeof options.offline === "boolean" ? { offline: options.offline } : {}) }
           delete installOptions.dryRun
-          const data = await api("/install", { ...bodyFor(), ...installOptions, async: true })
+          const data = await withAgentConfirm((extra) => api("/install", { ...bodyFor(), ...installOptions, ...extra, async: true }), "安装整合包")
           if (!data || data.ok !== true || !data.job) {
             // 老宿主不认 async：退回同步调用
-            const plain = await api("/install", { ...bodyFor(), ...installOptions })
+            const plain = await withAgentConfirm((extra) => api("/install", { ...bodyFor(), ...installOptions, ...extra }), "安装整合包")
             if (!plain.ok) {
               setDone({ ok: false, error: plain.error, refused: plain.refused, scan: plain.scan, report: plain.report })
               return
@@ -2285,9 +2310,9 @@ window.__ModuleLoader__.load({
         if (!done || !done.token) { setError("这次安装的上下文过期了，重新读一遍包"); return }
         setBusy("replace"); setError("")
         try {
-          const data = await api("/install/replace", { token: done.token, names, async: true })
+          const data = await withAgentConfirm((extra) => api("/install/replace", { token: done.token, names, ...extra, async: true }), "替换为包内版本")
           if (!data || data.ok !== true || !data.job) {
-            const plain = await api("/install/replace", { token: done.token, names })
+            const plain = await withAgentConfirm((extra) => api("/install/replace", { token: done.token, names, ...extra }), "替换为包内版本")
             if (!plain.ok) { setError(plain.error || "替换失败"); return }
             setDone(plain); setDeferred(Array.isArray(plain.deferred) ? plain.deferred : []); setAskReplace(false)
             return
@@ -2409,7 +2434,9 @@ window.__ModuleLoader__.load({
           h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "6px" } },
             h("div", { style: row },
               h("div", { style: strong }, "已下载的整合包"),
-              h("span", { style: hint }, packs.length > 0 ? "共 " + packs.length + " 份 · " + (dirInfo.dir || "插件自己的 packs 目录") : "还没有")),
+              h("span", { style: hint }, packs.length > 0 ? "共 " + packs.length + " 份 · " + (dirInfo.dir || "插件自己的 packs 目录") : "还没有"),
+              h("button", { style: { ...chipBtn, marginLeft: "auto" }, disabled: busy !== "", onClick: openPackFolder }, "打开整合包下载文件夹"),
+              packDirMsg ? h("span", { style: hint }, packDirMsg) : null),
             packs.length === 0
               ? h("div", { style: hint }, "在「社区资源」里点「下载并安装」，包会留一份在插件自己的 packs 目录；重启 DSH 之后也能从这里直接选。")
               : h("div", { style: { display: "flex", flexDirection: "column", gap: "3px", maxHeight: "170px", overflow: "auto" } },
@@ -2617,20 +2644,14 @@ window.__ModuleLoader__.load({
     // ===== [区块] 页签四：设置与记录：SettingsPanel =====
     function SettingsPanel(props) {
       const [cfg, setCfg] = useState(() => ({ ...((props.status && props.status.config) || {}), ...(liveCfg.value || {}) }))
-      const packsDirLine = ((props.status || {}).paths || {}).packs || ""
-      const [folderMsg, setFolderMsg] = useState("")
-      const openPackFolder = async () => {
-        try {
-          const data = await api("/packs/open", {})
-          if (data && data.ok) setFolderMsg("已打开：" + (data.dir || packsDirLine))
-          else setFolderMsg((data && data.error) || "打不开")
-        } catch (e) {
-          setFolderMsg("打不开：" + ((e && e.message) || e))
-        }
-      }
       const [saved, setSaved] = useState("")
       const [busy, setBusy] = useState(false)
       const [scanNag, fireScanNag] = useNag()
+      // 附属小插件开关保存后，接口会回传最新清单；本地跟着回包更新，设置页不用等整页刷新
+      const [subs, setSubs] = useState((((props.status || {}).subplugins) || []).slice())
+      useEffect(() => {
+        if (props.status && Array.isArray(props.status.subplugins)) setSubs(props.status.subplugins.slice())
+      }, [props.status && props.status.subplugins])
       // 记录用本地状态：删一条不用整页重读，删完立刻看到结果
       const [history, setHistory] = useState((((props.status || {}).history) || []).slice())
       const [historyMsg, setHistoryMsg] = useState("")
@@ -2664,14 +2685,36 @@ window.__ModuleLoader__.load({
             else if (data.config) setLiveTheme({ theme: localTheme(data.config), uiStyle: data.uiStyle || data.config.uiStyle })
             // 「社区资源」这一栏的开关键在这里：一关，标签立刻消失，不用等重新拉状态
             if (Object.prototype.hasOwnProperty.call(p, "showModpackMarket")) setMarketVisible(data.config.showModpackMarket !== false)
+            if (Array.isArray(data.subplugins)) setSubs(data.subplugins.slice())
             setSaved("已保存")
+            return true
           }
-          else setSaved((data && data.error) || "保存失败")
+          setSaved((data && data.error) || "保存失败")
+          return false
         } catch (e) {
           setSaved(e.message || String(e))
+          return false
         } finally { setBusy(false) }
       }
       const setField = (key, value) => setCfg((prev) => ({ ...(prev || {}), [key]: value }))
+      // 附属小插件开关：先按本地意图落界面，成功以服务端回包为准，失败退回。
+      // 列表里的启用数、标签可见性也一起按 cfg 推导，避免界面等下一次 status 刷新才变。
+      const toggleSub = async (sub, value) => {
+        if (!sub || !sub.configKey || busy) return
+        const key = sub.configKey
+        const prevCfg = cfg
+        const prevSubs = subs
+        const prevMarket = readMarketVisible()
+        setCfg((prev) => ({ ...(prev || {}), [key]: value }))
+        setSubs((prev) => prev.map((item) => item.configKey === key ? { ...item, enabled: value } : item))
+        if (key === "showModpackMarket") setMarketVisible(value)
+        const ok = await patch({ [key]: value })
+        if (!ok) {
+          setCfg(prevCfg)
+          setSubs(prevSubs)
+          if (key === "showModpackMarket") setMarketVisible(prevMarket)
+        }
+      }
       // 打开就替市场把侧栏入口关掉；关掉就还回去。市场没装就只提示，不报错。
       const toggleMarketSidebar = async (on) => {
         setMarketSidebarMsg("")
@@ -2912,16 +2955,15 @@ window.__ModuleLoader__.load({
       return h("div", { style: { display: "flex", flexDirection: "column", gap: classicUiNow ? "14px" : "12px" } },
         h("div", { style: { ...settingsCard } },
           h("div", { style: { ...strong, fontSize: "15px" } }, "设置"),
-          h("div", { style: hint }, "改了就生效（除注明要重启 DSH 的）。下面按「常改的在上」排，点标签直接跳过去。"),
+          classicUiNow
+            ? null
+            : h("div", { style: { display: "flex", flexWrap: "wrap", gap: "6px" } },
+              SETTINGS_NAV.map(([key, label]) => h("button", {
+                key: "snav-" + key, type: "button",
+                style: { ...chipBtn, fontSize: "12px", borderColor: "var(--mp-accent-soft, #D7F6F8)", color: "var(--mp-accent-strong, var(--mp-accent, #16C2C8))", background: "var(--mp-accent-soft, #D7F6F8)" },
+                onClick: () => jumpTo(key),
+              }, label))),
           saved ? h("div", { style: { ...hint, color: "var(--mp-primary, #2f6bf3)" } }, saved) : null),
-        classicUiNow
-          ? null
-          : h("div", { style: { display: "flex", flexWrap: "wrap", gap: "6px" } },
-            SETTINGS_NAV.map(([key, label]) => h("button", {
-              key: "snav-" + key, type: "button",
-              style: { ...chipBtn, fontSize: "12px", borderColor: "var(--mp-accent-soft, #D7F6F8)", color: "var(--mp-accent-strong, var(--mp-accent, #16C2C8))", background: "var(--mp-accent-soft, #D7F6F8)" },
-              onClick: () => jumpTo(key),
-            }, label))),
         styleBox,
         classicUiNow ? null : themeBox,
         h("div", { id: "mp-set-test", style: { display: "flex", flexDirection: "column", gap: "6px" } }, testModeBox),
@@ -2932,9 +2974,10 @@ window.__ModuleLoader__.load({
             h(Switch, { checked: cfg.scanBeforeInstall !== false, label: "安装前扫描", onChange: (v) => { setField("scanBeforeInstall", v); patch({ scanBeforeInstall: v }) } }),
             h(Switch, { checked: cfg.blockHighRisk !== false, label: "高风险直接拒绝", onChange: (v) => { setField("blockHighRisk", v); patch({ blockHighRisk: v }) } }),
             h(Switch, { checked: cfg.applyPackedConfig !== false, label: "默认回填配置", onChange: (v) => { setField("applyPackedConfig", v); patch({ applyPackedConfig: v }) } }),
-            h(Switch, { checked: cfg.enableOnInstall === true, label: "装完直接启用（默认关）", onChange: (v) => { setField("enableOnInstall", v); patch({ enableOnInstall: v }) } })),
+            h(Switch, { checked: cfg.enableOnInstall === true, label: "装完直接启用（默认关）", onChange: (v) => { setField("enableOnInstall", v); patch({ enableOnInstall: v }) } }),
+            h(Switch, { checked: cfg.autoClearPack === true, label: "装完自动清除安装包（默认关闭）", title: "只删插件自己 packs 目录里、由社区下载留下的那份 .dshpack；别处的文件不碰", onChange: (v) => { setField("autoClearPack", v); patch({ autoClearPack: v }) } })),
           h(NagText, { text: scanNag }),
-          h("div", { style: hint }, "扫描只看代码与文本，不执行任何东西；命中原文不会落盘，也不进日志。"),
+          h("div", { style: hint }, "扫描只看代码与文本，不执行任何东西；命中原文不会落盘，也不进日志。自动清包只删插件自己 packs 目录里社区下载留下的 .dshpack，别处文件不碰。"),
           h("div", { style: row },
             h("span", { style: label }, "体积上限（MB）"),
             h("input", {
@@ -3037,17 +3080,12 @@ window.__ModuleLoader__.load({
           h("div", { style: hint }, "「整合包」下面挂着几个能单独关掉的小插件。每个都有自己一层代码和自己的接口清单：关掉只下线它，打包、安装、进度窗都不受影响。下面按「属于 dsh-modpack-kit › 名字」标清谁是谁。"),
           h(SubpluginList, {
             status: props.status,
+            subs,
             native: theme.id === "native",
             cfg,
-            patch,
-            setField,
             busy,
-            openPackFolder,
-            packsDirLine,
-            marketRepo: ((props.status || {}).modpackMarket || {}).repo || "Vesna-Strivozha-cn/dsh-modpack-catalog",
             onToggle: (sub, value) => {
-              if (!sub || !sub.configKey) return
-              patch({ [sub.configKey]: value })
+              toggleSub(sub, value)
             },
             onOpenTree: props.onOpenTree,
           })),
@@ -3064,103 +3102,70 @@ window.__ModuleLoader__.load({
             h("span", { style: label }, "自动更新（小时）"),
             h("input", { style: { ...input, width: "78px" }, type: "number", min: "1", max: "168", value: cfg.catalogRefreshHours || 24, onChange: (e) => setField("catalogRefreshHours", Number(e.target.value)) }),
             h("button", { style: btn, disabled: busy, onClick: () => patch({ catalogPageSize: cfg.catalogPageSize, catalogRefreshHours: cfg.catalogRefreshHours }) }, "保存目录设置")),
-          h("div", { style: hint }, "目录就是插件市场自己发布的那份 dsh-plugin-catalog：CDN 优先，失败退回 npm 包。分类与词条都照它来，本插件不另造一套。"),
+          h("div", { style: hint }, "目录就是插件市场自己发布的那份 dsh-plugin-catalog：CDN 优先，失败退回 npm 包。分类与词条都照它来，本插件不另造一套。自动更新（小时）同时管插件目录和整合包目录。"),
           h(RepoFooter, null))
       )
     }
 
     // ===== [区块] 附属小插件：设置里的清单卡（属于谁、几条接口、开关）=====
-    // 每个附属小插件都是自己一层代码（community/、annotate/、plugin-tree/）：卡片只负责把「它属于主体」说清楚，
+    // 每个附属小插件都是自己一层代码（community/、plugin-tree/）：卡片只负责把「它属于主体」说清楚，
     // 开关回写的是设置里的 configKey，关掉后 host 那边整层 404（这里不做假隐藏）。
     function subTone(sub, props) {
       const id = String((sub && sub.id) || "")
       // 原生模式下不硬塞自己的颜色：圆点跟宿主次要文字色，卡片本身就吃 HOST_VARS
       if (props && props.native) return "var(--mp-muted, var(--dsw-alias-label-tertiary, #8a8f98))"
       if (id.indexOf("community") >= 0) return "var(--mp-ok, var(--dsw-alias-state-success-primary, #3AA675))"
-      if (id.indexOf("annotate") >= 0) return "var(--mp-accent, #8B5CF6)"
       return "var(--mp-primary, #4C7DF0)"
     }
 
     function SubpluginCard(props) {
       const sub = props.sub || {}
       const [open, setOpen] = useState(false)
-      const [busy, setBusy] = useState(false)
-      const [note, setNote] = useState("")
-      const [bad, setBad] = useState("")
       const routes = Array.isArray(sub.routes) ? sub.routes : []
-      const enabled = sub.enabled !== false
-      const isCommunity = String(sub.id || "").indexOf("community") >= 0 || sub.configKey === "showModpackMarket"
-      const subCfg = props.cfg || {}
-      const check = async () => {
-        setBusy(true); setBad(""); setNote("")
-        try {
-          const data = await api("/annotate/check", {})
-          setNote("检查了 " + Number(data.checked || 0) + " 个文件：已标注 " + Number(data.annotated || 0) + " 个，缺 " + ((data.missing || []).length) + " 个" + (data.passed ? "，全部合格" : ""))
-          if (!data.passed) setBad((data.problems || []).slice(0, 8).map((p) => (p.file || "?") + "：" + (p.reason || "")).join("\n"))
-        } catch (e) {
-          setBad(e && e.message ? e.message : String(e))
-        } finally {
-          setBusy(false)
-        }
-      }
+      // 开关状态以设置页本地 cfg 为准（切换时先乐观更新）；cfg 里还没有这一项时才退回服务端清单。
+      const key = String(sub.configKey || "")
+      const hasCfgKey = !!key && props.cfg && Object.prototype.hasOwnProperty.call(props.cfg, key)
+      const enabled = hasCfgKey ? props.cfg[key] !== false : sub.enabled !== false
       return h("div", { style: { ...box, display: "flex", flexDirection: "column", gap: "6px" } },
         h("div", { style: row },
           h("span", { style: { width: "8px", height: "8px", borderRadius: "999px", flex: "0 0 auto", background: subTone(sub, props) } }),
           h("span", { style: strong }, sub.label || sub.id || "附属小插件"),
           h("span", { style: { ...mono, color: "var(--mp-muted, var(--dsw-alias-label-tertiary))" } }, sub.id || ""),
-          h("span", { style: chip }, "apiVersion " + (sub.apiVersion || 1)),
-          h("span", { style: chip }, sub.mode === "external" ? "外部实现" : "内置"),
-          h("span", { style: chip }, sub.standalone ? "可独立运行" : "随主体运行"),
-          h("span", { style: chip }, routes.length + " 条接口"),
-          h("span", { style: { ...hint, marginLeft: "auto" } }, "属于 dsh-modpack-kit › " + (sub.label || sub.id || ""))),
-        sub.note ? h("div", { style: hint }, sub.note) : null,
-        h("div", { style: row },
+          h("span", { style: { ...hint, marginLeft: "auto" } }, "属于 dsh-modpack-kit › " + (sub.label || sub.id || "")),
           sub.configKey
             ? h(Switch, {
               checked: enabled,
+              disabled: props.busy === true,
               label: enabled ? "已启用" : "已关闭",
               title: "关掉只下线这一个附属小插件的接口与界面，打包/安装/进度窗照常",
               onChange: (v) => props.onToggle(v),
             })
-            : h("span", { style: hint }, "常开（不单独给开关）"),
+            : h("span", { style: hint }, "常开（不单独给开关）")),
+        sub.note ? h("div", { style: hint }, sub.note) : null,
+        h("div", { style: row },
+          h("span", { style: chip }, "apiVersion " + (sub.apiVersion || 1)),
+          h("span", { style: chip }, sub.mode === "external" ? "外部实现" : "内置"),
+          h("span", { style: chip }, sub.standalone ? "可独立运行" : "随主体运行"),
+          h("span", { style: chip }, routes.length + " 条接口"),
           routes.length ? h("button", { type: "button", style: chipBtn, onClick: () => setOpen(!open) }, open ? "收起接口" : "看 " + routes.length + " 条接口") : null,
-          sub.id === "dsh-modpack-annotate" ? h("button", { type: "button", style: chipBtn, disabled: busy, onClick: check }, busy ? "自检中…" : "自检标注") : null,
           sub.id === "dsh-modpack-plugin-tree" ? h("button", { type: "button", style: chipBtn, onClick: props.onOpenTree }, "打开插件树") : null),
         open && routes.length
           ? h("div", { style: { display: "flex", flexDirection: "column", gap: "2px" } },
             routes.map((r) => h("div", { key: r, style: { ...mono, color: "var(--mp-muted, var(--dsw-alias-label-secondary))" } }, String(r))))
-          : null,
-        isCommunity && props.cfg
-          ? h("div", { style: { display: "flex", flexDirection: "column", gap: "8px", borderTop: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", paddingTop: "8px", marginTop: "2px" } },
-            h("div", { style: hint }, "这是「整合包」的附属小插件，显示、目录刷新与下载包设置都收在这张卡里；搜索、分类、详情与下载码仍在「社区资源」那一栏里，已经下载与安装的整合包不受开关影响。目录来自自建仓库 " + (props.marketRepo || "Vesna-Strivozha-cn/dsh-modpack-catalog") + "，CI 每天重建一次。"),
-            h("div", { style: row },
-              h("span", { style: label }, "自动更新（小时）"),
-              h("input", {
-                style: { ...input, width: "78px" },
-                type: "number", min: "1", max: "168",
-                value: subCfg.modpackRefreshHours || 24,
-                onChange: (e) => props.setField("modpackRefreshHours", Number(e.target.value)),
-              }),
-              h("button", { style: btn, disabled: props.busy, onClick: () => props.patch({ modpackRefreshHours: subCfg.modpackRefreshHours }) }, "保存")),
-            h("div", { style: { ...hint, borderTop: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))", paddingTop: "8px", marginTop: "2px" } }, "下载与安装包："),
-            h(Switch, {
-              checked: subCfg.autoClearPack === true,
-              label: "装完自动清除安装包（默认关闭）",
-              title: "只删插件自己 packs 目录里、由社区下载留下的那份 .dshpack；别处的文件不碰",
-              onChange: (v) => props.patch({ autoClearPack: v }),
-            }),
-            h("div", { style: row },
-              h("button", { type: "button", style: btn, disabled: props.busy, onClick: props.openPackFolder }, "打开整合包下载文件夹"),
-              h("span", { style: hint }, props.packsDirLine || "")))
-          : null,
-        note ? h("div", { style: hint }, note) : null,
-        bad ? h("div", { style: { ...mono, whiteSpace: "pre-wrap", color: "var(--mp-danger, #ff6b6b)" } }, bad) : null)
+          : null)
     }
 
     function SubpluginList(props) {
-      const subs = (props.status && Array.isArray(props.status.subplugins)) ? props.status.subplugins : []
+      const subs = Array.isArray(props.subs)
+        ? props.subs
+        : ((props.status && Array.isArray(props.status.subplugins)) ? props.status.subplugins : [])
       if (!subs.length) return h("div", { style: hint }, "当前运行的 DSH 还没加载附属小插件清单（重启一次 DSH 后再看）。")
-      const enabled = subs.filter((sub) => sub.enabled !== false).length
+      const isOn = (sub) => {
+        const key = String((sub && sub.configKey) || "")
+        if (key && props.cfg && Object.prototype.hasOwnProperty.call(props.cfg, key)) return props.cfg[key] !== false
+        return sub.enabled !== false
+      }
+      const enabled = subs.filter(isOn).length
       // 清单默认折叠：设置页不用一进来就被几张卡片撑长；点标题或「展开」再看每个附属件的归属、接口和开关。
       return h(FoldBox, {
         title: "附属小插件清单",
@@ -3175,8 +3180,7 @@ window.__ModuleLoader__.load({
       h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
         subs.map((sub) => h(SubpluginCard, {
           key: sub.id, sub, native: props.native === true,
-          cfg: props.cfg, patch: props.patch, setField: props.setField, busy: props.busy,
-          openPackFolder: props.openPackFolder, packsDirLine: props.packsDirLine, marketRepo: props.marketRepo,
+          cfg: props.cfg, busy: props.busy,
           onToggle: (v) => props.onToggle(sub, v), onOpenTree: props.onOpenTree,
         }))))
     }
@@ -3858,6 +3862,23 @@ window.__ModuleLoader__.load({
       return /[A-Z0-9\u4e00-\u9fff]/u.test(char) ? char : "•"
     }
 
+    // 更新提醒只提醒默认会受理更新的插件：已禁用、按路径安装的不弹提醒；
+    // 它们仍留在「可更新」栏里可手动查看，只是不主动打扰。
+    function updateReminderTargets(found, items) {
+      const list = Array.isArray(found) ? found.filter(Boolean) : []
+      const rows = new Map((Array.isArray(items) ? items : []).filter(Boolean).map((it) => [it.name, it]))
+      const remind = []
+      let silent = 0
+      for (const it of list) {
+        const row = rows.get(it.name)
+        const enabled = row ? row.enabled !== false : it.enabled !== false
+        const pathInstalled = row ? Boolean(row.installSpec) : false
+        if (enabled && !pathInstalled) remind.push(it)
+        else silent += 1
+      }
+      return { remind, silent, total: list.length }
+    }
+
     function PluginManagerPanel(props) {
       const compact = props && props.compact === true
       const cached = managerUi.value
@@ -3865,7 +3886,8 @@ window.__ModuleLoader__.load({
       const [tab, setTab] = useState((props && props.initialTab) || cached.tab || "all")
       // 子包折叠：{ 父插件名: true } 表示这组子包收起不画
       const [subFold, setSubFold] = useState(() => ({ ...(cached.subFold || {}) }) )
-      const [bulk, setBulk] = useState(null)
+      // 按组记录批量开关进度：不同组可以同时进行，不再用一个全局对象互斥
+      const [bulk, setBulk] = useState({})
       const [checking, setChecking] = useState(false)
       useEffect(() => {
         // 检查更新只在「启动后自动跑一次」（服务端 8 秒后自己发起）或用户手点时发生。
@@ -3890,6 +3912,15 @@ window.__ModuleLoader__.load({
       const [data, setData] = useState(cached.data || (props && props.snapshot) || null)
       const [collapsed, setCollapsed] = useState(cached.collapsed || {})
       const [busy, setBusy] = useState("")
+      // 按动作/插件名分别记「进行中」：禁用/启用、更新、重装互不排队；
+      // 只有同一张卡片上的同一个动作在请求返回前重复点击会被拦住。
+      const [pending, setPending] = useState(() => ({}))
+      const markPending = (key, on) => setPending((prev) => {
+        const next = { ...prev }
+        if (on) next[key] = true
+        else delete next[key]
+        return next
+      })
       const [error, setError] = useState("")
       const [msg, setMsg] = useState("")
       // 重装前的那次确认：{ item, mode: "latest"|"current", keepConfig }
@@ -3899,13 +3930,10 @@ window.__ModuleLoader__.load({
       // 点图标看大图：{ name, dataUrl }
       const [zoomIcon, setZoomIcon] = useState(null)
       const [icons, setIcons] = useState(() => new Map(pluginIcons.value))
-      // 缺失前置依赖详情：{ loading, plugins:[{name,title,version,problems,...}], totals, notes }
+      // 插件问题详情：{ loading, plugins:[{name,title,version,problems,...}], totals, notes }
       const [depInfo, setDepInfo] = useState(null)
       const [depBusy, setDepBusy] = useState("")
       const [depError, setDepError] = useState("")
-      const [depMsg, setDepMsg] = useState("")
-      const [depPick, setDepPick] = useState({})
-      const [depFocusPeer, setDepFocusPeer] = useState("")
 
       // 切页签会把面板整个卸载，列表和页签选择留在模块里，回来不用重拉
       useEffect(() => { managerUi.value = { ...managerUi.value, tab, query, data, collapsed } }, [tab, query, data, collapsed])
@@ -3916,32 +3944,66 @@ window.__ModuleLoader__.load({
           const next = await api("/plugins")
           setData(next)
           managerUi.value = { ...managerUi.value, data: next, at: Date.now(), loaded: true }
+          return next
         } catch (e) {
           setError(String((e && e.message) || e))
+          return null
         } finally {
           if (!silent) setBusy("")
         }
       }
 
-      const depKey = (plugin, peer) => plugin + "::" + peer
-      const defaultDepPicks = (info) => {
-        const picks = {}
-        for (const plugin of (info && Array.isArray(info.plugins) ? info.plugins : [])) {
-          for (const problem of (plugin.problems || [])) picks[depKey(plugin.name, problem.peer)] = true
+      // 汇总每个有问题插件自己的问题（健康/兼容问题 + 缺失前置），供详情弹窗按插件展示
+      const problemPluginsOf = (info, sourceData) => {
+        const map = new Map()
+        const itemByName = new Map()
+        for (const item of (sourceData && Array.isArray(sourceData.items) ? sourceData.items : [])) itemByName.set(item.name, item)
+        for (const item of itemByName.values()) {
+          if (item.isDirect === false || item.enabled === false) continue
+          const issues = (Array.isArray(item.issues) ? item.issues : []).filter(Boolean).map((issue) => ({
+            kind: "health",
+            code: issue.code || "",
+            label: issue.label || issue.code || "插件问题",
+            text: issue.message || "",
+            severity: issue.severity || "error",
+          }))
+          if (issues.length > 0) map.set(item.name, { name: item.name, title: item.title || item.name, version: item.version || "", enabled: true, issues })
         }
-        return picks
+        for (const plugin of (info && Array.isArray(info.plugins) ? info.plugins : [])) {
+          const item = itemByName.get(plugin.name)
+          if (item && item.enabled === false) continue
+          const depIssues = (plugin.problems || []).map((problem) => {
+            const isMismatch = problem.status === "version-mismatch"
+            return {
+              kind: "dep",
+              code: isMismatch ? "peer-conflict" : "peer-missing",
+              label: isMismatch ? "版本不足" : "缺少依赖",
+              text: problem.peer + " 需要 " + (problem.range || "任意版本")
+                + (isMismatch ? "（本机 " + (problem.installedVersion || "?") + "）" : "（本机未安装）"),
+              severity: isMismatch ? "warn" : "error",
+            }
+          })
+          if (depIssues.length === 0) continue
+          const row = map.get(plugin.name) || {
+            name: plugin.name,
+            title: plugin.title || (item && item.title) || plugin.name,
+            version: plugin.version || (item && item.version) || "",
+            enabled: item ? item.enabled !== false : true,
+            issues: [],
+          }
+          row.issues = [...depIssues, ...row.issues.filter((issue) => !(issue.kind === "health" && String(issue.code || "").startsWith("peer-")))]
+          map.set(plugin.name, row)
+        }
+        return Array.from(map.values()).filter((plugin) => plugin.enabled !== false && plugin.issues.length > 0)
       }
-      // 打开「查看详情」：按插件列出声明的缺失前置，并区分「本机未安装」与「装了但版本不够高」
-      const openDeps = async (focusPeer) => {
+      // 打开「查看详情」：按有问题插件展示该插件自己的问题
+      const openDeps = async () => {
         setDepError("")
-        setDepMsg("")
-        setDepFocusPeer(focusPeer || "")
         setDepBusy("load")
         setDepInfo({ loading: true, plugins: [] })
         try {
           const res = await api("/plugins/dependencies", { plugins: [] })
           setDepInfo(res)
-          setDepPick(defaultDepPicks(res))
         } catch (e) {
           setDepInfo(null)
           setDepError(String((e && e.message) || e))
@@ -3949,48 +4011,47 @@ window.__ModuleLoader__.load({
           setDepBusy("")
         }
       }
-      const toggleDep = (plugin, peer) => {
-        const key = depKey(plugin, peer)
-        setDepPick({ ...depPick, [key]: !depPick[key] })
-      }
-      const depSelections = []
-      if (depInfo && Array.isArray(depInfo.plugins)) {
-        for (const plugin of depInfo.plugins) {
-          for (const problem of (plugin.problems || [])) {
-            if (depPick[depKey(plugin.name, problem.peer)]) depSelections.push({ plugin: plugin.name, peer: problem.peer })
-          }
-        }
-      }
-      // 一键补齐：同名的 peer 由服务端合并版本范围后安装；装完重读列表和缺失明细
-      const fixDeps = async () => {
-        if (depSelections.length === 0) { setDepError("先勾选要补齐的前置依赖"); return }
-        setDepBusy("fix")
+      // 立即禁用指定问题插件；closeAfter=true 时全部成功后关闭弹窗
+      const disableProblemPlugins = async (names, closeAfter) => {
+        const list = Array.from(new Set((names || []).filter(Boolean)))
+        if (list.length === 0) return
+        setDepBusy("disable")
         setDepError("")
-        setDepMsg("")
-        try {
-          const res = await withAgentConfirm((extra) => api("/plugins/fix-dependencies", { selections: depSelections, ...extra }), "补齐依赖")
-          if (Array.isArray(res.results)) {
-            const failed = res.results.filter((row) => !row.ok)
-            if (failed.length > 0) {
-              setDepError("有 " + failed.length + " 个前置没补齐：" + failed.map((row) => row.peer + "（" + (row.error || row.code || "失败") + "）").join("；"))
+        const failed = []
+        for (const name of list) {
+          try {
+            const res = await api("/plugins/toggle", { name, enabled: false })
+            if (res && res.ok === false) {
+              const reason = (Array.isArray(res.errors) && res.errors.length ? res.errors.join("；") : (res.error || (Array.isArray(res.notes) ? res.notes.join("；") : ""))) || "失败"
+              failed.push(name + "：" + reason)
             }
+          } catch (e) {
+            failed.push(name + "（" + String((e && e.message) || e) + "）")
           }
-          if (res.errors && res.errors.length > 0) {
-            setDepError((res.errors || []).map((row) => (row.peer || "") + "：" + (row.error || "")).join("；"))
-          }
-          if (res.ok) {
-            setDepMsg((res.summary || "前置依赖已处理") + (res.restartRequired ? "；重启 DSH 后生效" : ""))
-          }
-          await load(true)
-          const refreshed = await api("/plugins/dependencies", { plugins: [] })
-          setDepInfo(refreshed)
-          setDepPick(defaultDepPicks(refreshed))
-        } catch (e) {
-          setDepError(String((e && e.message) || e))
-        } finally {
-          setDepBusy("")
         }
+        const latest = await load(true)
+        let refreshed = null
+        try {
+          refreshed = await api("/plugins/dependencies", { plugins: [] })
+          setDepInfo(refreshed)
+        } catch (e) {
+          setDepInfo((prev) => (prev ? { ...prev } : prev))
+        }
+        if (failed.length > 0) {
+          setDepError("禁用失败：" + failed.join("；"))
+        } else {
+          setMsg("已禁用 " + list.length + " 个插件 · 重启 DSH 后生效")
+          const remaining = problemPluginsOf(refreshed || depInfo, latest || data).length
+          if (closeAfter || remaining === 0) {
+            setDepInfo(null)
+            setDepError("")
+          }
+        }
+        setDepBusy("")
       }
+      const depProblemPlugins = problemPluginsOf(depInfo, data)
+      const depAllNames = depProblemPlugins.map((plugin) => plugin.name)
+      const depDisableLabel = depAllNames.length > 1 ? "全部禁用" : "禁用"
 
       useEffect(() => {
         // 刚看过（20 秒内）就直接用缓存，避免每次切回来都打一次请求
@@ -4030,7 +4091,7 @@ window.__ModuleLoader__.load({
             if (!res.ok) return
             const body = await res.json()
             const list = body && Array.isArray(body.jobs) ? body.jobs : []
-            const running = list.some((job) => job && job.status === "running" && ["install", "update", "reinstall", "backup"].includes(job.kind))
+            const running = list.some((job) => job && job.status === "running" && ["install", "update", "reinstall", "remove", "backup"].includes(job.kind))
             if (alive && !running) {
               // 任务刚结束：先按磁盘上的真实版本重读一次，再判断「哪些是真更新了、哪些还留在可更新里」
               setWatching(false)
@@ -4054,15 +4115,20 @@ window.__ModuleLoader__.load({
                   return { ...prev, items, counts: { ...(prev.counts || {}), updatable } }
                 })
               }
-              await load(true)
+              const fresh = await load(true)
               if (checkDone) {
                 const found = checkDone.data.updates
-                if (found.length) {
+                const autoCheck = checkDone.data.auto === true
+                const target = updateReminderTargets(found, fresh && Array.isArray(fresh.items) ? fresh.items : (data && data.items))
+                if (target.remind.length) {
                   const srcNote = checkDone.data.registry ? "（更新来源：插件市场目录 + npm registry）" : ""
-                  setMsg("查到 " + found.length + " 个可更新：" + found.slice(0, 4).map((it) => it.name + " → " + it.latestVersion).join("、") + (found.length > 4 ? " 等" : "") + srcNote)
-                  setTab("update")
+                  const skipped = !autoCheck && target.silent ? "（另有 " + target.silent + " 个已禁用或按路径装的插件未提醒）" : ""
+                  setMsg("查到 " + target.remind.length + " 个可更新：" + target.remind.slice(0, 4).map((it) => it.name + " → " + it.latestVersion).join("、") + (target.remind.length > 4 ? " 等" : "") + skipped + srcNote)
+                  // 查到更新也只更新提示与栏上的数字，不自动跳到「可更新」栏，由用户自己决定什么时候看
+                } else if (target.total > 0 && !autoCheck) {
+                  setMsg("查完了：" + target.silent + " 个可更新项都属于已禁用或按路径安装的插件，默认不提醒")
                 } else {
-                  setMsg("查完了，都是最新版")
+                  if (!(target.total > 0 && autoCheck)) setMsg("查完了，都是最新版")
                 }
                 setChecking(false)
               } else if (checkStopped && checking) {
@@ -4091,7 +4157,7 @@ window.__ModuleLoader__.load({
             if (!res.ok) return
             const body = await res.json()
             const list = body && Array.isArray(body.jobs) ? body.jobs : []
-            const running = list.some((job) => job && job.status === "running" && ["install", "update", "reinstall", "backup"].includes(job.kind))
+            const running = list.some((job) => job && job.status === "running" && ["install", "update", "reinstall", "remove", "backup"].includes(job.kind))
             if (alive && running) setWatching(true)
           } catch { /* 读不到就算了，不影响列表 */ }
         })()
@@ -4113,48 +4179,54 @@ window.__ModuleLoader__.load({
       }, [])
 
       const toggle = async (item) => {
-        setBusy(item.name)
+        const pendingKey = "toggle:" + item.name
+        if (pending[pendingKey]) return
+        markPending(pendingKey, true)
         setError("")
         setMsg("")
         const want = !item.enabled
         try {
-          // 优先交给插件市场：/dsh-market/toggle 是热挂载/热卸载，当场生效、state.json 也由它自己保证一致。
-          // 市场没装、被停用或拒绝时，退回我们自己的写入（配置层 + 停用名单），那条路需要重启。
-          let live = false
-          let marketNote = ""
-          const testModeOn = props.status && props.status.testMode === true
-          try {
-            if (testModeOn) throw new Error("测试模式：只走流程")
-            const res = await fetch("/dsh-market/toggle", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ name: item.name, enabled: want }),
-            })
-            const body = await res.json().catch(() => null)
-            if (!res.ok) throw new Error((body && (body.error || body.reason)) || "HTTP " + res.status)
-            live = true
-            marketNote = body && body.restart === true ? " · 市场说这条要重启才彻底生效" : ""
-          } catch (marketError) {
-            marketNote = " · 市场没收下这次改动（" + String((marketError && marketError.message) || marketError) + "）"
-          }
-          // 不管市场有没有热切换成功，都再写一遍我们这边的名单与配置层：
-          // 市场的热切换只保证「当场生效」，重启后要不要它，得靠落盘的那份名单。
+          // 启停只走后端这一条路：先同步宿主插件管理（不兼容/受保护的会被拒绝），再写配置层与停用名单。
+          // 不再先调插件市场的 /dsh-market/toggle，避免市场已经热挂载、后端却拒绝时两处状态对不上。
           const saved = await api("/plugins/toggle", { name: item.name, enabled: want })
           const notes = Array.isArray(saved.notes) && saved.notes.length ? "（" + saved.notes.join("；") + "）" : ""
-          setMsg(item.name + " 已" + (want ? "启用" : "停用") + (live ? " · 当场生效" : "") + marketNote + notes + (live ? "" : " · 重启 DSH 后生效"))
+          const hostNote = saved.hostSynced ? " · 已同步宿主插件状态" : ""
+          const restartNote = saved.restartRequired ? " · 重启 DSH 后生效" : ""
+          const healthNote = want && saved.health && Array.isArray(saved.health.issues) && saved.health.issues.length
+            ? " · 检测到兼容问题：" + saved.health.issues.map((issue) => issue.label || issue.code || "未知问题").join("、")
+            : ""
+          setMsg(item.name + " 已" + (want ? "启用" : "停用") + hostNote + notes + restartNote + healthNote)
           await load(true)
         } catch (e) {
           setError(String((e && e.message) || e))
         } finally {
-          setBusy("")
+          markPending(pendingKey, false)
         }
       }
 
-      const reveal = async (item) => {
+      const removeItem = async (item) => {
+        if (item.isDirect === false) {
+          setError(item.name + " 是别的插件的子包，要删请删除父插件")
+          return
+        }
+        const pendingKey = "remove:" + item.name
+        if (pending[pendingKey]) return
+        const yes = typeof window !== "undefined" && typeof window.confirm === "function"
+          ? window.confirm("确定删除插件「" + (item.title || item.name) + "」？\n\n" + item.name + " 会从本机卸载并清理它的配置条目，重启 DSH 后生效。")
+          : true
+        if (!yes) return
+        markPending(pendingKey, true)
+        setError("")
+        setMsg("")
         try {
-          await api("/plugins/reveal", { name: item.name })
+          const res = await withAgentConfirm((extra) => api("/plugins/remove", { name: item.name, ...extra }), "删除插件")
+          setMsg("已开始删除 " + item.name + "：进度在悬浮窗里，删完要重启 DSH 生效")
+          if (res && res.job) setWatching(true)
+          await load(true)
         } catch (e) {
           setError(String((e && e.message) || e))
+        } finally {
+          markPending(pendingKey, false)
         }
       }
 
@@ -4169,24 +4241,10 @@ window.__ModuleLoader__.load({
         })
       }
 
-      // 服务端在「有 agent 正在运行」时会回 409；这里问一句，确认后带上标记重发。
-      // 跟插件市场同一个规矩：不强行打断，先让人知道。
-      const withAgentConfirm = async (run, what) => {
-        try {
-          return await run({})
-        } catch (e) {
-          const payload = (e && e.data) || null
-          if (!e || e.status !== 409 || !payload || payload.agentsBusy !== true) throw e
-          const list = (payload.runningAgents || []).join("、") || "有 agent"
-          const yes = window.confirm("有 agent 正在运行（" + list + "）。\n" + what + "会替换插件文件，可能打断它。\n\n仍然继续？")
-          if (!yes) throw new Error("已取消：等你确认了再" + what)
-          return await run({ confirmAgentsRunning: true })
-        }
-      }
-
       const startBulk = async () => {
         if (!askBulk) return
-        setBusy("bulk")
+        if (pending.bulk) return
+        markPending("bulk", true)
         setError("")
         setMsg("")
         try {
@@ -4198,14 +4256,16 @@ window.__ModuleLoader__.load({
         } catch (e) {
           setError(String((e && e.message) || e))
         } finally {
-          setBusy("")
+          markPending("bulk", false)
         }
       }
 
       // 单个插件的「更新」：和批量更新走同一条后端通道（不卸载、保留配置与启停状态），
       // 停用的插件也能单独更新，不会再落进「重装」弹窗。
       const startUpdateOne = async (item) => {
-        setBusy(item.name)
+        const pendingKey = "update:" + item.name
+        if (pending[pendingKey]) return
+        markPending(pendingKey, true)
         setError("")
         setMsg("")
         try {
@@ -4216,7 +4276,7 @@ window.__ModuleLoader__.load({
         } catch (e) {
           setError(String((e && e.message) || e))
         } finally {
-          setBusy("")
+          markPending(pendingKey, false)
         }
       }
 
@@ -4240,10 +4300,13 @@ window.__ModuleLoader__.load({
             return
           }
           const found = Array.isArray(res.updates) ? res.updates : []
-          await load(true)
-          if (found.length) {
-            setMsg("查到 " + found.length + " 个可更新：" + found.slice(0, 4).map((it) => it.name + " → " + it.latestVersion).join("、") + (found.length > 4 ? " 等" : "") + " · 到「可更新」那一栏点一键更新")
-            setTab("update")
+          const fresh = await load(true)
+          const target = updateReminderTargets(found, fresh && Array.isArray(fresh.items) ? fresh.items : (data && data.items))
+          if (target.remind.length) {
+            const skipped = target.silent ? "（另有 " + target.silent + " 个已禁用或按路径装的插件未提醒）" : ""
+            setMsg("查到 " + target.remind.length + " 个可更新：" + target.remind.slice(0, 4).map((it) => it.name + " → " + it.latestVersion).join("、") + (target.remind.length > 4 ? " 等" : "") + skipped + " · 到「可更新」那一栏查看")
+          } else if (target.total > 0) {
+            if (manual) setMsg("查完了：" + target.silent + " 个可更新项都属于已禁用或按路径安装的插件，默认不提醒")
           } else {
             setMsg(manual ? "查完了，都是最新版" : "已自动检查：都是最新版")
           }
@@ -4256,25 +4319,39 @@ window.__ModuleLoader__.load({
 
       const bulkGroup = async (group, enabled) => {
         const key = group || ""
+        const pendingKey = "group:" + key
+        if (pending[pendingKey]) return
         const targets = data.items.filter((item) => (item.group || "") === key && item.isDirect !== false && item.enabled !== enabled)
         if (!targets.length) {
           setMsg("「" + (group || "未分组") + "」里没有需要" + (enabled ? "启用" : "停用") + "的插件")
           return
         }
-        setBulk({ group, enabled, total: targets.length, done: 0 })
+        markPending(pendingKey, true)
+        setBulk((prev) => ({ ...prev, [key]: { group, enabled, total: targets.length, done: 0 } }))
         const failed = []
-        for (const item of targets) {
-          try {
-            const saved = await api("/plugins/toggle", { name: item.name, enabled })
-            if (saved && saved.ok === false) failed.push(item.name)
-          } catch (e) {
-            failed.push(item.name + "（" + String((e && e.message) || e) + "）")
+        try {
+          for (const item of targets) {
+            try {
+              const saved = await api("/plugins/toggle", { name: item.name, enabled })
+              if (saved && saved.ok === false) failed.push(item.name)
+            } catch (e) {
+              failed.push(item.name + "（" + String((e && e.message) || e) + "）")
+            }
+            setBulk((prev) => {
+              const row = prev[key]
+              return row ? { ...prev, [key]: { ...row, done: row.done + 1 } } : prev
+            })
           }
-          setBulk((prev) => (prev ? { ...prev, done: prev.done + 1 } : prev))
+          setMsg("「" + (group || "未分组") + "」已" + (enabled ? "启用" : "停用") + " " + (targets.length - failed.length) + " 个" + (failed.length ? "，失败 " + failed.length + " 个：" + failed.slice(0, 3).join("、") : "") + " · 重启 DSH 后全部生效")
+          await load(true)
+        } finally {
+          markPending(pendingKey, false)
+          setBulk((prev) => {
+            const next = { ...prev }
+            delete next[key]
+            return next
+          })
         }
-        setBulk(null)
-        setMsg("「" + (group || "未分组") + "」已" + (enabled ? "启用" : "停用") + " " + (targets.length - failed.length) + " 个" + (failed.length ? "，失败 " + failed.length + " 个：" + failed.slice(0, 3).join("、") : "") + " · 重启 DSH 后全部生效")
-        await load(true)
       }
 
       const startReinstall = async () => {
@@ -4282,7 +4359,9 @@ window.__ModuleLoader__.load({
         const item = ask.item
         // 按路径装的插件没有「市场版」这一说：重装就是重读那份目录
         const version = item.installSpec ? "" : ask.mode === "current" ? item.version : (item.latestVersion || item.version)
-        setBusy(item.name)
+        const pendingKey = "reinstall:" + item.name
+        if (pending[pendingKey]) return
+        markPending(pendingKey, true)
         setError("")
         setMsg("")
         try {
@@ -4295,7 +4374,7 @@ window.__ModuleLoader__.load({
         } catch (e) {
           setError(String((e && e.message) || e))
         } finally {
-          setBusy("")
+          markPending(pendingKey, false)
         }
       }
 
@@ -4449,7 +4528,7 @@ window.__ModuleLoader__.load({
           h("div", { style: { display: "flex", gap: "5px", flexWrap: "wrap", alignItems: "center" } },
             h("span", {
               // 停用要说清是哪一层关的：市场名单 / 配置层 cordis.patch.yml，排查时省得猜
-              title: item.enabled ? "" : item.bundleDisabled ? "停用原因：不在 dsh.profile.bundles 里（宿主不会加载它）" : item.configDisabled ? "停用原因：配置层 cordis.patch.yml 的 disabled: true" : "停用原因：插件市场的停用名单",
+              title: item.enabled ? (item.hostManaged ? "宿主插件管理：已启用" : "") : item.bundleDisabled ? "停用原因：不在 dsh.profile.bundles 里（宿主不会加载它）" : item.configDisabled ? "停用原因：配置层 cordis.patch.yml 的 disabled: true" : "停用原因：插件市场的停用名单",
             }, chipTag(item.enabled ? "启用" : "禁用", item.enabled ? "var(--mp-ok, var(--dsw-alias-state-success-primary, #2bb673))" : "var(--mp-muted, var(--dsw-alias-label-tertiary, #8b8f99))")),
             item.source === "market"
               ? chipTag("市场", "var(--mp-primary, #4C7DF0)")
@@ -4466,10 +4545,10 @@ window.__ModuleLoader__.load({
           item.followParent === true
             ? h("span", { style: { ...hint, alignSelf: "center" } }, item.staleVersion ? "随主包更新（有新版 " + item.latestVersion + "）" : "随主包更新")
             : null,
-          item.followParent === true ? null : (item.hasUpdate ? actionBtn("更新", () => startUpdateOne(item), { primary: true, disabled: busy !== "", title: "更新到插件市场最新版本 " + item.latestVersion + "（不卸载、保留配置与当前启停状态）" }) : null),
-          item.followParent === true ? null : actionBtn("重装", () => openAsk(item, item.latestVersion && item.hasUpdate ? "latest" : "current"), { disabled: busy !== "", title: "先卸载再安装；可以选要不要保留本机配置" }),
-          item.isDirect === false ? null : actionBtn(item.enabled ? "禁用" : "启用", () => toggle(item), { disabled: busy !== "", danger: item.enabled, title: "写下停用状态，下次启动 DSH 生效" }),
-          actionBtn("目录", () => reveal(item), { title: "在资源管理器里打开这个插件的目录" })))
+        item.followParent === true ? null : (item.hasUpdate ? actionBtn("更新", () => startUpdateOne(item), { primary: true, disabled: Boolean(pending["update:" + item.name]), title: "更新到插件市场最新版本 " + item.latestVersion + "（不卸载、保留配置与当前启停状态）" }) : null),
+        item.followParent === true ? null : actionBtn("重装", () => openAsk(item, item.latestVersion && item.hasUpdate ? "latest" : "current"), { disabled: Boolean(pending["reinstall:" + item.name]), title: "先卸载再安装；可以选要不要保留本机配置" }),
+        item.isDirect === false ? null : actionBtn(item.enabled ? "禁用" : "启用", () => toggle(item), { disabled: Boolean(pending["toggle:" + item.name]), danger: item.enabled, title: "同步宿主插件管理状态，并写入配置层与停用名单" }),
+        item.isDirect === false ? null : actionBtn("删除", () => removeItem(item), { danger: true, disabled: Boolean(pending["remove:" + item.name]), title: "卸载并删除这个插件（含清理本机配置条目）；子包请删除父插件" })))
 
       // 父项 + 它名下的子包：子包永远缩进在父项下面这一条虚线框里，收起时整组不画。
       const managerBlock = (item) => {
@@ -4499,7 +4578,7 @@ window.__ModuleLoader__.load({
             : null,
           h("div", { style: { ...row, justifyContent: "flex-end" } },
             actionBtn("取消", () => setAskBulk(null)),
-            actionBtn("开始更新", startBulk, { primary: true, disabled: busy !== "" }))))
+        actionBtn("开始更新", startBulk, { primary: true, disabled: Boolean(pending.bulk) }))))
         : null
 
       const zoomBox = zoomIcon ? h("div", {
@@ -4511,10 +4590,10 @@ window.__ModuleLoader__.load({
           h("span", { style: { color: "var(--mp-on-primary, #fff)", fontSize: "12.5px" } }, zoomIcon.name + " · 点任意处关闭")))
         : null
 
-      // 缺失前置依赖详情弹窗：按插件分组；每一行标明「本机未安装」还是「已安装但版本不够高」
+      // 插件问题详情弹窗：按有问题插件展示该插件自身的问题，每项右侧可立即禁用
       const depsBox = (depInfo || depError) ? h("div", {
         style: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.42)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 4200 },
-        onClick: (event) => { if (event && event.target === event.currentTarget) { setDepInfo(null); setDepError(""); setDepMsg("") } },
+        onClick: (event) => { if (event && event.target === event.currentTarget) { setDepInfo(null); setDepError("") } },
       },
         h("div", {
           style: {
@@ -4524,97 +4603,49 @@ window.__ModuleLoader__.load({
           },
         },
           h("div", { style: { ...row, justifyContent: "space-between" } },
-            h("div", { style: strong }, "缺失前置依赖"),
+            h("div", { style: strong }, "插件问题详情"),
             h("button", {
               type: "button",
               style: { ...chipBtn, padding: "2px 9px" },
-              onClick: () => { setDepInfo(null); setDepError(""); setDepMsg("") },
+              onClick: () => { setDepInfo(null); setDepError("") },
             }, "关闭")),
-          depInfo && depInfo.totals
-            ? h("div", { style: hint },
-              "本机未安装 " + (Number(depInfo.totals.missing) || 0) + " 项 · 已安装但版本不够高 " + (Number(depInfo.totals.versionMismatch) || 0) + " 项（按插件列出，共 " + (Number(depInfo.totals.plugins) || 0) + " 个插件受影响）")
-            : null,
           depError ? h(Notice, { tone: "bad" }, depError) : null,
-          depMsg ? h(Notice, { tone: "ok" }, depMsg) : null,
-          depBusy === "load" && (!depInfo || depInfo.loading)
-            ? h("div", { style: hint }, "正在读取各插件声明的前置依赖…")
-            : depInfo
-              ? h("div", { style: { display: "flex", flexDirection: "column", gap: "8px", overflowY: "auto", minHeight: 0, paddingRight: "2px" } },
-                (depInfo.plugins || []).length === 0
-                  ? h("div", { style: hint }, "本机插件没有缺失或版本不足的前置依赖。")
-                  : (depInfo.plugins || []).map((plugin) => {
-                    const problems = plugin.problems || []
-                    const optionalMissing = plugin.optionalMissing || []
-                    return h("div", {
-                      key: "dep-" + plugin.name,
-                      style: {
-                        border: "1px solid var(--mp-line, var(--dsw-alias-border-l2))", borderRadius: "8px", padding: "9px 10px",
-                        display: "flex", flexDirection: "column", gap: "5px",
+          depProblemPlugins.length > 0
+            ? h("div", { style: { display: "flex", flexDirection: "column", gap: "8px", overflowY: "auto", minHeight: 0, paddingRight: "2px" } },
+              depProblemPlugins.map((plugin) => {
+                const disabling = depBusy === "disable"
+                return h("div", {
+                  key: "dep-" + plugin.name,
+                  style: {
+                    border: "1px solid var(--mp-line, var(--dsw-alias-border-l2))", borderRadius: "8px", padding: "9px 10px",
+                    display: "flex", gap: "8px", alignItems: "flex-start", justifyContent: "space-between",
+                  },
+                },
+                  h("div", { style: { display: "flex", flexDirection: "column", gap: "5px", minWidth: 0, flex: 1 } },
+                    h("div", { style: { display: "flex", gap: "6px", alignItems: "baseline", flexWrap: "wrap" } },
+                      h("span", { style: { ...strong, fontSize: "13px" } }, plugin.title || plugin.name),
+                      plugin.title && plugin.title !== plugin.name ? h("span", { style: hint }, "| " + plugin.name) : null,
+                      h("span", { style: mono }, plugin.version || "")),
+                    plugin.issues.map((issue, index) => {
+                      const color = issue.severity === "warn" ? "var(--mp-warn, #b45309)" : "var(--mp-danger, #e5484d)"
+                      return h("div", {
+                        key: plugin.name + "-issue-" + index,
+                        style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap", fontSize: "12px" },
                       },
-                    },
-                      h("div", { style: { display: "flex", gap: "6px", alignItems: "baseline", flexWrap: "wrap" } },
-                        h("span", { style: { ...strong, fontSize: "13px" } }, plugin.title || plugin.name),
-                        plugin.title ? h("span", { style: hint }, "| " + plugin.name) : null,
-                        h("span", { style: mono }, plugin.version || "")),
-                      problems.map((problem) => {
-                        const key = depKey(plugin.name, problem.peer)
-                        const isMismatch = problem.status === "version-mismatch"
-                        const statusText = isMismatch ? "版本不足（已安装）" : "本机未安装"
-                        const statusColor = isMismatch ? "var(--mp-warn, #ff9b52)" : "var(--mp-danger, #e5484d)"
-                        const focused = depFocusPeer && depFocusPeer === problem.peer
-                        return h("label", {
-                          key: key,
+                        h("span", {
                           style: {
-                            display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap", fontSize: "12px",
-                            padding: "3px 5px", borderRadius: "6px", cursor: depBusy === "fix" ? "default" : "pointer",
-                            border: focused ? "1px solid var(--mp-danger, #e5484d)" : "1px solid transparent",
+                            fontSize: "11px", lineHeight: "18px", padding: "0 7px", borderRadius: "999px",
+                            color: "var(--mp-on-danger, #fff)", background: color, whiteSpace: "nowrap",
                           },
-                        },
-                          h("input", {
-                            type: "checkbox",
-                            checked: Boolean(depPick[key]),
-                            disabled: depBusy === "fix",
-                            onChange: () => toggleDep(plugin.name, problem.peer),
-                          }),
-                          h("span", {
-                            style: {
-                              fontSize: "11px", lineHeight: "18px", padding: "0 7px", borderRadius: "999px",
-                              color: "var(--mp-on-danger, #fff)", background: statusColor, whiteSpace: "nowrap",
-                            },
-                          }, statusText),
-                          h("span", { style: mono }, problem.peer),
-                          h("span", { style: hint }, "需要 " + (problem.range || "任意版本")),
-                          isMismatch
-                            ? h("span", { style: { ...hint, color: "var(--mp-warn, #ff9b52)" } }, "本机已装 " + (problem.installedVersion || "?") + "，只差版本，不是没装")
-                            : null,
-                          problem.optional ? h("span", { style: hint }, "（可选前置）") : null)
-                      }),
-                      (Number(plugin.satisfiedCount) || 0) + (Number(plugin.hostProvidedCount) || 0) > 0
-                        ? h("div", { style: { ...hint, fontSize: "11.5px" } },
-                          "其余前置：" + (Number(plugin.satisfiedCount) || 0) + " 个已满足"
-                          + ((Number(plugin.hostProvidedCount) || 0) > 0 ? "，" + plugin.hostProvidedCount + " 个由宿主自带（不提示、不安装）" : ""))
-                        : null,
-                      optionalMissing.length > 0
-                        ? h("div", { style: { ...hint, fontSize: "11.5px" } },
-                          "可选前置未安装（不影响运行，不列入缺失）：" + optionalMissing.map((row) => row.peer + (row.range ? " " + row.range : "")).join("、"))
-                        : null)
-                  }))
-              : null,
-          depInfo && depInfo.notes
-            ? h("div", { style: { display: "flex", flexDirection: "column", gap: "2px", padding: "7px 9px", borderRadius: "8px", background: "var(--mp-soft, rgba(128,128,128,0.08))" } },
-              depInfo.notes.missing ? h("div", { style: hint }, "· " + depInfo.notes.missing) : null,
-              depInfo.notes.versionMismatch ? h("div", { style: hint }, "· " + depInfo.notes.versionMismatch) : null,
-              depInfo.notes.optional ? h("div", { style: hint }, "· " + depInfo.notes.optional) : null,
-              depInfo.notes.hostProvided ? h("div", { style: hint }, "· " + depInfo.notes.hostProvided) : null)
+                        }, issue.label),
+                        issue.text ? h("span", { style: { wordBreak: "break-word" } }, issue.text) : null)
+                    })),
+                  actionBtn(disabling ? "正在禁用…" : "立即禁用", () => disableProblemPlugins([plugin.name], false), { danger: true, disabled: depBusy !== "", title: "立即禁用 " + plugin.name })
+                )
+              }))
             : null,
           h("div", { style: { ...row, justifyContent: "flex-end", flexWrap: "wrap" } },
-            depInfo && (depInfo.plugins || []).length > 0
-              ? actionBtn("全选", () => setDepPick(defaultDepPicks(depInfo)), { disabled: depBusy === "fix" })
-              : null,
-            actionBtn("关闭", () => { setDepInfo(null); setDepError(""); setDepMsg("") }),
-            depInfo && (depInfo.plugins || []).length > 0
-              ? actionBtn(depBusy === "fix" ? "正在补齐…" : "一键补齐已选 (" + depSelections.length + ")", fixDeps, { primary: true, disabled: depBusy !== "" || depSelections.length === 0 })
-              : null)))
+            actionBtn(depBusy === "disable" ? "正在禁用…" : depDisableLabel, () => disableProblemPlugins(depAllNames, true), { primary: true, danger: true, disabled: depBusy !== "" || depAllNames.length === 0 }))))
         : null
 
       const askBox = ask ? h("div", {
@@ -4638,7 +4669,7 @@ window.__ModuleLoader__.load({
           h("div", { style: hint }, ask.keepConfig ? "保留配置：只换插件本体，设置不动。" : "不保留配置：插件在 cordis.patch.yml 里的条目会被删掉，回到默认设置。"),
           h("div", { style: { ...row, justifyContent: "flex-end" } },
             actionBtn("取消", () => setAsk(null)),
-            actionBtn("开始重装", startReinstall, { primary: true, disabled: busy !== "" }))))
+        actionBtn("开始重装", startReinstall, { primary: true, disabled: Boolean(pending["reinstall:" + (ask && ask.item ? ask.item.name : "")]) }))))
         : null
 
       return h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
@@ -4669,7 +4700,11 @@ window.__ModuleLoader__.load({
               fontWeight: tab === entry.id ? 600 : 400,
             },
           }, entry.label + " (" + tabCount(entry.id) + ")")),
-          data && data.marketPresent === false ? h("span", { style: { ...hint, marginLeft: "auto" } }, "没装插件市场也能开关，只是停用写进配置层") : null,
+          (data && data.marketPresent === false) || props.dirBtn
+            ? h("div", { style: { marginLeft: "auto", display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" } },
+              data && data.marketPresent === false ? h("span", { style: hint }, "没装插件市场也能开关，只是停用写进配置层") : null,
+              props.dirBtn || null)
+            : null,
           // 「检查更新 / 一键更新」占满一整行、靠左：悬浮窗常驻右上角，放页签行尾会被它盖住
           data && tab === "update"
             ? h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", flexBasis: "100%", marginTop: "2px" } },
@@ -4688,11 +4723,11 @@ window.__ModuleLoader__.load({
                 ? h("button", {
                   type: "button",
                   style: {
-                    height: "26px", padding: "0 12px", borderRadius: "999px", cursor: busy === "" ? "pointer" : "default",
+        height: "26px", padding: "0 12px", borderRadius: "999px", cursor: pending.bulk ? "default" : "pointer",
                     fontFamily: "inherit", fontSize: "12.5px", fontWeight: 600,
                     border: "1px solid var(--mp-primary, #2f6bf3)", background: "var(--mp-primary, #2f6bf3)", color: "var(--mp-on-primary, #fff)",
                   },
-                  disabled: busy !== "",
+        disabled: Boolean(pending.bulk),
                   title: "更新这 " + bulkReady.length + " 个插件（停用的、按路径装的不在内）",
                   onClick: () => setAskBulk({ names: bulkReady.map((item) => item.name) }),
                 }, "一键更新 (" + bulkReady.length + ")")
@@ -4735,7 +4770,7 @@ window.__ModuleLoader__.load({
                     color: "var(--mp-danger, #e5484d)", border: "1px solid var(--mp-danger, #e5484d)", background: "transparent",
                   },
                   title: "查看这些插件具体缺哪些前置依赖，以及本机是没装还是版本不够高",
-                  onClick: () => openDeps((group.dependencies && group.dependencies[0] && group.dependencies[0].peer) || (group.dependency && group.dependency.peer) || ""),
+                  onClick: () => openDeps(),
                 }, "查看详情")
                 : null)),
           )
@@ -4764,19 +4799,19 @@ window.__ModuleLoader__.load({
                         canEnable > 0
                           ? groupAction("全部启用", canEnable, () => bulkGroup(key, true), {
                             title: "把这一组里还没启用的 " + canEnable + " 个插件打开；子包跟着父插件走，不单独开关",
-                            disabled: Boolean(bulk),
+                            disabled: Boolean(pending["group:" + key]),
                           })
                           : null,
                         canDisable > 0
                           ? groupAction("全部禁用", canDisable, () => bulkGroup(key, false), {
                             title: "把这一组里已启用的 " + canDisable + " 个插件关掉；子包跟着父插件走，不单独开关",
                             danger: true,
-                            disabled: Boolean(bulk),
+                            disabled: Boolean(pending["group:" + key]),
                           })
                           : null)
                     })(),
-                    bulk && (bulk.group || "") === (section.key === "__ungrouped" ? "" : section.key)
-                      ? h("span", { style: hint }, "进行中 " + bulk.done + "/" + bulk.total)
+                    bulk[section.key === "__ungrouped" ? "" : section.key]
+                      ? h("span", { style: hint }, "进行中 " + bulk[section.key === "__ungrouped" ? "" : section.key].done + "/" + bulk[section.key === "__ungrouped" ? "" : section.key].total)
                       : null)
                   : null,
                 section.label && collapsed[section.key] ? null : section.rows.map(managerBlock)))),
@@ -4913,7 +4948,7 @@ window.__ModuleLoader__.load({
         setInstalling(item.name)
         setInstallMsg("")
         try {
-          const data = await api("/plugin/install", { name: item.name, version: item.version || "" })
+          const data = await withAgentConfirm((extra) => api("/plugin/install", { name: item.name, version: item.version || "", ...extra }), "安装这个插件")
           if (data && data.ok) {
             const wasUpdate = item.installed && item.updateAvailable
             setInstallMsg((wasUpdate ? "已更新：" : "已装好：") + item.name + (data.restartRequired ? "（重启 DSH 后生效）" : "（已生效）"))
@@ -6025,8 +6060,37 @@ window.__ModuleLoader__.load({
       const pressUnlagNow = async () => {
         setUnlagMsg("正在让解除卡顿整理…")
         try {
-          const data = await pressUnlag()
-          const status = data && (data.status || data.verdict)
+          let data = await pressUnlag()
+          let status = data && (data.status || data.verdict)
+          // 仍在应用：轮询它的 /state 看 operation 收尾，避免只显示一个英文 applying
+          if (status === "applying") {
+            setUnlagMsg("解除卡顿：正在应用插件更新…")
+            for (let i = 0; i < 30; i += 1) {
+              await new Promise((resolve) => setTimeout(resolve, 1000))
+              const state = await detectUnlag()
+              const op = state && state.operation
+              if (op && typeof op.status === "string" && op.status !== "applying") { data = op; status = op.status; break }
+            }
+          }
+          const pendingCount = Array.isArray(data && data.pending) ? data.pending.length : Number((data && data.pending) || 0)
+          const restartReason = data && typeof data.restartReason === "string" ? data.restartReason : (data && typeof data.restart === "string" ? data.restart : "")
+          const healthUnknown = data && data.healthReadable === false
+          if (status === "done" && pendingCount === 0 && !restartReason && !healthUnknown && data && data.restartOnly !== true) {
+            setUnlagMsg("解除卡顿：已整理并应用，正在刷新界面…")
+            setTimeout(() => { try { window.location.reload() } catch (e) { /* 刷新不了就保留提示 */ } }, 600)
+            return
+          }
+          if (status === "done" && pendingCount === 0 && !restartReason && !healthUnknown && data && data.restartOnly === true) {
+            setUnlagMsg("解除卡顿：已整理并应用；部分包映射需要重开 DSH 才彻底生效")
+            return
+          }
+          if (status === "done" && pendingCount > 0) { setUnlagMsg("解除卡顿：已整理，但有 " + pendingCount + " 个插件需要重新打开 DSH 才生效"); return }
+          if (status === "done" && restartReason) { setUnlagMsg("解除卡顿：已整理，需重开 DSH 才生效（" + restartReason + "）"); return }
+          if (status === "done" && healthUnknown) { setUnlagMsg("解除卡顿：更新已完成，但宿主健康状态读不到，未自动刷新页面；请手动刷新或重开 DSH"); return }
+          if (status === "restart") { setUnlagMsg("解除卡顿：有插件需要重新打开 DSH 才能应用"); return }
+          if (status === "off") { setUnlagMsg("解除卡顿的「重载插件」开关是关的：请到它的设置里打开"); return }
+          if (status === "failed") { setUnlagMsg("解除卡顿：整理失败，详情看 ~/.dsh/unlag-reload.log"); return }
+          if (status === "applying") { setUnlagMsg("解除卡顿：仍在应用，稍等一会儿再点一次或看进度"); return }
           setUnlagMsg(status ? ("解除卡顿：" + status) : "已请求，稍等一下看结果")
         } catch (e) {
           setUnlagMsg((e && e.message) || String(e))
@@ -6063,6 +6127,7 @@ window.__ModuleLoader__.load({
       const [refreshedAt, setRefreshedAt] = useState(0)
       const [refreshMsg, setRefreshMsg] = useState("")
       const [refreshNote, setRefreshNote] = useState("")
+      const [openingDir, setOpeningDir] = useState(false)
       // 刷新只管整合包自己：重读本插件看到的状态，再把三个面板重挂一次让它们各自重新取数。
       // 不碰别的插件，也不调「解除卡顿」——那个插件有自己的按钮，各管各的。
       const doRefresh = async () => {
@@ -6083,11 +6148,49 @@ window.__ModuleLoader__.load({
       const gen = props.gen || 0
       const refreshBtn = h("button", {
         type: "button",
-        style: chipBtn,
+        style: { ...chipBtn, whiteSpace: "nowrap", flexShrink: 0, minWidth: "54px", textAlign: "center", ...(refreshing ? { opacity: 0.6 } : null) },
         disabled: refreshing,
-        title: "只刷新整合包自己：重新读一遍插件列表、市场目录与进度窗，再把三个面板重挂一次；不调用别的插件",
+        title: "只刷新整合包自己：重新读一遍插件列表、市场目录与进度窗，再把三个面板重挂一次；不调用别的插件"
+          + (refreshing ? " · 正在刷新…" : refreshMsg ? " · " + refreshMsg : refreshNote ? " · 已刷新" : ""),
         onClick: doRefresh,
-      }, refreshing ? "刷新中…" : (refreshMsg ? "刷新失败" : refreshedAt ? "刷新 ✓" : "刷新"))
+      }, "刷新")
+      // 统一查看所有插件所在的目录：一次打开 profile/node_modules，不用逐个点
+      const openPluginsDir = async () => {
+        if (openingDir) return
+        setOpeningDir(true)
+        try {
+          const res = await api("/plugins/reveal-root", {})
+          setRefreshMsg("")
+          setRefreshNote("已打开插件目录" + (res && res.dir ? "：" + res.dir : ""))
+          setRefreshedAt(Date.now())
+        } catch (e) {
+          setRefreshNote("")
+          setRefreshMsg("打开插件目录失败：" + String((e && e.message) || e))
+          setRefreshedAt(Date.now())
+        } finally {
+          setOpeningDir(false)
+        }
+      }
+      const dirBtn = h("button", {
+        type: "button",
+        style: { ...chipBtn, whiteSpace: "nowrap", flexShrink: 0, ...(openingDir ? { opacity: 0.6 } : null) },
+        disabled: openingDir,
+        title: "在资源管理器里打开本机所有插件的统一安装目录（profile/node_modules）",
+        onClick: openPluginsDir,
+      }, "查看插件目录")
+      // 刷新结果用固定定位浮层提示，不往标签行里塞文字，避免按钮被挤到下一行
+      const refreshToast = (refreshNote || refreshMsg)
+        ? h("div", {
+          style: {
+            position: "fixed", top: "14px", left: "50%", transform: "translateX(-50%)", zIndex: 5100,
+            padding: "6px 12px", borderRadius: "999px", pointerEvents: "none",
+            background: "var(--mp-card, var(--dsw-alias-bg-layer-1, #fff))",
+            color: refreshMsg ? "var(--mp-danger, #e5484d)" : "var(--mp-text, var(--dsw-alias-label-primary))",
+            border: "1px solid " + (refreshMsg ? "var(--mp-danger, #e5484d)" : "var(--mp-line, var(--dsw-alias-border-l2))"),
+            boxShadow: "0 6px 18px rgba(0,0,0,0.18)", fontSize: "12px",
+          },
+        }, refreshMsg || refreshNote)
+        : null
       // 拖到角上挡住界面时用这个：位置清掉、回到右下角默认位，并且强制显示
       const recallBtn = h("button", {
         type: "button",
@@ -6184,7 +6287,7 @@ window.__ModuleLoader__.load({
         tab === "pack" ? h(PackPanel, { key: "pack-" + gen, status, jobs, result: packResult, setResult: savePackResult, focus }) : null,
         tab === "install" ? h(InstallPanel, { key: "install-" + gen, status }) : null,
         tab === "market" ? h(MarketPanel, { key: "market-" + gen, status, onGoInstall: () => setTab("install") }) : null,
-        tab === "manager" ? h(PluginManagerPanel, { key: "manager-" + gen, status }) : null,
+        tab === "manager" ? h(PluginManagerPanel, { key: "manager-" + gen, status, dirBtn }) : null,
         tab === "settings" ? h(SettingsPanel, { key: "settings-" + gen, status, onOpenTree: () => setTreeOpen(true) }) : null,
       ]
       const treeNode = treeOpen ? h(PluginTreeOverlay, { key: "tree", status, onClose: () => setTreeOpen(false) }) : null
@@ -6258,8 +6361,9 @@ window.__ModuleLoader__.load({
             AdaptiveStyle(),
             h("div", { className: "mp-tabs", style: row },
             status && status.testMode ? h("span", { style: { ...chip, color: "var(--mp-warn, #ff9a3c)", border: "1px solid var(--mp-warn, #ff9a3c)", fontWeight: 600 }, title: "设置里开着「测试模式」：打包/下载/安装/更新/重装/启停都只走流程，不会真的动本机" }, "测试模式") : null,
-            tabs.map(([key, text]) => tabBtn(key, text)), unlagBtn, unlagMsgNode, envLine, refreshNote ? h("span", { style: hint }, refreshNote) : null, refreshMsg ? h("span", { style: { ...hint, color: "var(--mp-danger, #ff6b6b)" } }, refreshMsg) : null, treeBtn, recallBtn, refreshBtn),
+            tabs.map(([key, text]) => tabBtn(key, text)), unlagBtn, unlagMsgNode, envLine, treeBtn, recallBtn, refreshBtn),
           eggNode,
+            refreshToast,
             treeNode,
             staleNode, h("div", { className: "mp-panel", style: panelSurface }, panels),
             footNote,
@@ -6298,8 +6402,9 @@ window.__ModuleLoader__.load({
             : h("div", { style: { display: "flex", alignItems: "baseline", gap: "10px", flexWrap: "wrap" } },
               h("h2", { style: { margin: 0, fontSize: "20px", fontWeight: 600 } }, "整合包工坊"),
               h("span", { style: hint }, ((status && status.config && status.config.tagline) || "谁说 dsh 不能整整合包呢？（你说这几个插件整一块不牛逼坏了）"))),
-          h("div", { className: "mp-tabs", style: row }, tabs.map(([key, text]) => tabBtn(key, text)), unlagBtn, unlagMsgNode, envLine, refreshNote ? h("span", { style: hint }, refreshNote) : null, refreshMsg ? h("span", { style: { ...hint, color: "var(--mp-danger, #ff6b6b)" } }, refreshMsg) : null, treeBtn, recallBtn, refreshBtn),
+          h("div", { className: "mp-tabs", style: row }, tabs.map(([key, text]) => tabBtn(key, text)), unlagBtn, unlagMsgNode, envLine, treeBtn, recallBtn, refreshBtn),
           eggNode,
+          refreshToast,
           treeNode,
           staleNode, h("div", { className: "mp-panel", style: panelSurface }, panels),
           footNote,

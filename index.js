@@ -1,7 +1,7 @@
 /**
  * @file index.js
- * @role 宿主半边：注册所有 /dsh-modpack-kit/api/* 路由、跑打包/安装/重装任务队列、给悬浮窗供数据、挂载三个附属小插件的路由表
- * @sub 打包、安装、插件管理、社区资源、代码标注、插件树、任务队列、悬浮窗数据、agent 守卫（更新/重装/启停前问一句）
+ * @role 宿主半边：注册所有 /dsh-modpack-kit/api/* 路由、跑打包/安装/重装任务队列、给悬浮窗供数据、挂载附属小插件与内部标注工具的路由表
+ * @sub 打包、安装、插件管理、社区资源、代码标注（内部工具）、插件树、任务队列、悬浮窗数据、agent 守卫（更新/重装/启停前问一句）
  * @exports api:route / api:createJob / api:publicJob / api:pruneJobs / api:mountSubRoutes / api:subRoute
  * @reads profile（.dsh/profiles/<名字>）、插件自己的 config.json 与 packs/、各附属小插件的 manifest.json
  * @writes 只写插件自己的状态目录与整合包文件；装插件、改启用态一律交给 lib/install.mjs 与 lib/plugin-manager.mjs
@@ -40,7 +40,7 @@ import { CATEGORY_FALLBACK, marketSummary, searchMarket, syncMarket, findMarketP
 import { resolveCommunity } from './lib/community.mjs'
 import { findSubplugin, subEnabled, listSubplugins } from './lib/subplugins.mjs'
 import { guardPayload, runningAgentIds as guardIds } from './lib/agent-guard.mjs'
-import { listManaged, setPluginEnabled, reinstallPlugin, resolveReinstallVersion, revealPluginDir, isValidPluginName, isValidVersion, pluginIcon, updatableItems, updatePlugins, applyUpdateCheckOverlay } from './lib/plugin-manager.mjs'
+import { listManaged, setPluginEnabled, reinstallPlugin, removePlugin, resolveReinstallVersion, revealPluginDir, revealPluginsRoot, isValidPluginName, isValidVersion, pluginIcon, updatableItems, updatePlugins, applyUpdateCheckOverlay } from './lib/plugin-manager.mjs'
 import { enrichUpdatesFromRegistry } from './lib/update-check.mjs'
 import { inspectPeerNeeds, fixPeerDependencies } from './lib/plugin-deps.mjs'
 import { compareVersions } from './lib/semver.mjs'
@@ -92,6 +92,16 @@ export default {
     const log = (...args) => { try { console.log('[dsh-modpack-kit]', ...args) } catch {} }
 
     const profileDir = () => pathsFor(config).profile
+    // 宿主插件管理（DSH 官方）实时状态：listBundles 里有真实 enabled 与加载错误。
+    // 拿不到服务（例如宿主旧版）时返回空数组，调用方退回本地文件判断。
+    const hostBundles = async () => {
+      try {
+        const pm = ctx.get('pluginManager')
+        if (!pm || typeof pm.listBundles !== 'function') return []
+        const rows = await pm.listBundles()
+        return Array.isArray(rows) ? rows : []
+      } catch { return [] }
+    }
 
     const snapshot = () => {
       const dir = profileDir()
@@ -264,14 +274,13 @@ export default {
 
     const communityRoute = (pathname, handler) => subRoute('dsh-modpack-community', pathname, handler)
 
-    // 代码标注、插件树这两个附属小插件自己带接口表；宿主只负责鉴权、方法校验与 JSON 包装。
-    // 它们的实现按需加载：启动时只读各自的 manifest（几百字节）来登记路由，
+    // 插件树这个附属小插件自己带接口表；宿主只负责鉴权、方法校验与 JSON 包装。
+    // 它的实现按需加载：启动时只读 manifest（几百字节）来登记路由，
     // 第一次真的有人调接口时才 import（插件树那条会顺带拉进 lib/plugin-graph.mjs）。
     const subEngines = new Map()
     const subTable = (id) => {
       if (!subEngines.has(id)) {
         const builders = {
-          'dsh-modpack-annotate': () => import('./annotate/index.mjs').then((mod) => mod.annotateRoutes({ root: ROOT })),
           'dsh-modpack-plugin-tree': () => import('./plugin-tree/index.mjs').then((mod) => mod.treeRoutes({ root: ROOT, context: () => ({ profileDir: profileDir(), config }) })),
         }
         const build = builders[id]
@@ -310,8 +319,40 @@ export default {
         })
       }
     }
-    mountLazySub('dsh-modpack-annotate')
     mountLazySub('dsh-modpack-plugin-tree')
+
+    // 代码标注（annotate/）是内部开发/查改工具，不属于用户可见的附属小插件：
+    // 不列进 SUBPLUGINS、不占设置开关、不出现在插件树；接口仍保留并按需加载，供自检脚本/测试直接调用。
+    let annotateEngine = null
+    const annotateTable = () => {
+      if (!annotateEngine) {
+        annotateEngine = import('./annotate/index.mjs').then((mod) => mod.annotateRoutes({ root: ROOT })).catch((error) => {
+          annotateEngine = null
+          throw error
+        })
+      }
+      return annotateEngine
+    }
+    const serveAnnotate = async (req, res, pathname, methods) => {
+      if (!methods.includes(req.method)) {
+        json(res, 405, { ok: false, error: '只接受 ' + methods.join(' / ') })
+        return
+      }
+      const table = await annotateTable()
+      const item = (table || []).find((one) => one.path === pathname)
+      if (!item) {
+        json(res, 404, { ok: false, error: '内部标注工具没有登记这条接口：' + pathname })
+        return
+      }
+      const data = await item.run(req, res)
+      if (!res.writableEnded) json(res, 200, { ok: true, ...(data && typeof data === 'object' ? data : { data }) })
+    }
+    route('/dsh-modpack-kit/api/annotate/tree', async (req, res) => {
+      await serveAnnotate(req, res, '/annotate/tree', ['GET'])
+    })
+    route('/dsh-modpack-kit/api/annotate/check', async (req, res) => {
+      await serveAnnotate(req, res, '/annotate/check', ['POST'])
+    })
 
     function pendingBytes() {
       let total = 0
@@ -437,7 +478,10 @@ export default {
 
     // —— 设置 ——
     route('/dsh-modpack-kit/api/settings', async (req, res) => {
-      if (req.method === 'GET') { json(res, 200, { ok: true, config, defaults: DEFAULT_CONFIG }); return }
+      if (req.method === 'GET') {
+        json(res, 200, { ok: true, config, defaults: DEFAULT_CONFIG, subplugins: (() => { try { return listSubplugins(ROOT, profileDir(), config) } catch { return [] } })() })
+        return
+      }
       if (!needPost(req, res)) return
       const body = await readJsonBody(req, null)
       if (!body || typeof body !== 'object') { json(res, 400, { ok: false, error: '请求体不是对象' }); return }
@@ -457,6 +501,7 @@ export default {
       json(res, 200, {
         ok: true,
         config,
+        subplugins: (() => { try { return listSubplugins(ROOT, profileDir(), config) } catch { return [] } })(),
         uiStyle: config.uiStyle === 'classic' ? 'classic' : 'new',
         theme: { ...themeNow, vars: config.uiStyle === 'classic' ? {} : themeVars(themeNow), themed: themeActive(themeNow, config.uiStyle) },
         themed: themeActive(themeNow, config.uiStyle),
@@ -591,7 +636,7 @@ export default {
       if (!needPost(req, res)) return
       const body = await readJsonBody(req)
       try {
-        const result = await syncMarket(config, { force: body.force === true || config.modpackRefreshHours === 0 })
+        const result = await syncMarket(config, { force: body.force === true })
         if (result.ok && !result.skipped) appendLog('modpack market synced: ' + result.count + ' packs / ' + result.source)
         const installed = installedOrEmpty().filter((p) => p.isPlugin).map((p) => p.name)
         const first = result.ok ? searchMarket(config, { page: 1, pageSize: config.catalogPageSize, installed }) : null
@@ -1149,6 +1194,8 @@ const COVER_MAX_BYTES = 300 * 1024
     // 卡住的 running（进程还在但心跳没了）：标成失败，让它走失败那条清理路径
     const reapStuck = (job, now) => {
       if (job.status !== 'running') return
+      // 排队等下载/安装通道的任务不是在卡：排队期间不算心跳超时
+      if (job.queued) return
       if (heartbeatAge(job, now) <= RUNNING_STALE) return
       job.status = 'failed'
       job.error = '卡住了：很久没有新进度，已自动收掉'
@@ -1177,11 +1224,17 @@ const COVER_MAX_BYTES = 300 * 1024
         jobs.delete(id)
       }
     }
-    const createJob = (kind, label) => {
+    const createJob = (kind, label, options = {}) => {
+      // 下载/安装类任务走单独的单并发通道（install）；其它任务都可并行，互不排队。
+      const lane = options && options.lane
+        ? String(options.lane)
+        : (kind === 'install' || kind === 'reinstall' ? 'install' : 'parallel')
       const job = {
         id: 'job_' + (++jobSeq).toString(36) + '_' + Date.now().toString(36),
         kind,
         label,
+        lane,
+        queued: false,
         status: 'running',
         pct: 0,
         note: '准备中',
@@ -1219,10 +1272,68 @@ const COVER_MAX_BYTES = 300 * 1024
       pruneJobs()
       return job
     }
+    // 下载/安装通道：同一时刻只跑一个真实下载/安装任务，其余排队；取消排队中的任务要立刻从队列摘掉。
+    const installLane = { active: null, queue: [] }
+    const cancelQueuedInstall = (job) => {
+      if (!job || !job.queued) return false
+      const at = installLane.queue.findIndex((entry) => entry.job === job)
+      if (at < 0) return false
+      const [entry] = installLane.queue.splice(at, 1)
+      job.queued = false
+      if (entry.resolve) entry.resolve(false)
+      return true
+    }
+    const releaseInstallSlot = (entry) => {
+      if (installLane.active !== entry) return
+      while (installLane.queue.length) {
+        const next = installLane.queue.shift()
+        const job = next.job
+        if (job && (job.cancelled || job.status !== 'running')) {
+          job.queued = false
+          if (next.resolve) next.resolve(false)
+          continue
+        }
+        installLane.active = next
+        if (job) {
+          job.queued = false
+          job.updatedAt = new Date().toISOString()
+          if (job.status === 'running' && (!job.note || /^排队中/u.test(job.note))) job.note = '开始执行'
+        }
+        if (next.resolve) next.resolve(true)
+        return
+      }
+      installLane.active = null
+    }
+    const runInInstallLane = async (job, action) => {
+      if (job && job.lane !== 'install') return action()
+      const entry = { job: job || null, resolve: null }
+      if (!installLane.active) {
+        installLane.active = entry
+        if (job) job.queued = false
+      } else {
+        if (job) {
+          job.queued = true
+          job.note = '排队中：等待前一个下载/安装任务完成'
+          job.updatedAt = new Date().toISOString()
+        }
+        const acquired = await new Promise((resolve) => {
+          entry.resolve = resolve
+          installLane.queue.push(entry)
+        })
+        if (!acquired) return undefined
+      }
+      try {
+        return await action()
+      } finally {
+        releaseInstallSlot(entry)
+      }
+    }
     const publicJob = (job) => ({
       id: job.id,
       kind: job.kind,
       label: job.label,
+      lane: job.lane || 'parallel',
+      queued: Boolean(job.queued),
       status: job.status,
       pct: job.pct,
       note: job.note,
@@ -1483,10 +1594,11 @@ const COVER_MAX_BYTES = 300 * 1024
         json(res, 200, { ok: true, test: true, note: testNote('安装插件'), spec: wanted, application: 'restart-required', restartRequired: true, error: '', output: '' })
         return
       }
+      if (blockedByAgents(res, body, '安装这个插件')) return
       const manager = ctx.get('pluginManager')
       try {
         if (manager && typeof manager.installBundle === 'function') {
-          const change = await manager.installBundle(wanted, { enabled: true })
+          const change = await runInInstallLane(null, () => manager.installBundle(wanted, { enabled: true }))
           const application = String((change && change.application) || '')
           appendLog('plugin ' + wanted + ' via=manager application=' + application)
           json(res, 200, {
@@ -1500,7 +1612,7 @@ const COVER_MAX_BYTES = 300 * 1024
           return
         }
         const profile = profileName(config)
-        const result = await runDshPlugin(profile, ['add', wanted], { timeoutMs: 300000 })
+        const result = await runInInstallLane(null, () => runDshPlugin(profile, ['add', wanted], { timeoutMs: 300000 }))
         const code = result && typeof result.code === 'number' ? result.code : 1
         appendLog('plugin ' + wanted + ' via=cli exit=' + code)
         json(res, 200, {
@@ -1517,10 +1629,10 @@ const COVER_MAX_BYTES = 300 * 1024
 
     // —— 插件管理：列表 / 启用禁用 / 重装 ——
     // 数据是「已装插件 + 插件市场那份状态」，市场不在也能用（停用退回配置层）。
-    route('/dsh-modpack-kit/api/plugins', (req, res) => {
+    route('/dsh-modpack-kit/api/plugins', async (req, res) => {
       if (req.method !== 'GET') { json(res, 405, { ok: false, error: '只支持 GET' }); return }
       try {
-        const view = listManaged(profileDir(), config)
+        const view = listManaged(profileDir(), config, { hostBundles: await hostBundles() })
         applyUpdateCheckOverlay(view, lastUpdateCheck)
         json(res, 200, { ok: true, ...view, profile: profileName(config) })
       } catch (error) {
@@ -1535,7 +1647,7 @@ const COVER_MAX_BYTES = 300 * 1024
       const names = Array.isArray(body && body.plugins) ? body.plugins.map((name) => String(name || '').trim()).filter(Boolean) : []
       try {
         const dir = profileDir()
-        const view = listManaged(dir, config)
+        const view = listManaged(dir, config, { hostBundles: await hostBundles() })
         const titles = new Map((view.items || []).map((item) => [item.name, item.title || item.name]))
         const report = inspectPeerNeeds(dir, { plugins: names, titles })
         json(res, 200, { ok: true, ...(testModeOn(config) ? { test: true, note: testNote('查看缺失前置') } : {}), ...report })
@@ -1567,13 +1679,13 @@ const COVER_MAX_BYTES = 300 * 1024
       }
       try {
         const dir = profileDir()
-        const result = await fixPeerDependencies({
+        const result = await runInInstallLane(null, () => fixPeerDependencies({
           profileDir: dir,
           profile: profileName(config),
           config,
           selections,
           onProgress: (line) => { try { appendLog('peer fix ' + line) } catch {} },
-        })
+        }))
         appendLog('peers fix ' + result.summary + ' :: ' + (result.results || []).map((row) => row.spec + '=' + (row.ok ? 'ok' : 'fail')).join(','))
         json(res, 200, result)
       } catch (error) {
@@ -1638,7 +1750,7 @@ const COVER_MAX_BYTES = 300 * 1024
           let view = null
           let registryStats = null
           try {
-            view = listManaged(profileDir(), config)
+            view = listManaged(profileDir(), config, { hostBundles: await hostBundles() })
             // 目录里可能还没跟上新发布的版本（CDN 缓存 / 目录缺字段），再直接问一次 npm registry：
             // 短超时、限并发，失败就只用目录结果，不让检查更新整个失败。
             if (!job.cancelled) {
@@ -1659,7 +1771,8 @@ const COVER_MAX_BYTES = 300 * 1024
           if (job.cancelled || job.status === 'cancelled') throw new JobCancelled('已取消')
           job.pct = 100
           job.status = 'done'
-          job.note = updates.length ? '有 ' + updates.length + ' 个插件可以更新' : '都是最新版'
+          const reminded = updates.filter((item) => item.enabled !== false)
+          job.note = reminded.length ? '有 ' + reminded.length + ' 个启用的插件可以更新' : (updates.length ? '可更新的 ' + updates.length + ' 个插件都已禁用，不提醒' : '都是最新版')
           job.data = { updates, auto, checkedAt: new Date().toISOString(), sources: ['market', 'npm'], registry: registryStats, catalog: { ok: !(synced && synced.ok === false), timedOut: syncTimedOut, skipped: Boolean(synced && synced.skipped), count: (synced && synced.count) || 0, source: (synced && synced.source) || '', ms: (synced && synced.ms) || 0, error: (synced && synced.error) || '' } }
           lastUpdateCheck = { checkedAt: job.data.checkedAt, updates }
         } catch (error) {
@@ -1689,7 +1802,7 @@ const COVER_MAX_BYTES = 300 * 1024
       }
       if (auto) autoSyncDone.updates = true
       if (testModeOn(config)) {
-        const view = listManaged(profileDir(), config)
+        const view = listManaged(profileDir(), config, { hostBundles: await hostBundles() })
         json(res, 200, { ok: true, test: true, note: testNote('检查插件更新'), checked: view.items.length, updates: [], testedAt: new Date().toISOString() })
         return
       }
@@ -1709,7 +1822,36 @@ const COVER_MAX_BYTES = 300 * 1024
         return
       }
       try {
-        json(res, 200, { ok: true, ...setPluginEnabled(profileDir(), name, body.enabled) })
+        // 先让宿主官方插件管理执行启停：兼容性/受保护校验由它负责，
+        // 不兼容的插件（例如 dsh-ops）会被直接拒绝，不会先写坏 bundles 再显示「已启用」。
+        let hostSynced = false
+        try {
+          const pm = ctx.get('pluginManager')
+          const rows = pm && typeof pm.listBundles === 'function' ? await pm.listBundles() : []
+          const hostRow = (Array.isArray(rows) ? rows : []).find((row) => row && row.name === name) || null
+          if (hostRow && typeof pm.setBundleEnabled === 'function') {
+            await pm.setBundleEnabled(name, body.enabled)
+            hostSynced = true
+          }
+        } catch (hostError) {
+          const message = String((hostError && hostError.message) || hostError)
+          json(res, 400, {
+            ok: false,
+            name,
+            error: '宿主插件管理拒绝了这次' + (body.enabled ? '启用' : '停用') + '：' + message,
+            hint: '不兼容或受保护的插件不能在这里启用；没有改动任何文件。',
+          })
+          return
+        }
+        const changed = setPluginEnabled(profileDir(), name, body.enabled)
+        // 启用时立刻重新检测健康问题：若存在兼容/依赖问题，前端按启用插件的方式显示红色词条。
+        let health = null
+        if (body.enabled) {
+          const view = listManaged(profileDir(), config, { hostBundles: await hostBundles() })
+          const row = view.items.find((item) => item.name === name) || null
+          if (row) health = { health: row.health || 'ok', issues: row.issues || [], suggestion: row.suggestion || '' }
+        }
+        json(res, 200, { ok: true, hostSynced, ...changed, health })
       } catch (error) {
         json(res, 400, {
           ok: false,
@@ -1729,6 +1871,112 @@ const COVER_MAX_BYTES = 300 * 1024
       } catch (error) {
         json(res, 400, { ok: false, error: String((error && error.message) || error) })
       }
+    })
+
+    // 统一查看所有插件所在的目录（profile/node_modules）
+    route('/dsh-modpack-kit/api/plugins/reveal-root', async (req, res) => {
+      if (!needPost(req, res)) return
+      await readJsonBody(req)
+      try {
+        json(res, 200, { ok: true, ...revealPluginsRoot(profileDir()) })
+      } catch (error) {
+        json(res, 400, { ok: false, error: String((error && error.message) || error) })
+      }
+    })
+
+    // 删除插件：卸载并移除插件文件，同时清掉配置块、profile 依赖/bundles 与市场状态
+    route('/dsh-modpack-kit/api/plugins/remove', async (req, res) => {
+      if (!needPost(req, res)) return
+      const body = await readJsonBody(req)
+      if (blockedByAgents(res, body, '删除插件')) return
+      const name = typeof body.name === 'string' ? body.name.trim() : ''
+      if (!isValidPluginName(name)) { json(res, 400, { ok: false, error: '插件名不合法' }); return }
+      if (name === 'dsh-modpack-kit') { json(res, 400, { ok: false, error: '不能删除整合包工坊自己' }); return }
+      const dir = profileDir()
+      let current = null
+      try {
+        current = listManaged(dir, config, { hostBundles: await hostBundles() }).items.find((item) => item.name === name) || null
+      } catch { current = null }
+      if (!current) { json(res, 404, { ok: false, error: '本机没有这个插件：' + name }); return }
+      if (current.isDirect === false) {
+        json(res, 400, { ok: false, error: '这是别的插件的子包，请删除父插件：' + (current.transitiveOf || '父插件') })
+        return
+      }
+      const job = createJob('remove', '删除 ' + name, { lane: 'install' })
+      const plan = [
+        ['read', '读取插件信息'],
+        ['remove', '卸载并移除插件文件'],
+        ['cleanup', '清理配置与依赖登记'],
+        ['done', '收尾'],
+      ]
+      job.steps = plan.map(([key, label]) => ({ key, label, state: 'pending', note: '' }))
+      job.note = '准备删除 ' + name
+      const markStep = (key) => {
+        const at = job.steps.findIndex((step) => step.key === key)
+        if (at < 0) return
+        job.steps.forEach((step, index) => {
+          if (index < at && step.state !== 'done') step.state = 'done'
+          if (index === at && step.state === 'pending') step.state = 'running'
+        })
+      }
+      if (testModeOn(config)) {
+        playTestJob(job, testStepsFor('remove'), {
+          action: '删除',
+          cancelled: () => Boolean(job.cancelled),
+          data: { name, fromVersion: current.version || '' },
+        })
+        json(res, 200, { ok: true, job: publicJob(job), name, test: true })
+        return
+      }
+      json(res, 200, { ok: true, job: publicJob(job), name })
+      ;(async () => {
+        await runInInstallLane(job, async () => {
+          try {
+            const result = await removePlugin({
+              profileDir: dir,
+              profile: profileName(config),
+              name,
+              config,
+              manager: (() => { try { return ctx.get('pluginManager') } catch { return undefined } })(),
+              isCancelled: () => Boolean(job.cancelled),
+              onProgress: (info) => {
+                if (job.cancelled) return
+                job.pct = Math.max(job.pct || 0, Number(info.pct) || 0)
+                job.note = String(info.note || job.note)
+                job.updatedAt = new Date().toISOString()
+                if (info.step) markStep(info.step)
+              },
+            })
+            if (job.cancelled || job.status === 'cancelled') {
+              const running = job.steps.find((step) => step.state === 'running')
+              if (running) { running.state = 'cancelled'; running.note = '已终止' }
+              job.status = 'cancelled'
+              job.note = '已终止'
+              job.data = result
+              return
+            }
+            job.steps = job.steps.map((step) => ({ ...step, state: step.state === 'pending' || step.state === 'running' ? 'done' : step.state }))
+            job.status = 'done'
+            job.pct = 100
+            job.note = result.note || ('已删除 ' + name)
+            job.data = result
+          } catch (error) {
+            const message = String((error && error.message) || error)
+            const cancelled = Boolean(job.cancelled) || /已取消/u.test(message)
+            const running = job.steps.find((step) => step.state === 'running')
+            if (running) {
+              running.state = cancelled ? 'cancelled' : 'failed'
+              running.note = message.slice(0, 200)
+            }
+            job.status = cancelled ? 'cancelled' : 'failed'
+            job.error = message
+            job.note = cancelled ? '已取消' : message.slice(0, 160)
+          } finally {
+            job.finishedAt = new Date().toISOString()
+            job.updatedAt = job.finishedAt
+          }
+        })
+      })()
     })
 
     // 行首图标：只从已装插件的包里读（市场装的也是 npm 包），不联网。
@@ -1757,7 +2005,7 @@ const COVER_MAX_BYTES = 300 * 1024
       let items = []
       try {
         // 与 GET /plugins 同一份叠加：npm registry 纠偏出的更新也必须能被一键更新选中。
-        items = applyUpdateCheckOverlay(listManaged(dir, config), lastUpdateCheck).items
+        items = applyUpdateCheckOverlay(listManaged(dir, config, { hostBundles: await hostBundles() }), lastUpdateCheck).items
       } catch (error) {
         json(res, 500, { ok: false, error: String((error && error.message) || error) })
         return
@@ -1791,7 +2039,7 @@ const COVER_MAX_BYTES = 300 * 1024
         })
         return
       }
-      const job = createJob('update', '一键更新 ' + targets.length + ' 个插件')
+      const job = createJob('update', '一键更新 ' + targets.length + ' 个插件', { lane: 'install' })
       if (testModeOn(config)) {
         const picked = new Set(targets.map((item) => item.name))
         const skipped = items.filter((item) => item.hasUpdate && !picked.has(item.name)).map((item) => item.name)
@@ -1809,8 +2057,9 @@ const COVER_MAX_BYTES = 300 * 1024
       job.data = { names: targets.map((item) => item.name), skipped: items.filter((item) => item.hasUpdate && !targetNames.has(item.name)).map((item) => item.name) }
       json(res, 200, { ok: true, job: publicJob(job), names: targets.map((item) => item.name) })
       ;(async () => {
-        let current = ''
-        try {
+        await runInInstallLane(job, async () => {
+          let current = ''
+          try {
           const result = await updatePlugins({
             profileDir: dir,
             profile: profileName(config),
@@ -1865,7 +2114,7 @@ const COVER_MAX_BYTES = 300 * 1024
             verifiedNames: (result.results || []).filter((row) => row.ok && row.verified).map((row) => row.name),
             unverifiedNames: (result.results || []).filter((row) => row.ok && row.verified === false).map((row) => row.name),
           }
-        } catch (error) {
+          } catch (error) {
           const message = String((error && error.message) || error)
           const running = job.steps.find((step) => step.state === 'running')
           const cancelled = Boolean(job.cancelled) || (error && error.name === 'JobCancelled')
@@ -1873,10 +2122,11 @@ const COVER_MAX_BYTES = 300 * 1024
           job.status = cancelled ? 'cancelled' : 'failed'
           job.error = message
           job.note = cancelled ? '已终止' : message.slice(0, 160)
-        } finally {
-          job.finishedAt = new Date().toISOString()
-          job.updatedAt = job.finishedAt
-        }
+          } finally {
+            job.finishedAt = new Date().toISOString()
+            job.updatedAt = job.finishedAt
+          }
+        })
       })()
     })
 
@@ -1892,7 +2142,7 @@ const COVER_MAX_BYTES = 300 * 1024
       const dir = profileDir()
       let current = null
       try {
-        current = listManaged(dir, config).items.find((item) => item.name === name) || null
+        current = listManaged(dir, config, { hostBundles: await hostBundles() }).items.find((item) => item.name === name) || null
       } catch { current = null }
       if (!current) { json(res, 404, { ok: false, error: '本机没有这个插件：' + name }); return }
       const target = wanted || resolveReinstallVersion(current)
@@ -1923,7 +2173,8 @@ const COVER_MAX_BYTES = 300 * 1024
       }
       json(res, 200, { ok: true, job: publicJob(job), target })
       ;(async () => {
-        try {
+        await runInInstallLane(job, async () => {
+          try {
           const result = await reinstallPlugin({
             profileDir: dir,
             profile: profileName(config),
@@ -1959,7 +2210,7 @@ const COVER_MAX_BYTES = 300 * 1024
             ? '装回来了，但版本没变：' + name + ' 仍是 ' + (result.toVersion || '未知') + '（可能被 lockfile 或缓存挡住）'
             : '已重装 ' + name + (result.toVersion ? ' → ' + result.toVersion : '')
           job.data = result
-        } catch (error) {
+          } catch (error) {
           const message = String((error && error.message) || error)
           const cancelled = Boolean(job.cancelled) || /已取消/u.test(message)
           const running = job.steps.find((step) => step.state === 'running')
@@ -1970,10 +2221,11 @@ const COVER_MAX_BYTES = 300 * 1024
           job.status = cancelled ? 'cancelled' : 'failed'
           job.error = message
           job.note = cancelled ? '已取消' : message.slice(0, 160)
-        } finally {
-          job.finishedAt = new Date().toISOString()
-          job.updatedAt = job.finishedAt
-        }
+          } finally {
+            job.finishedAt = new Date().toISOString()
+            job.updatedAt = job.finishedAt
+          }
+        })
       })()
     })
 
@@ -2091,6 +2343,7 @@ const COVER_MAX_BYTES = 300 * 1024
         return
       }
       job.cancelled = true
+      cancelQueuedInstall(job)
       if (typeof job.onCancel === 'function') {
         try { job.onCancel() } catch {}
       }
@@ -2526,8 +2779,10 @@ const COVER_MAX_BYTES = 300 * 1024
 
     const startInstallJob = (body, label) => {
       const job = createJob('install', label || '安装整合包')
-      performInstall(body, job)
-        .then((payload) => finishInstallJob(job, payload))
+      runInInstallLane(job, async () => {
+        const payload = await performInstall(body, job)
+        finishInstallJob(job, payload)
+      })
         .catch((error) => {
           const stopped = Boolean(job.cancelled) || (error && error.name === 'JobCancelled')
           job.status = stopped ? 'cancelled' : 'failed'
@@ -2542,12 +2797,13 @@ const COVER_MAX_BYTES = 300 * 1024
     route('/dsh-modpack-kit/api/install', async (req, res) => {
       if (!needPost(req, res)) return
       const body = await readJsonBody(req)
+      if (!testModeOn(config) && blockedByAgents(res, body, '安装整合包')) return
       if (body.async === true || body.background === true) {
         const job = startInstallJob(body, body.label ? String(body.label) : undefined)
         json(res, 200, { ok: true, async: true, job: publicJob(job) })
         return
       }
-      const payload = await performInstall(body, null)
+      const payload = await runInInstallLane(null, () => performInstall(body, null))
       json(res, 200, payload)
     })
 
@@ -2559,10 +2815,13 @@ const COVER_MAX_BYTES = 300 * 1024
       const item = pendingInstalls.get(token)
       if (!item) { json(res, 400, { ok: false, error: '这次安装的上下文已过期，请重新读一遍整合包' }); return }
       const names = Array.isArray(body.names) && body.names.length > 0 ? body.names.map(String) : null
+      if (!testModeOn(config) && blockedByAgents(res, body, '替换为包内版本')) return
       if (body.async === true || body.background === true) {
         const job = createJob('install', '替换为包内版本' + (names ? '（' + names.length + ' 个）' : ''))
-        runInstall(item.inspected, { ...body, replaceExisting: true, keepLocal: false, only: names }, job)
-          .then((payload) => finishInstallJob(job, payload))
+        runInInstallLane(job, async () => {
+          const payload = await runInstall(item.inspected, { ...body, replaceExisting: true, keepLocal: false, only: names }, job)
+          finishInstallJob(job, payload)
+        })
           .catch((error) => {
             const stopped = Boolean(job.cancelled) || (error && error.name === 'JobCancelled')
             job.status = stopped ? 'cancelled' : 'failed'
@@ -2574,7 +2833,7 @@ const COVER_MAX_BYTES = 300 * 1024
         json(res, 200, { ok: true, async: true, job: publicJob(job) })
         return
       }
-      const payload = await runInstall(item.inspected, { ...body, replaceExisting: true, keepLocal: false, only: names }, null)
+      const payload = await runInInstallLane(null, () => runInstall(item.inspected, { ...body, replaceExisting: true, keepLocal: false, only: names }, null))
       json(res, 200, payload)
     })
 
@@ -2683,7 +2942,7 @@ const COVER_MAX_BYTES = 300 * 1024
       }
       if (force !== true && Date.now() - lastMarketTry < 10 * 60 * 1000) return Promise.resolve({ ok: false, skipped: true })
       if (force !== true) lastMarketTry = Date.now()
-      const hours = Math.max(1, Number(config.modpackRefreshHours) || 24)
+      const hours = Math.max(1, Number(config.catalogRefreshHours) || 24)
       marketJob = syncMarket(config, { force: force === true, maxAgeMs: hours * 3600 * 1000 })
         .then((result) => {
           if (result && result.ok && !result.skipped) appendLog(`整合包目录更新 ${result.count} 个（${result.source}）`)
