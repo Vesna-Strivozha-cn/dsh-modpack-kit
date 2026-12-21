@@ -18,7 +18,7 @@ import { collectAnnotations } from '../lib/annotate.mjs'
 import { DEFAULT_CONFIG, clampConfig, appendHistory, readHistory, clearHistory, removeHistory } from '../lib/store.mjs'
 import { listInstalled } from '../lib/profile.mjs'
 import { assertAllowedUrl, parseCurlResponse, NET_DEFAULTS } from '../lib/net.mjs'
-import { readMarketGroups, groupViews, applyMarketGroups } from '../lib/groups.mjs'
+import { readMarketGroups, groupViews, applyMarketGroups, mutateMarketGroups, isValidGroupName } from '../lib/groups.mjs'
 import { renderPanel } from '../dev/tools/ui-preview.mjs'
 import { marketSummary, searchMarket, findMarketPack } from '../lib/modpack-catalog.mjs'
 import { parseMarketText, diffTargets, communityInHeadline } from '../dev/tools/market-text.mjs'
@@ -1800,6 +1800,63 @@ test('市场分组：成员分成本机有与没有的，其余进未分组', ()
   assertEqual(view.groups[0].missing.join(','), 'ghost')
   assertEqual(view.ungrouped.join(','), 'c')
   assertEqual(groupViews([{ name: 'a' }], { present: false, order: [], groups: {}, disabled: [] }).ungrouped.join(','), 'a')
+})
+
+test('分组管理：与插件市场同一套规则，保留其它状态字段', () => {
+  assert(isValidGroupName('我的 分组-A_1'), '中英文数字空格下划线连字符可用')
+  assert(!isValidGroupName(''), '空名拒绝')
+  assert(!isValidGroupName('a/b'), '路径分隔符拒绝')
+  assert(!isValidGroupName('x'.repeat(41)), '超过 40 字拒绝')
+  const home = tmpDir('groups-mutate')
+  const profile = path.join(home, 'profiles', 'desktop')
+  fs.mkdirSync(path.join(profile, '.dsh-market'), { recursive: true })
+  const stateFile = path.join(profile, '.dsh-market', 'state.json')
+  fs.writeFileSync(stateFile, JSON.stringify({
+    disabled: ['keep-disabled'],
+    installTimes: { foo: 123 },
+    groups: { old: ['a', 'ghost'] },
+    groupOrder: ['old'],
+    groupOrigins: { old: { source: 'user' } },
+    extra: 'keep',
+  }, null, 2))
+  const options = { installed: new Set(['a', 'b', 'theme1', 'theme2']), themes: new Set(['theme1', 'theme2']) }
+  const created = mutateMarketGroups(profile, { action: 'create', name: '新组' }, options)
+  assert(created.ok, '新建分组成功')
+  assertEqual(created.groupOrder.join(','), 'old,新组')
+  assert(!mutateMarketGroups(profile, { action: 'create', name: '新组' }, options).ok, '重名拒绝')
+  assert(!mutateMarketGroups(profile, { action: 'create', name: '' }, options).ok, '非法名拒绝')
+  const renamed = mutateMarketGroups(profile, { action: 'rename', name: 'old', newName: '分组二' }, options)
+  assert(renamed.ok, '重命名成功')
+  assertEqual(renamed.groupOrder.join(','), '分组二,新组')
+  const members = mutateMarketGroups(profile, { action: 'set-members', name: '分组二', members: ['b', 'dshmarket', 'ghost', 'b'] }, options)
+  assert(members.ok, '设置成员成功')
+  assertEqual(members.groups['分组二'].join(','), 'b', '只留已安装成员并排除市场自己、去重')
+  assert(!mutateMarketGroups(profile, { action: 'set-members', name: '分组二', members: ['theme1', 'theme2'] }, options).ok, '每组最多一个主题')
+  assert(!mutateMarketGroups(profile, { action: 'set-members', name: '缺', members: [] }, options).ok, '不存在的组拒绝')
+  const raw = JSON.parse(fs.readFileSync(stateFile, 'utf8'))
+  assertEqual(raw.disabled.join(','), 'keep-disabled', '保留停用名单')
+  assertEqual(raw.installTimes.foo, 123, '保留安装时间')
+  assertEqual(raw.extra, 'keep', '保留未知字段')
+  assertEqual(raw.groupOrigins['分组二'].source, 'user', '重命名同步 groupOrigins')
+  assertEqual(Object.keys(raw.groupOrigins).join(','), '分组二', '删掉旧组 origin')
+  const removed = mutateMarketGroups(profile, { action: 'delete', name: '新组' }, options)
+  assert(removed.ok, '删除分组成功')
+  assertEqual(removed.groupOrder.join(','), '分组二')
+  assert(mutateMarketGroups(profile, { action: 'delete', name: '分组二' }, options).ok, '删除最后一个分组成功')
+  assert(!mutateMarketGroups(profile, { action: 'delete', name: '分组二' }, options).ok, '重复删除拒绝')
+  const afterDelete = JSON.parse(fs.readFileSync(stateFile, 'utf8'))
+  assertEqual(Object.keys(afterDelete.groups).length, 0, '删除分组后 groups 里无残留')
+})
+
+test('分组管理：插件管理界面与后端路由都在，写操作优先走市场接口', () => {
+  const client = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const host = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  assert(client.includes('分组管理'), '插件管理要有分组管理入口')
+  assert(client.includes('/dsh-market/groups'), '分组改动优先走插件市场自己的接口')
+  assert(client.includes('/plugins/groups'), '市场接口不可用时回退到整合包自己的接口')
+  assert(host.includes("route('/dsh-modpack-kit/api/plugins/groups'"), '后端要有分组写接口')
+  assert(host.includes('mutateMarketGroups'), '后端直接改分组要遵循市场规则')
+  assert(client.includes('groupMgr'), '分组弹窗状态存在')
 })
 
 test('选插件界面：分组头不再算兼容，明细代码一并清掉', () => {
@@ -4189,13 +4246,13 @@ test('插件树：分层看前后、默认只展开一层、共享按来源数�
     // 停用的插件默认不更新，但「可更新」栏里必须还看得到它们（2026-12-07 主人明确要求）
     assert(withAll.includes('dsh-b'), '停用的可更新插件也要出现在可更新栏里，不能藏起来')
     assert(withAll.includes('不参与批量'), '停用的那行要标「不参与批量」，否则会被误以为藏了或以为一键更新会动它')
-    assert(withAll.includes('其中 1 个已停用或按路径装'), '有能批量动的、也有跳过的，要说明其中几个默认不动')
+    assert(!withAll.includes('默认不参与一键更新'), '不额外显示说明性文本，只保留行内标签与按钮')
     const disabledOnlyText = renderPanel('PluginManagerPanel', { snapshot: { ok: true, items: [base[1]], counts: { all: 1, enabled: 0, disabled: 1, updatable: 1 }, groups: [] }, initialTab: 'update' })
     assert(disabledOnlyText.includes('dsh-b'), '只剩停用的可更新项时，列表里也要有它')
-    assert(disabledOnlyText.includes('这一栏有 1 个可更新'), '只剩停用的要说明为什么没有一键更新')
+    assert(!disabledOnlyText.includes('这一栏有'), '只剩停用时不要额外显示说明文本')
     const onlySkipped = renderPanel('PluginManagerPanel', { snapshot: { ok: true, items: [base[1]], counts: { all: 1, enabled: 0, disabled: 1, updatable: 1 }, groups: [] }, initialTab: 'update' })
     assert(!onlySkipped.includes('一键更新 '), '全是停用的就不该出现一键更新')
-    assert(onlySkipped.includes('不在一键更新范围里'), '没有一键更新时要说明为什么没有')
+    assert(!onlySkipped.includes('不在一键更新范围里'), '没有一键更新时不额外显示说明文本')
     const done = renderPanel('PluginManagerPanel', { snapshot: { ok: true, items: [{ name: 'dsh-a', enabled: true, version: '2.0.0', hasUpdate: false }], counts: { all: 1, enabled: 1, disabled: 0, updatable: 0 }, groups: [] }, initialTab: 'update' })
     assert(!done.includes('一键更新 '), '全部更新完（hasUpdate 都是 false）就不该再有按钮')
     assert(done.includes('可更新 (0)'), '更新完计数要回到 0')

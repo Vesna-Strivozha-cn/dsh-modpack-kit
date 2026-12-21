@@ -1,7 +1,7 @@
 /**
  * @file client.js
  * @role 客户端半边：左侧栏「整合包」的全部界面（单文件 React），页签 打包 / 安装导入 / 社区资源 / 插件管理 / 设置与记录，外加进度悬浮窗与插件树浮层
- * @sub 界面、页签、插件管理面板（计数只算主插件、一键更新、agent 确认）、附属小插件清单、插件树浮层（分层 / 折列 / 钉住前后相关 / 只看有问题 / 红斜线）、进度窗（只数在跑的、完成自动收起）、配色与界面风格（--mp-* 变量）
+ * @sub 界面、页签、插件管理面板（计数只算主插件、一键更新、agent 确认、分组管理弹窗与插件市场双向同步）、附属小插件清单、插件树浮层（分层 / 折列 / 钉住前后相关 / 只看有问题 / 红斜线）、进度窗（只数在跑的、完成自动收起）、配色与界面风格（--mp-* 变量）
  * @exports apply / Page / Home / MarketPanel / PluginBrowser / ModpackBrowser / PluginManagerPanel / SubpluginList / PluginTreeOverlay
  * @reads 只读 /dsh-modpack-kit/api/* 的返回；不碰文件、不发第三方请求（市场 AI 搜索除外，转发给插件市场）
  * @writes 不直接写任何东西：所有写操作都是 POST 给 host
@@ -3934,6 +3934,16 @@ window.__ModuleLoader__.load({
       const [depInfo, setDepInfo] = useState(null)
       const [depBusy, setDepBusy] = useState("")
       const [depError, setDepError] = useState("")
+      // 分组管理弹窗（与插件市场共用 .dsh-market/state.json 里的 groups/groupOrder）
+      const [groupMgr, setGroupMgr] = useState(false)
+      const [groupBusy, setGroupBusy] = useState("")
+      const [groupErr, setGroupErr] = useState("")
+      const [groupNotice, setGroupNotice] = useState("")
+      const [newGroup, setNewGroup] = useState("")
+      const [renaming, setRenaming] = useState("")
+      const [renameText, setRenameText] = useState("")
+      const [activeGroup, setActiveGroup] = useState("")
+      const [addChoice, setAddChoice] = useState("")
 
       // 切页签会把面板整个卸载，列表和页签选择留在模块里，回来不用重拉
       useEffect(() => { managerUi.value = { ...managerUi.value, tab, query, data, collapsed } }, [tab, query, data, collapsed])
@@ -4126,7 +4136,7 @@ window.__ModuleLoader__.load({
                   setMsg("查到 " + target.remind.length + " 个可更新：" + target.remind.slice(0, 4).map((it) => it.name + " → " + it.latestVersion).join("、") + (target.remind.length > 4 ? " 等" : "") + skipped + srcNote)
                   // 查到更新也只更新提示与栏上的数字，不自动跳到「可更新」栏，由用户自己决定什么时候看
                 } else if (target.total > 0 && !autoCheck) {
-                  setMsg("查完了：" + target.silent + " 个可更新项都属于已禁用或按路径安装的插件，默认不提醒")
+                  setMsg("查完了：" + target.silent + " 个可更新项属于已禁用或按路径安装的插件")
                 } else {
                   if (!(target.total > 0 && autoCheck)) setMsg("查完了，都是最新版")
                 }
@@ -4306,7 +4316,7 @@ window.__ModuleLoader__.load({
             const skipped = target.silent ? "（另有 " + target.silent + " 个已禁用或按路径装的插件未提醒）" : ""
             setMsg("查到 " + target.remind.length + " 个可更新：" + target.remind.slice(0, 4).map((it) => it.name + " → " + it.latestVersion).join("、") + (target.remind.length > 4 ? " 等" : "") + skipped + " · 到「可更新」那一栏查看")
           } else if (target.total > 0) {
-            if (manual) setMsg("查完了：" + target.silent + " 个可更新项都属于已禁用或按路径安装的插件，默认不提醒")
+            if (manual) setMsg("查完了：" + target.silent + " 个可更新项属于已禁用或按路径安装的插件")
           } else {
             setMsg(manual ? "查完了，都是最新版" : "已自动检查：都是最新版")
           }
@@ -4353,6 +4363,62 @@ window.__ModuleLoader__.load({
           })
         }
       }
+
+      // 分组写操作：市场在跑时优先走市场自己的 /dsh-market/groups（同步它内存里的
+      // groups/groupOrder，不然下次市场写盘会把我们的修改覆盖掉）；市场没装或
+      // 旧版没有这个接口（404/非 JSON）时，退回整合包自己的 /plugins/groups。
+      const groupApi = async (payload) => {
+        let marketRes = null
+        try {
+          marketRes = await fetch("/dsh-market/groups", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(payload),
+          })
+        } catch { marketRes = null }
+        if (marketRes && marketRes.status !== 404 && marketRes.status !== 405) {
+          const type = String(marketRes.headers.get("content-type") || "")
+          if (type.includes("application/json")) {
+            const body = await marketRes.json().catch(() => ({}))
+            if (!marketRes.ok || body.ok === false) throw new Error(body.error || ("插件市场分组操作失败（" + marketRes.status + "）"))
+            return body
+          }
+        }
+        const body = await api("/plugins/groups", payload)
+        if (body && body.ok === false) throw new Error(body.error || "分组操作失败")
+        return body
+      }
+
+      const runGroupCmd = async (payload, okText) => {
+        if (groupBusy) return
+        setGroupBusy(payload.action + ":" + (payload.name || ""))
+        setGroupErr("")
+        setGroupNotice("")
+        try {
+          await groupApi(payload)
+          await load(true)
+          setGroupNotice(okText || "分组已保存")
+          if (payload.action === "rename") {
+            setRenaming("")
+            if (activeGroup === payload.name) setActiveGroup(payload.newName)
+          }
+          if (payload.action === "delete" && activeGroup === payload.name) setActiveGroup("")
+          return true
+        } catch (e) {
+          setGroupErr(String((e && e.message) || e))
+          return false
+        } finally {
+          setGroupBusy("")
+        }
+      }
+
+      // 分组弹窗打开期间每 5 秒重读一次 /plugins，把插件市场那边的改动同步过来
+      useEffect(() => {
+        if (!groupMgr) return undefined
+        const timer = setInterval(() => { load(true) }, 5000)
+        return () => clearInterval(timer)
+      }, [groupMgr])
 
       const startReinstall = async () => {
         if (!ask) return
@@ -4672,6 +4738,136 @@ window.__ModuleLoader__.load({
         actionBtn("开始重装", startReinstall, { primary: true, disabled: Boolean(pending["reinstall:" + (ask && ask.item ? ask.item.name : "")]) }))))
         : null
 
+      const groupMembersOf = (name) => {
+        const fromServer = data && data.groupMembers && Array.isArray(data.groupMembers[name]) ? data.groupMembers[name] : null
+        if (fromServer) return fromServer
+        return directItems.filter((item) => item.group === name).map((item) => item.name)
+      }
+      const groupsBox = groupMgr ? (() => {
+        const names = data && Array.isArray(data.groups) ? data.groups : []
+        const current = activeGroup && names.includes(activeGroup) ? activeGroup : (names[0] || "")
+        const byItemName = new Map(directItems.map((item) => [item.name, item]))
+        const members = current ? groupMembersOf(current) : []
+        const missing = data && data.groupMissing && Array.isArray(data.groupMissing[current]) ? data.groupMissing[current] : []
+        const available = directItems.filter((item) => !members.includes(item.name)).sort((a, b) => String(a.name).localeCompare(String(b.name)))
+        return h("div", {
+          style: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.42)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 4300 },
+          onClick: (event) => { if (event && event.target === event.currentTarget) setGroupMgr(false) },
+        },
+          h("div", {
+            style: {
+              width: "min(680px, 95vw)", maxHeight: "88vh", background: "var(--mp-card, var(--dsw-alias-bg-layer-1, #fff))",
+              color: "var(--mp-text, var(--dsw-alias-label-primary))", border: "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))",
+              borderRadius: "10px", padding: "16px", display: "flex", flexDirection: "column", gap: "10px",
+              boxShadow: "0 12px 32px rgba(0,0,0,0.26)", minHeight: 0,
+            },
+          },
+            h("div", { style: { ...row, justifyContent: "space-between" } },
+              h("div", { style: { display: "flex", gap: "8px", alignItems: "baseline", flexWrap: "wrap" } },
+                h("span", { style: strong }, "分组管理"),
+                h("span", { style: hint }, "与插件市场共用同一份分组；市场里改这边会自动同步，这边改也会写回市场")),
+              h("button", { type: "button", style: { ...chipBtn, padding: "2px 9px" }, onClick: () => setGroupMgr(false) }, "关闭")),
+            h("div", { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" } },
+              h("input", {
+                type: "text",
+                style: { ...input, flex: 1, minWidth: "160px" },
+                placeholder: "新分组名称（中英文 / 数字 / 空格 / _ / -，1-40 字）",
+                value: newGroup,
+                onChange: (event) => setNewGroup(event.target.value || ""),
+              }),
+              actionBtn(groupBusy === "create:" ? "创建中…" : "新建分组", () => {
+                const name = newGroup
+                if (!name) { setGroupErr("先填分组名称"); return }
+                runGroupCmd({ action: "create", name }, "已新建分组「" + name + "」").then((ok) => {
+                  if (ok) { setNewGroup(""); setActiveGroup(name) }
+                })
+              }, { primary: true, disabled: Boolean(groupBusy) }),
+            ),
+            groupErr ? h(Notice, { tone: "bad", onClose: () => setGroupErr("") }, groupErr) : null,
+            groupNotice ? h(Notice, { tone: "ok", onClose: () => setGroupNotice("") }, groupNotice) : null,
+            names.length === 0
+              ? h("div", { style: hint }, "还没有分组。新建一个分组后，把插件加进去就能在列表里按组显示和批量开关。")
+              : h("div", { style: { display: "flex", gap: "10px", minHeight: 0, flex: 1, flexWrap: "wrap" } },
+                h("div", { style: { width: "180px", flexShrink: 0, display: "flex", flexDirection: "column", gap: "4px", maxHeight: "46vh", overflowY: "auto" } },
+                  names.map((name) => {
+                    const active = name === current
+                    const count = groupMembersOf(name).length
+                    return h("button", {
+                      type: "button",
+                      key: "gsel-" + name,
+                      onClick: () => { setActiveGroup(name); setAddChoice(""); setRenaming(""); setGroupErr("") },
+                      style: {
+                        textAlign: "left", padding: "6px 8px", borderRadius: "7px", cursor: "pointer", fontFamily: "inherit", fontSize: "12.5px",
+                        border: active ? "1px solid var(--mp-primary, #4C7DF0)" : "0.5px solid var(--mp-line, var(--dsw-alias-border-l2))",
+                        background: active ? "color-mix(in srgb, var(--mp-primary, #4C7DF0) 12%, transparent)" : "transparent",
+                        color: "var(--mp-text, var(--dsw-alias-label-primary))",
+                      },
+                    }, name + " · " + count)
+                  }))
+                ,
+                h("div", { style: { flex: 1, minWidth: "260px", display: "flex", flexDirection: "column", gap: "8px", maxHeight: "56vh", overflowY: "auto", paddingRight: "2px" } },
+                  current
+                    ? h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
+                      h("div", { style: { ...row, justifyContent: "space-between", gap: "6px", flexWrap: "wrap" } },
+                        h("span", { style: strong }, "分组「" + current + "」"),
+                        h("div", { style: { display: "flex", gap: "4px", flexWrap: "wrap" } },
+                          actionBtn("启用整组", () => bulkGroup(current, true), { title: "启用这一组里所有停用的插件", disabled: Boolean(groupBusy) || Boolean(pending["group:" + current]) }),
+                          actionBtn("禁用整组", () => bulkGroup(current, false), { danger: true, title: "禁用这一组里所有启用的插件", disabled: Boolean(groupBusy) || Boolean(pending["group:" + current]) }),
+                          actionBtn("重命名", () => { setRenaming(current); setRenameText(current) }, { disabled: Boolean(groupBusy) }),
+                          actionBtn("删除分组", () => {
+                            if (window.confirm("确定删除分组「" + current + "」？插件本身不会被删除，只会取消分组关系。")) {
+                              runGroupCmd({ action: "delete", name: current }, "已删除分组「" + current + "」")
+                            }
+                          }, { danger: true, disabled: Boolean(groupBusy) }),
+                        )),
+                      renaming === current
+                        ? h("div", { style: { ...row, gap: "6px", flexWrap: "wrap" } },
+                          h("input", {
+                            type: "text", style: { ...input, flex: 1, minWidth: "140px" }, value: renameText,
+                            onChange: (event) => setRenameText(event.target.value || ""),
+                          }),
+                          actionBtn(groupBusy === "rename:" + current ? "保存中…" : "保存名称", () => runGroupCmd({ action: "rename", name: current, newName: renameText }, "已重命名为「" + renameText + "」"), { primary: true, disabled: Boolean(groupBusy) }),
+                          actionBtn("取消", () => setRenaming(""), {}))
+                        : null,
+                      h("div", { style: hint }, "成员（" + members.length + "）"),
+                      members.length === 0
+                        ? h("div", { style: hint }, "这个组还没有成员，从下面选一个插件加进来。")
+                        : h("div", { style: { display: "flex", gap: "5px", flexWrap: "wrap" } },
+                          members.map((member) => {
+                            const item = byItemName.get(member)
+                            return h("span", { key: "gm-" + current + "-" + member, style: { ...chip, display: "inline-flex", gap: "5px", alignItems: "center" } },
+                              h("span", { title: member }, (item && (item.title || item.name)) || member),
+                              h("button", {
+                                type: "button",
+                                title: "从「" + current + "」移出",
+                                disabled: Boolean(groupBusy),
+                                onClick: () => runGroupCmd({ action: "set-members", name: current, members: members.filter((name) => name !== member) }, "已把 " + member + " 移出「" + current + "」"),
+                                style: { border: "none", background: "transparent", cursor: "pointer", padding: "0 1px", color: "var(--mp-danger, #e5484d)", fontFamily: "inherit", fontSize: "12px" },
+                              }, "×"))
+                          })),
+                      missing.length
+                        ? h("div", { style: hint }, "已不在本机（保存成员时会被自动清掉）：" + missing.join("、"))
+                        : null,
+                      h("div", { style: { ...row, gap: "6px", flexWrap: "wrap" } },
+                        h("select", {
+                          style: { ...input, flex: 1, minWidth: "160px" },
+                          value: addChoice,
+                          onChange: (event) => setAddChoice(event.target.value || ""),
+                        },
+                          h("option", { value: "" }, "选择插件添加到「" + current + "」…"),
+                          available.map((item) => h("option", { key: "gadd-" + item.name, value: item.name }, (item.title || item.name) + " (" + item.name + ")" + (item.group ? " · 已在「" + item.group + "」" : "")))),
+                        actionBtn("添加成员", () => {
+                          if (!addChoice) { setGroupErr("先选一个插件"); return }
+                          runGroupCmd({ action: "set-members", name: current, members: [...members, addChoice] }, "已把 " + addChoice + " 加入「" + current + "」").then((ok) => { if (ok) setAddChoice("") })
+                        }, { primary: true, disabled: Boolean(groupBusy) || !addChoice }),
+                      ),
+                      available.length === 0 ? h("div", { style: hint }, "本机所有主插件都已经在这个组里了。") : null,
+                    )
+                    : null,
+                )))
+          )
+      })() : null
+
       return h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
         h("div", { style: row },
           h("div", { style: { ...strong, fontSize: compact ? "13px" : "14px" } }, "插件管理"),
@@ -4700,14 +4896,17 @@ window.__ModuleLoader__.load({
               fontWeight: tab === entry.id ? 600 : 400,
             },
           }, entry.label + " (" + tabCount(entry.id) + ")")),
-          (data && data.marketPresent === false) || props.dirBtn
-            ? h("div", { style: { marginLeft: "auto", display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" } },
-              data && data.marketPresent === false ? h("span", { style: hint }, "没装插件市场也能开关，只是停用写进配置层") : null,
-              props.dirBtn || null)
-            : null,
-          // 「检查更新 / 一键更新」占满一整行、靠左：悬浮窗常驻右上角，放页签行尾会被它盖住
+          h("button", {
+            type: "button",
+            style: {
+              height: "26px", padding: "0 10px", borderRadius: "999px", cursor: "pointer", fontFamily: "inherit", fontSize: "12.5px",
+              color: "var(--mp-primary, #2f6bf3)", border: "1px solid var(--mp-primary, #2f6bf3)", background: groupMgr ? "color-mix(in srgb, var(--mp-primary, #2f6bf3) 12%, transparent)" : "transparent",
+            },
+            title: "新建 / 重命名 / 删除分组，调整成员；与插件市场的分组双向同步",
+            onClick: () => { setGroupMgr((prev) => !prev); setGroupErr(""); setGroupNotice(""); load(true) },
+          }, "分组管理"),
           data && tab === "update"
-            ? h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", flexBasis: "100%", marginTop: "2px" } },
+            ? h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
               h("button", {
                 type: "button",
                 style: {
@@ -4723,22 +4922,22 @@ window.__ModuleLoader__.load({
                 ? h("button", {
                   type: "button",
                   style: {
-        height: "26px", padding: "0 12px", borderRadius: "999px", cursor: pending.bulk ? "default" : "pointer",
+                    height: "26px", padding: "0 12px", borderRadius: "999px", cursor: pending.bulk ? "default" : "pointer",
                     fontFamily: "inherit", fontSize: "12.5px", fontWeight: 600,
                     border: "1px solid var(--mp-primary, #2f6bf3)", background: "var(--mp-primary, #2f6bf3)", color: "var(--mp-on-primary, #fff)",
                   },
-        disabled: Boolean(pending.bulk),
+                  disabled: Boolean(pending.bulk),
                   title: "更新这 " + bulkReady.length + " 个插件（停用的、按路径装的不在内）",
                   onClick: () => setAskBulk({ names: bulkReady.map((item) => item.name) }),
                 }, "一键更新 (" + bulkReady.length + ")")
-                : null,
-              bulkSkipped.length
-                ? h("span", { style: hint }, bulkReady.length === 0
-                  ? "这一栏有 " + bulkSkipped.length + " 个可更新，但都是停用的或按路径装的，不在一键更新范围里"
-                  : "其中 " + bulkSkipped.length + " 个已停用或按路径装，默认不参与一键更新")
-                : null,
-            )
-            : null),
+                : null)
+            : null,
+          (data && data.marketPresent === false) || props.dirBtn
+            ? h("div", { style: { marginLeft: "auto", display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" } },
+              data && data.marketPresent === false ? h("span", { style: hint }, "没装插件市场也能开关，只是停用写进配置层") : null,
+              props.dirBtn || null)
+            : null,
+          ),
         error ? h(Notice, { tone: "bad" }, error) : null,
         msg ? h(Notice, { tone: "ok", onClose: () => setMsg("") }, msg) : null,
         // 插件健康与兼容性：同类型问题合并成一条红色建议，列出受影响的插件
@@ -4818,6 +5017,7 @@ window.__ModuleLoader__.load({
         askBox,
         bulkBox,
         depsBox,
+        groupsBox,
         zoomBox)
     }
 

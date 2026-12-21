@@ -1,7 +1,7 @@
 /**
  * @file index.js
  * @role 宿主半边：注册所有 /dsh-modpack-kit/api/* 路由、跑打包/安装/重装任务队列、给悬浮窗供数据、挂载附属小插件与内部标注工具的路由表
- * @sub 打包、安装、插件管理、社区资源、代码标注（内部工具）、插件树、任务队列、悬浮窗数据、agent 守卫（更新/重装/启停前问一句）
+ * @sub 打包、安装、插件管理（含与插件市场同步的分组管理）、社区资源、代码标注（内部工具）、插件树、任务队列、悬浮窗数据、agent 守卫（更新/重装/启停前问一句）
  * @exports api:route / api:createJob / api:publicJob / api:pruneJobs / api:mountSubRoutes / api:subRoute
  * @reads profile（.dsh/profiles/<名字>）、插件自己的 config.json 与 packs/、各附属小插件的 manifest.json
  * @writes 只写插件自己的状态目录与整合包文件；装插件、改启用态一律交给 lib/install.mjs 与 lib/plugin-manager.mjs
@@ -32,7 +32,7 @@ import { downloadPackage, npmMetadata, npmLatestVersion, pickVersion, fetchLimit
 import { buildPack, PackRefused } from './lib/pack.mjs'
 import { inspectPackBuffer, installPack, readPackFromUrl } from './lib/install.mjs'
 import { checkCompatibility } from './lib/compat.mjs'
-import { readMarketGroups, groupViews } from './lib/groups.mjs'
+import { readMarketGroups, groupViews, mutateMarketGroups } from './lib/groups.mjs'
 import { classifyPlugin } from './lib/classify.mjs'
 import { groupFindings } from './lib/scan.mjs'
 import { catalogSummary, searchCatalog, syncCatalog, categoryMapFor, lookupPlugins } from './lib/market-catalog.mjs'
@@ -1635,6 +1635,35 @@ const COVER_MAX_BYTES = 300 * 1024
         const view = listManaged(profileDir(), config, { hostBundles: await hostBundles() })
         applyUpdateCheckOverlay(view, lastUpdateCheck)
         json(res, 200, { ok: true, ...view, profile: profileName(config) })
+      } catch (error) {
+        json(res, 500, { ok: false, error: String((error && error.message) || error) })
+      }
+    })
+
+    // 分组 CRUD 的本地兜底：市场在跑时客户端优先走 /dsh-market/groups（同步市场内存），
+    // 市场没装或旧版没有分组接口时才落到这里直接写 .dsh-market/state.json。
+    route('/dsh-modpack-kit/api/plugins/groups', async (req, res) => {
+      if (!needPost(req, res)) return
+      try {
+        const body = await readJsonBody(req).catch(() => ({}))
+        const dir = profileDir()
+        const before = listManaged(dir, config, { hostBundles: await hostBundles() })
+        const installed = new Set((before.items || []).filter((item) => item.isDirect !== false).map((item) => item.name))
+        const looksTheme = (item) => /theme|skin|主题|外观/i.test(String(item.name || '') + ' ' + String(item.title || '') + ' ' + String(item.category || ''))
+        const themes = new Set((before.items || []).filter(looksTheme).map((item) => item.name))
+        const result = mutateMarketGroups(dir, body, { installed, themes })
+        if (!result.ok) { json(res, 400, { ok: false, error: result.error || '分组操作失败' }); return }
+        const fresh = listManaged(dir, config, { hostBundles: await hostBundles() })
+        applyUpdateCheckOverlay(fresh, lastUpdateCheck)
+        json(res, 200, {
+          ok: true,
+          groups: fresh.groups,
+          groupMembers: fresh.groupMembers,
+          groupMissing: fresh.groupMissing,
+          groupOrder: fresh.groups,
+          items: fresh.items,
+          counts: fresh.counts,
+        })
       } catch (error) {
         json(res, 500, { ok: false, error: String((error && error.message) || error) })
       }
