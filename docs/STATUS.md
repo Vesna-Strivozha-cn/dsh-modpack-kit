@@ -3,7 +3,7 @@
 > 只记现在，不记历史。历史在记忆库 `D:/桌面/danika/jiyi`，文件职责在 `docs/ANNOTATIONS.md`，代码位置在 `docs/CODE-MAP.md`。
 
 ## 一句话
-插件「整合包工坊（npm 名 `dsh-modpack-kit`）」当前 **0.4.0**；2026-12-18 在 DSH **0.3.0-rc.4** 上完成真实宿主自检与端到端自检修复。工作树有未提交改动，**未上传、未 push、未发 npm / GitHub / 市场**。
+插件「整合包工坊（npm 名 `dsh-modpack-kit`）」当前 **0.4.0**；2026-12-18 在 DSH **0.3.0-rc.4** 上完成真实宿主自检与端到端自检修复。**2026-12-21 已上传**：GitHub `main` 提交 `4e80aac`、npm 发布 `dsh-modpack-kit@0.4.0`；按主人要求不加市场截图，市场 PR 未做。
 
 ## 本轮已完成（0.4.0）
 - 版本号 0.3.6 → **0.4.0**：`package.json` 与 `README.md` 同步；README 前半部分按当前整体功能重写（核心能力、安装、打包 / 安装、插件管理、社区资源、附属小插件、兼容表、安全、FAQ、开发）；更新日志新增 0.4.0 条目，并把 0.3.0–0.3.6 全部改动合并为一条 **0.3.x** 大类（保留 0.2.x / 0.1.x）。
@@ -23,8 +23,8 @@
 - 门禁：`dev/tools/gates.cjs --fast` 在 0.4.0 README / package / STATUS 更新后复跑 **7 项全过**（单测 177/177、宿主烟测 50 项、lint、市场文案、源码标注、sync、路由核对）。
 
 ## 下一步（待主人点名）
-1. 主人审阅 README 与本轮改动；按需决定是否提交 / 上传 / 发版（**必须先问**）。
-2. 如需发版：先备份（`dev/tools/backup.cjs`）→ 完整门禁 `dev/tools/gates.cjs` → npm / GitHub / 市场 PR。
+1. 0.4.0 已发布；后续任何上传 / 发版 / 市场 PR 都必须先得到主人明确要求。
+2. 下次发版：先备份（`dev/tools/backup.cjs`）→ 完整门禁 `dev/tools/gates.cjs` → GitHub / npm；npm 发布需主人在安全密钥页完成 2FA 验证。
 
 ## 已知限制 / 契约
 - `engines.dsh` 为 `^0.3.0-rc.2`；DSH 0.3.0-rc.4 起安装前会主动拦截不兼容插件，需要用户按提示 `allow-version ... --accept-risk`。
